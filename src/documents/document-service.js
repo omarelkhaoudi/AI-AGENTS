@@ -27,6 +27,10 @@ export class HkidsDocumentService {
   // keeps the date is written under the same name, so generate forgets it.
   #summaries = new Map();
   #listeners = new Set();
+  // Documents are issued one at a time: checking that a number is free and
+  // writing the files must not be interleaved with another issue, or two
+  // documents could take one number and the second overwrite the first.
+  #issuing = Promise.resolve();
 
   constructor({ repository, outputDir = null } = {}) {
     this.repository = repository;
@@ -65,6 +69,49 @@ export class HkidsDocumentService {
   }
 
   async generate(input = {}, { createdById = null, replaceExisting = false } = {}) {
+    const { document, template, pdf, docx } = await this.#oneAtATime(() => this.#issue(input, { createdById, replaceExisting }));
+
+    // Whoever follows the documents (the automations) hears of it; their
+    // trouble never undoes a document already written. Told once the issue is
+    // over, so a listener may issue a document in turn.
+    for (const listener of this.#listeners) {
+      try {
+        await listener({ document, replaced: replaceExisting, createdById });
+      } catch {
+        // A listener reports its own failures.
+      }
+    }
+    return Object.freeze({
+      status: "generated",
+      template: publicTemplateInfo(template),
+      document,
+      files: Object.freeze({
+        pdf: fileResponse(pdf),
+        docx: fileResponse(docx)
+      })
+    });
+  }
+
+  #oneAtATime(work) {
+    const run = this.#issuing.then(work);
+    this.#issuing = run.catch(() => {});
+    return run;
+  }
+
+  // For whoever writes a document beside this service, in the same directory:
+  // write() runs alone, once the document's number and its sale were checked as
+  // for a document issued here. Without a number there is nothing to check yet.
+  async issueExclusively(document, write) {
+    return this.#oneAtATime(async () => {
+      if (String(document.documentNumber ?? "").trim() !== "") {
+        await this.#assertNumberFree(document);
+        await this.#checkChain(document, { replaceExisting: false });
+      }
+      return write();
+    });
+  }
+
+  async #issue(input, { createdById, replaceExisting }) {
     const document = validateAndPrepareDocument(input, { requireConfirmation: true });
     const template = await templateFor(document.documentType);
     const expectedHash = this.#previewTokens.get(document.previewToken);
@@ -123,24 +170,7 @@ export class HkidsDocumentService {
     });
 
     this.#previewTokens.delete(document.previewToken);
-    // Whoever follows the documents (the automations) hears of it; their
-    // trouble never undoes a document already written.
-    for (const listener of this.#listeners) {
-      try {
-        await listener({ document, replaced: replaceExisting, createdById });
-      } catch {
-        // A listener reports its own failures.
-      }
-    }
-    return Object.freeze({
-      status: "generated",
-      template: publicTemplateInfo(template),
-      document,
-      files: Object.freeze({
-        pdf: fileResponse(pdf),
-        docx: fileResponse(docx)
-      })
-    });
+    return { document, template, pdf, docx };
   }
 
   async nextPurchaseOrderNumber() {

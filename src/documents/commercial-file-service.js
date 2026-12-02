@@ -3,6 +3,7 @@ import { FILE_TAG } from "../company/company-profile.js";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { createDocumentBundle } from "./document-bundle-service.js";
+import { DocumentGenerationError, HkidsDocumentService } from "./document-service.js";
 import {
   HKIDS_ANNEX_KINDS,
   HKIDS_DELIVERABLE_KINDS,
@@ -42,6 +43,13 @@ export class CommercialFileError extends Error {
 export const RENDERING_UNAVAILABLE_REASONS = Object.freeze({
   NO_RENDERER: "Ce livrable est modélisé mais n'a pas encore de rendu.",
   TEMPLATE_REQUIRED: "Le gabarit officiel H-KIDS est nécessaire et n'est pas configuré."
+});
+
+// Why a numbered deliverable is refused, in the same words: it would take the
+// number of an issued document, or bill a sale past its amount.
+const ISSUE_REFUSALS = Object.freeze({
+  DOCUMENT_NUMBER_USED: "Ce numéro est déjà pris par un document généré : rien n'a été écrit.",
+  INVOICE_EXCEEDS_SALE: "Cette facture ferait facturer plus que le montant de la vente : rien n'a été écrit."
 });
 
 const RENDERABLE_FORMATS = Object.freeze(["pdf", "docx"]);
@@ -138,8 +146,10 @@ export async function describeDeliverables(bundle) {
   return Object.freeze(described);
 }
 
-export function createCommercialFileService({ repository, outputDir = null } = {}) {
+export function createCommercialFileService({ repository, outputDir = null, documentService = null } = {}) {
   const directory = outputDir ?? join(process.cwd(), "assets", "documents", "generated");
+  // What issues the documents of this directory, and keeps their numbers unique.
+  const documents = documentService ?? new HkidsDocumentService({ repository, outputDir: directory });
 
   return Object.freeze({
     outputDir: directory,
@@ -219,12 +229,21 @@ export function createCommercialFileService({ repository, outputDir = null } = {
       const pdfBytes = await renderer.pdf(document);
       const docxBytes = await renderer.docx(document);
 
-      await mkdir(directory, { recursive: true });
       const stem = commercialFileStem(kind, document);
       const pdfKey = resolve(directory, `${stem}.pdf`);
       const docxKey = resolve(directory, `${stem}.docx`);
-      await writeFile(pdfKey, pdfBytes);
-      await writeFile(docxKey, docxBytes);
+      try {
+        await documents.issueExclusively(document, async () => {
+          await mkdir(directory, { recursive: true });
+          await writeFile(pdfKey, pdfBytes);
+          await writeFile(docxKey, docxBytes);
+        });
+      } catch (error) {
+        if (error instanceof DocumentGenerationError && ISSUE_REFUSALS[error.code]) {
+          throw new CommercialFileError(ISSUE_REFUSALS[error.code], error.code, error.details);
+        }
+        throw error;
+      }
 
       const pdf = await repository.createDocument({
         requestId: null,

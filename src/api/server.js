@@ -733,7 +733,7 @@ export function buildApi({
   const syncAnomalies = async (orders) => (typeof agent.syncAnomalies === "function" ? agent.syncAnomalies(orders) : improvement.sync(orders));
   // Writes to the same directory as the document service, so both kinds of
   // produced file land where the generated documents already live.
-  const commercialFiles = createCommercialFileService({ repository, outputDir: documentOutputDir });
+  const commercialFiles = createCommercialFileService({ repository, outputDir: documentOutputDir, documentService: hkidsDocuments });
 
   const app = Fastify({ logger, bodyLimit: securityConfig.bodyLimitBytes, trustProxy: securityConfig.trustProxy === true });
   let seedPromise = null;

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, unlink } from "node:fs/promises";
+import { mkdtemp, readdir, rm, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -350,4 +350,60 @@ test("an accepted quote makes one order: a second purchase order on it is refuse
   await issue(documents, quote({ documentNumber: "173" }));
   await issue(documents, order({ documentNumber: "172", quoteReference: "173" }));
   assert.equal(await documents.nextPurchaseOrderNumber(), "173");
+});
+
+// Two people validating at the same moment: both previews passed before either
+// document was written.
+async function issueTogether(documents, inputs, options = {}) {
+  const previews = [];
+  for (const input of inputs) {
+    previews.push(await documents.preview(input, options));
+  }
+  return Promise.allSettled(inputs.map((input, index) => documents.generate({ ...input, previewToken: previews[index].previewToken, userConfirmation: true }, options)));
+}
+
+test("two documents validated together never share a number: the second is refused and the first is kept", async (t) => {
+  const { documents } = await service(t);
+  const outcomes = await issueTogether(documents, [
+    quote({ client: { name: "Client A", address: "Marrakech" } }),
+    quote({ client: { name: "Client B", address: "Marrakech" } })
+  ]);
+  assert.deepEqual(outcomes.map((outcome) => outcome.status), ["fulfilled", "rejected"]);
+  assert.equal(outcomes[1].reason.code, "DOCUMENT_NUMBER_USED");
+  assert.equal(outcomes[1].reason.details.nextNumber, "171");
+  assert.equal((await documents.readIssued("quote", "170")).input.client.name, "Client A");
+});
+
+test("two invoices validated together never bill a sale past its amount", async (t) => {
+  const { documents } = await service(t);
+  await issue(documents, quote());
+  const outcomes = await issueTogether(documents, [invoice("166", 4500), invoice("167", 4500)]);
+  assert.deepEqual(outcomes.map((outcome) => outcome.status), ["fulfilled", "rejected"]);
+  assert.equal(outcomes[1].reason.code, "INVOICE_EXCEEDS_SALE");
+  assert.equal((await documents.dossier("quote", "170")).invoiced, 4500);
+});
+
+test("a validation sent twice corrects a document once", async (t) => {
+  const { dir, documents } = await service(t);
+  await issue(documents, quote());
+  const corrected = quote({ object: "Lit cabane blanc" });
+  const { previewToken } = await documents.preview(corrected, { replaceExisting: true });
+  const outcomes = await Promise.allSettled([1, 2].map(() => documents.generate({ ...corrected, previewToken, userConfirmation: true }, { replaceExisting: true })));
+  assert.deepEqual(outcomes.map((outcome) => outcome.status), ["fulfilled", "rejected"]);
+  assert.equal(outcomes[1].reason.code, "PREVIEW_CONFIRMATION_REQUIRED");
+  assert.equal((await readdir(join(dir, "annules"))).length, 3, "one earlier version archived, in its three files");
+});
+
+test("a refused document does not hold up the next one, and a listener may issue a document in turn", async (t) => {
+  const { documents } = await service(t);
+  const seen = [];
+  documents.onGenerated(async ({ document }) => {
+    seen.push(document.documentNumber);
+    if (document.documentNumber === "170") {
+      await issue(documents, quote({ documentNumber: "172" }));
+    }
+  });
+  await assert.rejects(documents.generate({ ...quote(), previewToken: "unknown", userConfirmation: true }), { code: "PREVIEW_CONFIRMATION_REQUIRED" });
+  await issue(documents, quote());
+  assert.deepEqual(seen, ["170", "172"]);
 });

@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { PDFDocument } from "pdf-lib";
 import {
+  HkidsDocumentService,
   InMemoryRepository,
   buildApi,
   calculateDocumentTotals,
@@ -369,4 +370,62 @@ test("a role that cannot create requests is refused", async (t) => {
     const response = await app.inject({ method: "POST", url, headers: viewer.headers, payload: FILE_INPUT });
     assert.equal(response.statusCode, 403, url);
   }
+});
+
+// --- numbers already issued ---------------------------------------------------
+
+const NUMBERED_INPUT = Object.freeze({ ...FILE_INPUT, numbers: { quote: "170" } });
+
+test("a number already issued is never printed on another file", async (t) => {
+  const { inject, documentOutputDir } = await createApi(t);
+  const first = await render(inject, "quote", NUMBERED_INPUT);
+  assert.equal(first.statusCode, 201);
+  const path = join(documentOutputDir, JSON.parse(first.body).files.pdf.name);
+  const issued = await readFile(path);
+
+  const second = await render(inject, "quote", { ...NUMBERED_INPUT, client: { name: "AUTRE CLIENT", address: "Ville Exemple" } });
+  assert.equal(second.statusCode, 409);
+  assert.equal(JSON.parse(second.body).details.code, "DOCUMENT_NUMBER_USED");
+  assert.match(JSON.parse(second.body).error, /déjà pris/);
+  // Another date gives another file name, and is refused all the same.
+  const otherDate = await render(inject, "quote", { ...NUMBERED_INPUT, dates: { quoteDate: "07/09/2026" } });
+  assert.equal(otherDate.statusCode, 409);
+  assert.deepEqual(await readFile(path), issued, "the issued document is untouched");
+});
+
+test("a commercial file and a document validated together never share a number", async (t) => {
+  const repository = new InMemoryRepository();
+  const documentOutputDir = await mkdtemp(join(tmpdir(), "hkids-commercial-race-"));
+  const documentService = new HkidsDocumentService({ repository, outputDir: documentOutputDir });
+  const { app, inject } = await buildAuthenticatedApi({ repository, documentOutputDir, documentService });
+  t.after(async () => {
+    await app.close();
+    await rm(documentOutputDir, { recursive: true, force: true });
+  });
+  const quote = {
+    documentType: "quote",
+    documentNumber: "170",
+    date: "06/09/2026",
+    object: "Lit cabane",
+    client: { name: "Client A", address: "Marrakech" },
+    items: [{ designation: "Lit cabane", unit: "U", quantity: 1, unitPriceHt: 3750, amountHt: 3750 }],
+    totals: { totalHt: 3750, tva: 750, totalTtc: 4500 },
+    payment: { method: "virement bancaire", termsRule: "hkids-60-20-20-2026" }
+  };
+  const { previewToken } = await documentService.preview(quote);
+  const [issued, rendered] = await Promise.allSettled([
+    documentService.generate({ ...quote, previewToken, userConfirmation: true }),
+    render(inject, "quote", NUMBERED_INPUT).then((response) => assert.equal(response.statusCode, 201))
+  ]);
+  assert.equal([issued, rendered].filter((outcome) => outcome.status === "fulfilled").length, 1);
+});
+
+test("an invoice of a commercial file never bills a sale past its amount", async (t) => {
+  const { inject } = await createApi(t);
+  const sale = { ...FILE_INPUT, dates: { quoteDate: "06/09/2026", invoiceDate: "10/09/2026" } };
+  assert.equal((await render(inject, "quote", { ...sale, numbers: { quote: "170" } })).statusCode, 201);
+  assert.equal((await render(inject, "invoice", { ...sale, numbers: { quote: "170", invoice: "166" } })).statusCode, 201);
+  const again = await render(inject, "invoice", { ...sale, numbers: { quote: "170", invoice: "167" } });
+  assert.equal(again.statusCode, 409);
+  assert.equal(JSON.parse(again.body).details.code, "INVOICE_EXCEEDS_SALE");
 });

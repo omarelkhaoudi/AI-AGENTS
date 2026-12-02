@@ -21,16 +21,16 @@ import {
   schedulePublication
 } from "../src/index.js";
 
-// Business time is Africa/Casablanca: UTC+1, and UTC+0 during Ramadan. Both
-// sides of that change are exercised below on real dates the runtime resolves,
+// Business time is Africa/Casablanca: UTC+1, UTC+0 during Ramadan, and UTC+0
+// for good since 20 September 2026. Both sides of a change are exercised below on real dates the runtime resolves,
 // not on an offset assumed once.
 const WEEK = Object.freeze({ from: "2026-10-05", to: "2026-10-09" });
 const NOW = "2026-10-01T08:00:00.000Z";
 
 // Two publications planned at the same instant on one channel: 10:00 business
-// time on Tuesday 6 October, which is 09:00 UTC.
-const TUESDAY_TEN = "2026-10-06T09:00:00.000Z";
-const WEDNESDAY_NINE = "2026-10-07T08:00:00.000Z";
+// time on Tuesday 6 October, which is 10:00 UTC.
+const TUESDAY_TEN = "2026-10-06T10:00:00.000Z";
+const WEDNESDAY_NINE = "2026-10-07T09:00:00.000Z";
 
 function draft(overrides = {}) {
   return {
@@ -59,7 +59,7 @@ test("a publication planned inside the window is on the calendar", async () => {
   assert.deepEqual(ids(calendar), [publication.id]);
   assert.equal(calendar.timeZone, PUBLICATION_CALENDAR_TIME_ZONE);
   assert.equal(calendar.entries[0].localDate, "2026-10-06");
-  assert.equal(calendar.entries[0].localTime, "10:00", "09:00 UTC is 10:00 in Casablanca");
+  assert.equal(calendar.entries[0].localTime, "10:00", "10:00 UTC is 10:00 in Casablanca");
   assert.equal(calendar.entries[0].status, "draft");
   assert.equal(calendar.entries[0].conflict, false);
   assert.deepEqual(calendar.conflicts, []);
@@ -75,11 +75,11 @@ test("a publication outside the window, or with no date, is not on it", async ()
   const calendar = await readPublicationCalendar(repository, WEEK);
 
   assert.deepEqual(ids(calendar), [inside.id]);
-  // The window is business time: a post at 23:30 UTC on 9 October is already
-  // 10 October in Casablanca and falls outside the week.
-  const late = await planned(repository, { scheduledAt: "2026-10-09T23:30:00.000Z" });
-  assert.equal(localSlotOf(late.scheduledAt), "2026-10-10T00:30");
-  assert.deepEqual(ids(await readPublicationCalendar(repository, WEEK)), [inside.id]);
+  // The window is business time: at UTC+1, a post at 23:30 UTC on 11 September
+  // is already 12 September in Casablanca and falls outside its week.
+  const late = await planned(repository, { scheduledAt: "2026-09-11T23:30:00.000Z" });
+  assert.equal(localSlotOf(late.scheduledAt), "2026-09-12T00:30");
+  assert.deepEqual(ids(await readPublicationCalendar(repository, { from: "2026-09-07", to: "2026-09-11" })), []);
 });
 
 test("the calendar filters by channel", async () => {
@@ -98,7 +98,7 @@ test("the calendar filters by channel", async () => {
 test("the calendar is ordered by date, whatever order the rows come in", async () => {
   const repository = new InMemoryRepository();
   const wednesday = await planned(repository, { scheduledAt: WEDNESDAY_NINE });
-  const thursday = await planned(repository, { scheduledAt: "2026-10-08T07:00:00.000Z" });
+  const thursday = await planned(repository, { scheduledAt: "2026-10-08T08:00:00.000Z" });
   const tuesday = await planned(repository, { scheduledAt: TUESDAY_TEN });
 
   const calendar = await readPublicationCalendar(repository, WEEK);
@@ -230,27 +230,31 @@ test("the same slot on two channels is not a conflict", async () => {
   assert.ok(calendar.entries.every((entry) => entry.conflict === false));
 });
 
-test("business time follows Morocco, including the Ramadan change", async () => {
-  // Casablanca runs at UTC+1, and at UTC+0 for Ramadan. The runtime holds those
-  // rules; the calendar must not assume one offset for the year.
-  assert.deepEqual(resolveCalendarWindow({ from: "2027-04-15", to: "2027-04-15" }), {
-    from: "2027-04-14T23:00:00.000Z",
-    to: "2027-04-15T22:59:59.999Z"
+test("business time follows Morocco, including the Ramadan change and the return to UTC+0", async () => {
+  // Casablanca ran at UTC+1, at UTC+0 for Ramadan, and at UTC+0 since 20
+  // September 2026. The runtime holds those rules (time zone data of 2026); the
+  // calendar must not assume one offset for the year.
+  assert.deepEqual(resolveCalendarWindow({ from: "2026-04-15", to: "2026-04-15" }), {
+    from: "2026-04-14T23:00:00.000Z",
+    to: "2026-04-15T22:59:59.999Z"
   });
-  assert.deepEqual(resolveCalendarWindow({ from: "2027-02-20", to: "2027-02-20" }), {
-    from: "2027-02-20T00:00:00.000Z",
-    to: "2027-02-20T23:59:59.999Z"
+  assert.deepEqual(resolveCalendarWindow({ from: "2026-02-20", to: "2026-02-20" }), {
+    from: "2026-02-20T00:00:00.000Z",
+    to: "2026-02-20T23:59:59.999Z"
   });
 
-  assert.equal(localSlotOf("2027-04-15T09:00:00.000Z"), "2027-04-15T10:00");
-  assert.equal(localSlotOf("2027-02-20T09:00:00.000Z"), "2027-02-20T09:00");
+  assert.equal(localSlotOf("2026-04-15T09:00:00.000Z"), "2026-04-15T10:00");
+  assert.equal(localSlotOf("2026-02-20T09:00:00.000Z"), "2026-02-20T09:00");
+  assert.equal(localSlotOf("2026-09-19T09:00:00.000Z"), "2026-09-19T10:00");
+  assert.equal(localSlotOf("2026-09-21T09:00:00.000Z"), "2026-09-21T09:00");
+  assert.equal(localSlotOf("2027-04-15T09:00:00.000Z"), "2027-04-15T09:00");
 
   const repository = new InMemoryRepository();
-  const ramadan = await planned(repository, { scheduledAt: "2027-02-20T09:00:00.000Z" });
-  const spring = await planned(repository, { scheduledAt: "2027-04-15T09:00:00.000Z" });
+  const ramadan = await planned(repository, { scheduledAt: "2026-02-20T09:00:00.000Z" });
+  const spring = await planned(repository, { scheduledAt: "2026-04-15T09:00:00.000Z" });
 
   // One window across the change: both are in it, each read at its own offset.
-  const calendar = await readPublicationCalendar(repository, { from: "2027-02-01", to: "2027-04-30" });
+  const calendar = await readPublicationCalendar(repository, { from: "2026-02-01", to: "2026-04-30" });
 
   assert.deepEqual(ids(calendar), [ramadan.id, spring.id]);
   assert.deepEqual(

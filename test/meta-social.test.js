@@ -211,16 +211,16 @@ test("a post waits for approval, then leaves at its time with its hashtags", asy
   await assert.rejects(social.proposePublication({ channel: "facebook", caption: "Hier", date: "2026-11-15", time: "18:00", by: "marketing" }), { code: "PUBLICATION_SCHEDULE_IN_PAST" });
   const { publication, approval } = await social.proposePublication({ channel: "instagram", caption: "Le lit château", hashtags: ["#HKids", "chambreenfant"], date: "2026-11-20", time: "18:30", imageUrl: "https://cdn.example/chateau.jpg", by: "marketing" });
   assert.equal(publication.status, "pending_approval");
-  assert.equal(publication.scheduledAt, "2026-11-20T17:30:00.000Z", "18:30 in Morocco (UTC+1)");
+  assert.equal(publication.scheduledAt, "2026-11-20T18:30:00.000Z", "18:30 in Morocco (UTC+0 since 20 September 2026)");
   assert.match(approval.reason, /20 à 18:30|2026-11-20 à 18:30/);
 
   assert.deepEqual(await social.publishDue(new Date("2026-11-21T00:00:00Z")), { published: [], failed: [] }, "nothing leaves before approval");
   await repository.approveApproval(approval.id, { approverId: "hiba" });
   const { applyPublicationApprovalDecision } = await import("../src/social/publication-service.js");
   await applyPublicationApprovalDecision(repository, approval.id);
-  assert.equal((await social.publishDue(new Date("2026-11-20T17:00:00Z"))).published.length, 0, "not before its time");
+  assert.equal((await social.publishDue(new Date("2026-11-20T18:00:00Z"))).published.length, 0, "not before its time");
   assert.equal((await repository.getPublication(publication.id)).status, "scheduled");
-  const { published } = await social.publishDue(new Date("2026-11-20T17:31:00Z"));
+  const { published } = await social.publishDue(new Date("2026-11-20T18:31:00Z"));
   assert.equal(published[0].status, "published");
   assert.equal(published[0].externalId, "ig-post-1");
   assert.equal(graph.calls[0].body.caption, "Le lit château\n\n#HKids #chambreenfant");

@@ -109,7 +109,7 @@ test("the client signs the delivery note of their sale once, and the signed PDF 
   assert.equal((await again.clientSignedDocument(token, "55")).bytes.length, file.bytes.length);
   assert.equal(await again.clientSignedDocument(token, "56"), null);
   assert.equal(fingerprint(original.bytes).length, 64);
-  assert.equal(signatureMoment("2026-11-16T15:30:00.000Z"), "16/11/2026 à 16:30 (heure du Maroc)");
+  assert.equal(signatureMoment("2026-11-16T15:30:00.000Z"), "16/11/2026 à 15:30 (heure du Maroc)");
 });
 
 test("the link signs without an account, the direction is told, and the cockpit downloads the signed note", async (t) => {

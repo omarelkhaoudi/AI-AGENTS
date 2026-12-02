@@ -7,9 +7,9 @@ import { PUBLICATION_CHANNELS } from "./publication.js";
 //
 // Instants stay stored in UTC, exactly as M2.1 writes them. This module is the
 // only place that reads them in business time, because a publication calendar is
-// read in the hours people live in, not in UTC. Morocco sits at UTC+1 and drops
-// to UTC+0 for Ramadan, so the offset is asked of the runtime for each instant
-// rather than assumed once.
+// read in the hours people live in, not in UTC. Morocco sat at UTC+1,
+// UTC+0 for Ramadan, until it went back to UTC+0 on 20 September 2026: the
+// offset is asked of the runtime for each instant rather than assumed once.
 export const PUBLICATION_CALENDAR_TIME_ZONE = "Africa/Casablanca";
 
 // A cancelled or refused publication is not editorial planning any more. It
@@ -299,7 +299,7 @@ function localPartsOf(instant, timeZone = PUBLICATION_CALENDAR_TIME_ZONE) {
 }
 
 // How far business time runs ahead of UTC at that instant. Asked of the runtime
-// each time, because Morocco changes it for Ramadan.
+// each time, because Morocco has changed it, and may again.
 function offsetAt(instantMs, timeZone) {
   const local = localPartsOf(new Date(instantMs), timeZone);
   const asUtc = Date.UTC(local.year, local.month - 1, local.day, local.hour, local.minute, local.second);
@@ -307,7 +307,7 @@ function offsetAt(instantMs, timeZone) {
 }
 
 // A wall clock reading in business time back to the instant it names. The offset
-// is taken twice: the first guess can land on the wrong side of a Ramadan
+// is taken twice: the first guess can land on the wrong side of an offset
 // transition, and the second reading is the one that actually holds.
 function instantFromLocalParts({ year, month, day, hour, minute, second, ms }, timeZone) {
   const wallClock = Date.UTC(year, month - 1, day, hour, minute, second, ms);

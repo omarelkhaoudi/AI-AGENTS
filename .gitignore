@@ -19,6 +19,16 @@ assets/documents/hkids-local/
 # Company data read by the agents (catalogue, prices). The repository is public.
 data/
 
+# The filled-in H-KIDS data workbook: it holds customer data.
+docs/mes-donnees.xlsx
+
+# Customer quotes and order forms: they carry customer names and orders.
+/bon-de-commande-*.pdf
+/devis-*.pdf
+/devis-*.docx
+# Working drafts: previews and scripts that carry customer data too.
+/scratchpad/
+
 !deploy/.env.production.example
 
 # The SaaS client companies (scripts/tenant.sh): their settings carry keys and

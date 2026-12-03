@@ -16,6 +16,7 @@ export function createMemoryPlatformStore({ clock = () => new Date() } = {}) {
   const journal = [];
   const companies = new Map();
   const memberships = [];
+  const invitations = [];
   const offers = new Map(INITIAL_OFFERS.map((offer) => [offer.id, { ...offer }]));
   const jobs = [];
   let nextJobId = 1;
@@ -237,6 +238,94 @@ export function createMemoryPlatformStore({ clock = () => new Date() } = {}) {
         memberships.push({ accountId, companyId, role, status: "active", createdAt: clock().toISOString() });
       }
       return { membership: copy(existing ?? memberships.at(-1)) };
+    },
+
+    // active or suspended. The last active owner is never suspended.
+    async setMemberStatus({ accountId, companyId, status }) {
+      const existing = memberships.find((membership) => membership.accountId === accountId && membership.companyId === companyId);
+      if (!existing) {
+        return { refused: "NOT_A_MEMBER" };
+      }
+      const owners = memberships.filter((membership) => membership.companyId === companyId && membership.role === "owner" && membership.status === "active");
+      if (existing.role === "owner" && status !== "active" && existing.status === "active" && owners.length <= 1) {
+        return { refused: "LAST_OWNER" };
+      }
+      existing.status = status;
+      return { membership: copy(existing) };
+    },
+
+    async removeMembership({ accountId, companyId }) {
+      const index = memberships.findIndex((membership) => membership.accountId === accountId && membership.companyId === companyId);
+      if (index === -1) {
+        return { refused: "NOT_A_MEMBER" };
+      }
+      const owners = memberships.filter((membership) => membership.companyId === companyId && membership.role === "owner" && membership.status === "active");
+      if (memberships[index].role === "owner" && memberships[index].status === "active" && owners.length <= 1) {
+        return { refused: "LAST_OWNER" };
+      }
+      const [removed] = memberships.splice(index, 1);
+      return { membership: copy(removed) };
+    },
+
+    // One invitation waiting per address and company: a new one replaces it.
+    async createInvitation({ companyId, email, role, hash, invitedBy, expiresAt }) {
+      const now = clock().toISOString();
+      for (const entry of invitations) {
+        if (entry.companyId === companyId && entry.email === email && entry.status === "pending") {
+          Object.assign(entry, { status: "cancelled", cancelledAt: now });
+        }
+      }
+      const invitation = { id: randomUUID(), companyId, email, role, hash, invitedBy, status: "pending", expiresAt, createdAt: now, acceptedAt: null, acceptedBy: null, cancelledAt: null };
+      invitations.push(invitation);
+      return copy(invitation);
+    },
+
+    async listInvitations(companyId) {
+      return invitations.filter((entry) => entry.companyId === companyId).map(copy);
+    },
+
+    async findInvitation(id) {
+      return copy(invitations.find((entry) => entry.id === id));
+    },
+
+    async findInvitationByHash(hash) {
+      return copy(invitations.find((entry) => entry.hash === hash));
+    },
+
+    // A new link for the same invitation: the old one stops working.
+    async renewInvitation(id, { hash, expiresAt }) {
+      const entry = invitations.find((candidate) => candidate.id === id && candidate.status === "pending");
+      if (!entry) {
+        return null;
+      }
+      Object.assign(entry, { hash, expiresAt });
+      return copy(entry);
+    },
+
+    async cancelInvitation(id) {
+      const entry = invitations.find((candidate) => candidate.id === id && candidate.status === "pending");
+      if (!entry) {
+        return null;
+      }
+      Object.assign(entry, { status: "cancelled", cancelledAt: clock().toISOString() });
+      return copy(entry);
+    },
+
+    // Used once, before it expires: the person becomes a member with the role
+    // the invitation gave, unless they already were one.
+    async acceptInvitation({ hash, accountId }) {
+      const entry = invitations.find((candidate) => candidate.hash === hash);
+      const now = clock().toISOString();
+      if (!entry || entry.status !== "pending" || entry.expiresAt <= now) {
+        return { refused: "INVITATION_INVALID" };
+      }
+      const existing = memberships.find((membership) => membership.accountId === accountId && membership.companyId === entry.companyId);
+      Object.assign(entry, { status: "accepted", acceptedAt: now, acceptedBy: accountId });
+      if (existing) {
+        return { invitation: copy(entry), membership: copy(existing), already: true };
+      }
+      memberships.push({ accountId, companyId: entry.companyId, role: entry.role, status: "active", createdAt: now });
+      return { invitation: copy(entry), membership: copy(memberships.at(-1)), already: false };
     },
 
     async record({ type, accountId = null, metadata = {} }) {

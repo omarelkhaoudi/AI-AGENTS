@@ -78,7 +78,7 @@ loginForm.addEventListener("submit", async (event) => {
     const result = await call("/api/auth/login", { email: data.email, password: data.password });
     account = result.account;
     loginForm.reset();
-    location.hash = "#/accueil";
+    location.hash = pendingInvitation() ? "#/invitation" : "#/accueil";
   });
   resendButton.hidden = error?.code !== "EMAIL_NOT_VERIFIED";
 });
@@ -179,9 +179,20 @@ async function loadCompanies() {
     } else {
       action = document.createElement("span");
       action.className = "company-waiting";
-      action.textContent = company.status === "provisioning" ? "En préparation" : "Accès fermé";
+      action.textContent = company.memberStatus === "suspended" ? "Accès suspendu" : company.status === "provisioning" ? "En préparation" : "Accès fermé";
     }
     item.append(name, action, meta);
+    if (company.canManage) {
+      const team = document.createElement("button");
+      team.type = "button";
+      team.className = "company-team";
+      team.textContent = "Gérer l'équipe";
+      team.setAttribute("aria-label", `Gérer l'équipe de ${company.tradeName}`);
+      team.addEventListener("click", () => {
+        location.hash = `#/equipe?entreprise=${encodeURIComponent(company.slug)}`;
+      });
+      item.append(team);
+    }
     return item;
   }));
   empty.hidden = companies.length > 0;
@@ -281,8 +292,234 @@ async function verify(token) {
   }
 }
 
+// --- The team of a company (its owner and administrators) -------------------
+// Names and addresses are written with textContent only.
+const teamView = { slug: "", data: null };
+
+function teamMessage(text, ok = false) {
+  const box = document.querySelector("[data-team-message]");
+  box.textContent = text;
+  box.classList.toggle("ok", ok);
+}
+
+async function teamAction(path, payload, done) {
+  try {
+    const result = await call(path, payload);
+    teamMessage(done(result), true);
+  } catch (error) {
+    teamMessage(error.message);
+  }
+  await loadTeam(teamView.slug).catch(() => {});
+}
+
+function actionButton(label, onClick, danger = false) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  if (danger) {
+    button.className = "danger";
+  }
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function personRow(member, data) {
+  const base = `/api/companies/${encodeURIComponent(teamView.slug)}/members/${encodeURIComponent(member.accountId)}`;
+  const item = document.createElement("li");
+  item.className = `person${member.status === "suspended" ? " suspended" : ""}`;
+  const name = document.createElement("span");
+  name.className = "person-name";
+  name.textContent = member.self ? `${member.name} (vous)` : member.name;
+  const meta = document.createElement("span");
+  meta.className = "person-meta";
+  meta.textContent = [member.email, member.roleLabel, member.status === "suspended" ? member.statusLabel : null].filter(Boolean).join(" · ");
+  item.append(name, meta);
+  if (!member.changeable && !member.transferable) {
+    return item;
+  }
+  const actions = document.createElement("div");
+  actions.className = "person-actions";
+  if (member.changeable && member.role !== "owner") {
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", `Rôle de ${member.name}`);
+    for (const [value, label] of Object.entries(data.roles)) {
+      select.append(new Option(label, value, false, value === member.role));
+    }
+    if (!Object.hasOwn(data.roles, member.role)) {
+      select.prepend(new Option(member.roleLabel, member.role, true, true));
+    }
+    select.addEventListener("change", () => teamAction(`${base}/role`, { role: select.value }, (result) => `${member.name} : ${result.roleLabel}.`));
+    actions.append(select);
+  }
+  if (member.changeable) {
+    const suspended = member.status === "suspended";
+    actions.append(actionButton(suspended ? "Réactiver" : "Suspendre", () => {
+      if (!suspended && !confirm(`Suspendre l'accès de ${member.name} ? Ses sessions dans le cockpit sont fermées ; son travail reste.`)) {
+        return;
+      }
+      teamAction(`${base}/status`, { status: suspended ? "active" : "suspended" }, (result) => suspended
+        ? `Accès de ${member.name} rouvert.`
+        : `Accès de ${member.name} suspendu.${result.cockpitNotified ? "" : " Le cockpit n'a pas répondu : ses sessions s'y ferment au plus tard dans 12 heures."}`);
+    }));
+    actions.append(actionButton("Retirer", () => {
+      if (confirm(`Retirer ${member.name} de l'entreprise ? Il faudra une nouvelle invitation pour revenir.`)) {
+        teamAction(`${base}/remove`, {}, () => `${member.name} ne fait plus partie de l'entreprise.`);
+      }
+    }, true));
+  }
+  if (member.transferable) {
+    actions.append(actionButton("Transmettre l'entreprise", () => {
+      if (confirm(`Transmettre l'entreprise à ${member.name} ? Il en devient le propriétaire et vous restez administrateur.`)) {
+        teamAction(`${base}/transfer`, {}, () => `${member.name} est maintenant propriétaire de l'entreprise.`);
+      }
+    }));
+  }
+  item.append(actions);
+  return item;
+}
+
+function invitationRow(invitation) {
+  const base = `/api/companies/${encodeURIComponent(teamView.slug)}/invitations/${encodeURIComponent(invitation.id)}`;
+  const item = document.createElement("li");
+  item.className = "person";
+  const name = document.createElement("span");
+  name.className = "person-name";
+  name.textContent = invitation.email;
+  const meta = document.createElement("span");
+  meta.className = "person-meta";
+  meta.textContent = [invitation.roleLabel, invitation.expired ? "lien expiré" : `valable jusqu'au ${dateFormat.format(new Date(invitation.expiresAt))}`].join(" · ");
+  const actions = document.createElement("div");
+  actions.className = "person-actions";
+  actions.append(
+    actionButton("Renvoyer", () => teamAction(`${base}/resend`, {}, () => `Nouveau lien envoyé à ${invitation.email} ; l'ancien ne fonctionne plus.`)),
+    actionButton("Annuler", () => teamAction(`${base}/cancel`, {}, () => `Invitation de ${invitation.email} annulée.`), true)
+  );
+  item.append(name, meta, actions);
+  return item;
+}
+
+async function loadTeam(slug) {
+  const data = await call(`/api/companies/${encodeURIComponent(slug)}/team`);
+  teamView.slug = slug;
+  teamView.data = data;
+  document.querySelector("[data-team-title]").textContent = `Équipe · ${data.company.tradeName}`;
+  document.querySelector("[data-team-seats]").textContent = data.seats.max === null
+    ? `${data.seats.used} accès utilisé${data.seats.used > 1 ? "s" : ""}, invitations en attente comprises.`
+    : `${data.seats.used} accès sur ${data.seats.max} prévus par l'offre, invitations en attente comprises.`;
+  document.querySelector("[data-team-members]").replaceChildren(...data.members.map((member) => personRow(member, data)));
+  document.querySelector("[data-team-invitations]").replaceChildren(...data.invitations.map(invitationRow));
+  document.querySelector("[data-team-invitations-empty]").hidden = data.invitations.length > 0;
+  const roles = document.querySelector("[data-team-roles]");
+  const chosen = roles.value;
+  roles.replaceChildren(...Object.entries(data.roles).map(([value, label]) => new Option(label, value)));
+  roles.value = Object.hasOwn(data.roles, chosen) ? chosen : "viewer";
+}
+
+const inviteForm = document.querySelector("[data-form=invite]");
+inviteForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await submit(inviteForm, async (data) => {
+    const { invitation } = await call(`/api/companies/${encodeURIComponent(teamView.slug)}/invitations`, { email: data.email, role: data.role });
+    inviteForm.querySelector("input[name=email]").value = "";
+    message(inviteForm, `Invitation envoyée à ${invitation.email}.`, true);
+    await loadTeam(teamView.slug);
+  });
+});
+
+// --- An invitation link ----------------------------------------------------
+// Its key leaves the address bar at once and waits in this browser while the
+// person signs up or signs in.
+const INVITATION_KEY = "portail-invitation";
+const pendingInvitation = () => localStorage.getItem(INVITATION_KEY) ?? "";
+
+async function showInvitation(token) {
+  if (token) {
+    localStorage.setItem(INVITATION_KEY, token);
+    history.replaceState(null, "", "#/invitation");
+  }
+  show("invitation");
+  const text = document.querySelector("[data-invitation-text]");
+  const signedOut = document.querySelector("[data-invitation-signed-out]");
+  const accept = document.querySelector("[data-invitation-accept]");
+  const other = document.querySelector("[data-invitation-switch]");
+  const box = document.querySelector("[data-invitation-message]");
+  for (const element of [signedOut, accept, other]) {
+    element.hidden = true;
+  }
+  box.textContent = "";
+  let invitation;
+  try {
+    ({ invitation } = await call("/api/invitations/preview", { token: pendingInvitation() }));
+  } catch (error) {
+    localStorage.removeItem(INVITATION_KEY);
+    text.textContent = error.message;
+    return;
+  }
+  text.textContent = `${invitation.invitedBy || "Le responsable"} vous invite à rejoindre ${invitation.company} avec le rôle « ${invitation.roleLabel} ». L'invitation est pour l'adresse ${invitation.email}.`;
+  if (!account) {
+    account = await call("/api/auth/me").then((data) => data.account, () => null);
+  }
+  if (!account) {
+    document.querySelector("#signup-email").value = invitation.email;
+    document.querySelector("#login-email").value = invitation.email;
+    signedOut.hidden = false;
+    return;
+  }
+  if (account.email !== invitation.email) {
+    box.textContent = `Vous êtes connecté avec ${account.email}. Connectez-vous avec ${invitation.email} pour accepter.`;
+    other.hidden = false;
+    return;
+  }
+  accept.hidden = false;
+}
+
+document.querySelector("[data-invitation-accept]").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const { joined } = await call("/api/invitations/accept", { token: pendingInvitation() });
+    localStorage.removeItem(INVITATION_KEY);
+    location.hash = "#/accueil";
+    setTimeout(() => {
+      const empty = document.querySelector("[data-companies-empty]");
+      empty.textContent = joined.already ? `Vous étiez déjà membre de ${joined.company}.` : `Bienvenue chez ${joined.company} : vous la retrouvez dans vos entreprises.`;
+      empty.hidden = false;
+    }, 300);
+  } catch (error) {
+    document.querySelector("[data-invitation-message]").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.querySelector("[data-invitation-switch]").addEventListener("click", async () => {
+  await call("/api/auth/logout", {}).catch(() => {});
+  account = null;
+  location.hash = "#/connexion";
+});
+
 async function render() {
   const { path, params } = route();
+  if (path === "invitation") {
+    await showInvitation(params.get("jeton") ?? "");
+    return;
+  }
+  if (path === "equipe") {
+    if (!account) {
+      account = await call("/api/auth/me").then((data) => data.account, () => null);
+    }
+    if (!account) {
+      location.hash = "#/connexion";
+      return;
+    }
+    show("equipe");
+    teamMessage("");
+    message(inviteForm, "");
+    await loadTeam(params.get("entreprise") ?? "").catch((error) => {
+      teamMessage(error.message);
+    });
+    return;
+  }
   if (path === "verifier") {
     show("verifier");
     if (params.get("jeton")) {

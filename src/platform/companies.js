@@ -108,6 +108,9 @@ export function publicMembership({ company, role, status }) {
     statusLabel: COMPANY_STATUSES[company.status] ?? company.status,
     offerId: company.offerId ?? null,
     trialEndsAt: company.status === "trial" ? company.trialEndsAt ?? null : null,
+    memberStatus: status,
+    // Its owner and administrators manage its team (members.js).
+    canManage: status === "active" && (role === "owner" || role === "admin") && company.status !== "terminated",
     cockpitUrl: ENTERABLE.has(company.status) && status === "active" ? company.cockpitUrl : null
   };
 }

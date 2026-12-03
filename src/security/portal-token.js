@@ -98,7 +98,8 @@ export function verifyPortalTicket(token, { publicKey, audience, now = new Date(
     throw new PortalTokenError("Ce lien d'entrée n'est pas valable. Repassez par le portail.");
   }
   const seconds = Math.floor(now.getTime() / 1000);
-  if (claims.iss !== ISSUER || typeof claims.jti !== "string" || typeof claims.sub !== "string" || typeof claims.email !== "string") {
+  // A notice (signPortalNotice) is never a way in.
+  if (claims.iss !== ISSUER || claims.use !== undefined || typeof claims.jti !== "string" || typeof claims.sub !== "string" || typeof claims.email !== "string") {
     throw new PortalTokenError("Ce lien d'entrée n'est pas valable. Repassez par le portail.");
   }
   if (claims.aud !== audience) {
@@ -106,6 +107,51 @@ export function verifyPortalTicket(token, { publicKey, audience, now = new Date(
   }
   if (!(claims.exp > seconds) || !(claims.iat <= seconds + CLOCK_SKEW_SECONDS) || claims.exp - claims.iat > PORTAL_TICKET_SECONDS) {
     throw new PortalTokenError("Ce lien d'entrée a expiré. Repassez par le portail.", "PORTAL_TOKEN_EXPIRED");
+  }
+  return claims;
+}
+
+// What the portal tells a cockpit about one of its members, signed with the
+// same key as the tickets: « revoke », their access is suspended or removed in
+// the portal, so the cockpit closes it at once. A notice names its company and
+// person, lasts 60 seconds, and is never accepted as a ticket (nor a ticket as
+// a notice).
+export const PORTAL_NOTICE_USES = Object.freeze(["revoke"]);
+
+export function signPortalNotice({ accountId, company, use, now = new Date() }, privateKey) {
+  if (!PORTAL_NOTICE_USES.includes(use)) {
+    throw new PortalTokenError("Avis du portail inconnu.", "PORTAL_NOTICE_INVALID");
+  }
+  const issuedAt = Math.floor(now.getTime() / 1000);
+  const payload = Buffer.from(JSON.stringify({ iss: ISSUER, aud: company, sub: accountId, use, iat: issuedAt, exp: issuedAt + PORTAL_TICKET_SECONDS, jti: randomBytes(16).toString("base64url") })).toString("base64url");
+  const signature = sign(null, Buffer.from(`${HEADER}.${payload}`), privateKey).toString("base64url");
+  return `${HEADER}.${payload}.${signature}`;
+}
+
+export function verifyPortalNotice(token, { publicKey, audience, now = new Date() }) {
+  const parts = typeof token === "string" ? token.split(".") : [];
+  const invalid = () => new PortalTokenError("Avis du portail invalide.", "PORTAL_NOTICE_INVALID");
+  if (parts.length !== 3 || parts[0] !== HEADER || token.length > 4096) {
+    throw invalid();
+  }
+  let signed = false;
+  try {
+    signed = verify(null, Buffer.from(`${parts[0]}.${parts[1]}`), publicKey, Buffer.from(parts[2], "base64url"));
+  } catch {
+    signed = false;
+  }
+  let claims = null;
+  try {
+    claims = signed ? JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) : null;
+  } catch {
+    claims = null;
+  }
+  if (!claims || claims.iss !== ISSUER || !PORTAL_NOTICE_USES.includes(claims.use) || typeof claims.jti !== "string" || typeof claims.sub !== "string" || claims.aud !== audience) {
+    throw invalid();
+  }
+  const seconds = Math.floor(now.getTime() / 1000);
+  if (!(claims.exp > seconds) || !(claims.iat <= seconds + CLOCK_SKEW_SECONDS) || claims.exp - claims.iat > PORTAL_TICKET_SECONDS) {
+    throw new PortalTokenError("Avis du portail expiré.", "PORTAL_NOTICE_EXPIRED");
   }
   return claims;
 }

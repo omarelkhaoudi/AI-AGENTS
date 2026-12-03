@@ -34,6 +34,10 @@ export const AUDIT_EVENT_TYPES = Object.freeze([
   "whatsapp_code_refused",
   // A client's sheet removed, what identifies the person wiped (loi 09-08).
   "client_removed",
+  // The portal suspended or removed a member: their access closed here, then
+  // opened again by a ticket once the portal lets them back in.
+  "portal_access_revoked",
+  "portal_access_reopened",
   "password_changed",
   "authorization_denied",
   "rate_limit_exceeded",

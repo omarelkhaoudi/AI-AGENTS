@@ -250,3 +250,53 @@ a { color: var(--accent); }
 .offer-details { grid-column: 2 / -1; font-size: 13px; color: var(--muted); }
 
 [data-logout] { margin-top: 20px; }
+
+/* A link that looks like a button (the invitation's two ways in). */
+a.button {
+  display: block;
+  margin-top: 10px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+
+a.button.secondary { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+
+[data-invitation-accept] { width: 100%; }
+
+.back { margin: 0 0 12px; justify-content: flex-start; }
+
+.company-team {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin: 4px 0 0;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 14px;
+}
+
+/* The team: one row per person or invitation, its actions under it. */
+.people { list-style: none; margin: 8px 0 16px; padding: 0; display: grid; gap: 10px; }
+
+.person {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--field);
+}
+
+.person-name { font-weight: 700; overflow-wrap: anywhere; }
+.person-meta { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.person.suspended .person-name { color: var(--muted); }
+
+.person-actions { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 4px; }
+.person-actions select { width: auto; padding: 6px 8px; font-size: 14px; }
+.person-actions button { margin: 0; padding: 4px 0; background: none; color: var(--accent); font-size: 14px; }
+.person-actions button.danger { color: var(--danger); }

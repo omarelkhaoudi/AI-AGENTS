@@ -76,7 +76,7 @@ import { assertCapability, roleSatisfiesCapability } from "../security/authoriza
 import { DEFAULT_RATE_LIMITS, createSecurityConfig } from "../security/security-config.js";
 import { createApiTokenMaterial, hashApiTokenSecret } from "../security/api-token.js";
 import { burnPasswordCheck, hashPassword, verifyPassword } from "../security/password.js";
-import { COCKPIT_ROLE_OF, PortalTokenError, createUsedTicketBook, publicKeyFrom, verifyPortalTicket } from "../security/portal-token.js";
+import { COCKPIT_ROLE_OF, PortalTokenError, createUsedTicketBook, publicKeyFrom, verifyPortalNotice, verifyPortalTicket } from "../security/portal-token.js";
 import QRCode from "qrcode";
 import {
   createRecoveryCodes,
@@ -1141,7 +1141,11 @@ export function buildApi({
         ? await repository.findUserCredentialByEmail(claims.email)
         : null;
       const otherCompany = Boolean(found) && typeof found.user.metadata?.companyId === "string" && found.user.metadata.companyId.trim() !== "" && found.user.metadata.companyId.trim() !== companyId;
-      if (otherCompany || (found && (found.user.status ?? "active") !== "active")) {
+      // An access the portal closed is opened again by a ticket it signed:
+      // the portal signs one only for an active member. One closed in the
+      // cockpit itself stays closed.
+      const closedByPortal = (found?.user.status ?? "active") !== "active" && found?.user.metadata?.disabledBy === "portail";
+      if (otherCompany || (found && (found.user.status ?? "active") !== "active" && !closedByPortal)) {
         return refuse(403, "Ce compte n'a pas accès à ce cockpit. Voyez avec la direction.", otherCompany ? "OTHER_COMPANY" : "ACCOUNT_DISABLED", found.user.id);
       }
       // The second step stays the cockpit's: an account that turned it on
@@ -1165,7 +1169,11 @@ export function buildApi({
       let user = found?.user ?? null;
       try {
         if (user) {
-          if (user.role !== role || user.metadata?.portalAccountId !== claims.sub) {
+          if (closedByPortal) {
+            const { disabledBy: _closed, disabledAt: _when, ...metadata } = user.metadata ?? {};
+            user = await repository.upsertUser({ ...user, status: "active", role, metadata: { ...metadata, companyId, portalAccountId: claims.sub }, updatedAt: clock().toISOString() });
+            await auditSecurityEvent(repository, { type: "portal_access_reopened", actorUserId: user.id, resourceType: "user", resourceId: user.id });
+          } else if (user.role !== role || user.metadata?.portalAccountId !== claims.sub) {
             user = await repository.upsertUser({ ...user, role, metadata: { ...user.metadata, companyId, portalAccountId: claims.sub }, updatedAt: clock().toISOString() });
           }
         } else {
@@ -1189,11 +1197,47 @@ export function buildApi({
         }
         throw error;
       }
-      const expiresAt = new Date(clock().getTime() + (securityConfig.sessionDays ?? 30) * 24 * 60 * 60 * 1000).toISOString();
+      // A session opened from the portal lasts the working day: a member the
+      // portal suspends is out by the next one even if its notice never came.
+      const expiresAt = new Date(clock().getTime() + Math.min(PORTAL_SESSION_HOURS, (securityConfig.sessionDays ?? 30) * 24) * 60 * 60 * 1000).toISOString();
       const material = createApiTokenMaterial({ userId: user.id, name: "session", expiresAt });
       await repository.createApiToken(material.record);
       await auditSecurityEvent(repository, { type: "login_succeeded", actorUserId: user.id, resourceType: "endpoint", resourceId: "/api/auth/portal", metadata: { via: "portail" } });
       return reply.code(200).send({ token: material.secret, expiresAt, user: { name: user.name, role: user.role }, mustChangePassword: false, mustEnableTwoFactor: twoFactorRequiredFor(user.role) && !found?.twoFactor?.secret, portalUrl });
+    });
+
+    // The portal closes a member's access here when it suspends or removes
+    // them: a notice it signed for this company and that person, used once.
+    // Their account is turned off and every session of it closed; their work
+    // stays. Nothing to close is no error.
+    app.post("/api/auth/portal/revoke", { config: { login: true } }, async (request, reply) => {
+      if (!portalPublicKey) {
+        return reply.code(404).send({ error: "Ce cockpit ne s'ouvre pas depuis le portail.", details: { code: "PORTAL_DISABLED" } });
+      }
+      let claims;
+      try {
+        claims = verifyPortalNotice(request.body?.token, { publicKey: portalPublicKey, audience: companyId, now: clock() });
+      } catch (error) {
+        if (error instanceof PortalTokenError) {
+          await auditSecurityEvent(repository, { type: "authentication_failed", resourceType: "endpoint", resourceId: "/api/auth/portal/revoke", metadata: { method: "POST", code: error.code } });
+          return reply.code(401).send({ error: error.message, details: { code: error.code } });
+        }
+        throw error;
+      }
+      if (!portalTickets.consume(claims.jti, claims.exp)) {
+        return reply.code(401).send({ error: "Avis du portail déjà reçu.", details: { code: "PORTAL_NOTICE_USED" } });
+      }
+      const user = await repository.getUser(`portail-${claims.sub}`);
+      if (!user || user.metadata?.portalAccountId !== claims.sub) {
+        return reply.code(200).send({ ok: true, closed: 0 });
+      }
+      await repository.upsertUser({ ...user, status: "disabled", metadata: { ...user.metadata, disabledBy: "portail", disabledAt: clock().toISOString() }, updatedAt: clock().toISOString() });
+      const sessions = (await repository.listApiTokens({ userId: user.id })).filter((token) => !token.revokedAt);
+      for (const token of sessions) {
+        await repository.revokeApiToken(token.id);
+      }
+      await auditSecurityEvent(repository, { type: "portal_access_revoked", actorUserId: user.id, resourceType: "user", resourceId: user.id, metadata: { sessionsClosed: sessions.length } });
+      return reply.code(200).send({ ok: true, closed: sessions.length });
     });
 
     // Routes are declared after the rate limiter has loaded, so its per-route
@@ -3665,6 +3709,8 @@ const PUBLIC_API_ROUTES = Object.freeze([
   "/api/auth/login",
   // Entry from the platform's portal: the signed ticket is the credential.
   "/api/auth/portal",
+  // The portal closing a member's access: its signed notice is the credential.
+  "/api/auth/portal/revoke",
   // The client's follow-up: reached by an unguessable link, read-only.
   "/api/public/suivi/:token",
   "/api/public/suivi/:token/photos/:id",
@@ -3725,6 +3771,7 @@ function sendWorkshopError(reply, error, fallback) {
   return sendDomainError(reply, fallback, error);
 }
 export const DEMO_USER_ID = "demo-leader";
+export const PORTAL_SESSION_HOURS = 12;
 
 // Rate limiting runs before authentication, so it keys on the credential that
 // was presented rather than on a resolved principal. The token HASH is used,

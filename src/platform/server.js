@@ -5,7 +5,8 @@ import Fastify from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import { AccountError, createAccountService } from "./accounts.js";
 import { createCompanyService, publicMembership } from "./companies.js";
-import { signPortalTicket } from "../security/portal-token.js";
+import { createMemberService } from "./members.js";
+import { signPortalNotice, signPortalTicket } from "../security/portal-token.js";
 
 // The portal: the one place where a person signs up, signs in and, later,
 // chooses the company to enter. It never serves a company's data; each company
@@ -61,10 +62,28 @@ export function buildPlatform({
   secureCookies = baseUrl.startsWith("https://"),
   trustProxy = false,
   logger = false,
-  rateLimits = { auth: 10, other: 120 }
+  rateLimits = { auth: 10, other: 120 },
+  // How the portal reaches a cockpit to close a member's access there.
+  fetchImpl = globalThis.fetch,
+  notifyCockpit = null
 }) {
   const accounts = createAccountService({ store, mailer, clock, baseUrl });
   const companies = createCompanyService({ store });
+  // A notice signed for that company and person, posted to its cockpit: true
+  // once the cockpit says it closed the access.
+  const tellCockpit = notifyCockpit ?? (async ({ company, accountId }) => {
+    if (!signingKey || !company.cockpitUrl || typeof fetchImpl !== "function") {
+      return false;
+    }
+    const response = await fetchImpl(`${company.cockpitUrl}/api/auth/portal/revoke`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token: signPortalNotice({ accountId, company: company.slug, use: "revoke", now: clock() }, signingKey) }),
+      signal: AbortSignal.timeout(5000)
+    });
+    return response.ok;
+  });
+  const members = createMemberService({ store, mailer, clock, baseUrl, notifyCockpit: tellCockpit });
   const origin = new URL(baseUrl).origin;
   const app = Fastify({ logger, bodyLimit: 64 * 1024, trustProxy });
 
@@ -168,6 +187,9 @@ export function buildPlatform({
       const account = await signedIn(request);
       const entry = (await store.listMemberships(account.id)).find((membership) => membership.company.slug === request.params.slug);
       const company = entry ? publicMembership(entry) : null;
+      if (entry && entry.status !== "active") {
+        throw new AccountError("Votre accès à cette entreprise est suspendu. Voyez avec son responsable.", "MEMBER_SUSPENDED", 403);
+      }
       if (!company?.cockpitUrl) {
         throw new AccountError(entry ? "Cette entreprise n'est pas ouverte pour le moment." : "Vous n'êtes pas membre de cette entreprise.", entry ? "COMPANY_CLOSED" : "NOT_A_MEMBER", entry ? 409 : 404);
       }
@@ -178,6 +200,21 @@ export function buildPlatform({
       await store.record({ type: "company_entered", accountId: account.id, metadata: { slug: company.slug } });
       return { url: `${company.cockpitUrl}/#portail=${ticket}` };
     });
+
+    // The team of a company, for its owner and administrators.
+    const slugOf = (request) => request.params.slug;
+    app.get("/api/companies/:slug/team", async (request) => members.team(await signedIn(request), slugOf(request)));
+    app.post("/api/companies/:slug/invitations", async (request, reply) => reply.code(201).send({ invitation: await members.invite(await signedIn(request), slugOf(request), body(request)) }));
+    app.post("/api/companies/:slug/invitations/:id/resend", async (request) => ({ invitation: await members.resend(await signedIn(request), slugOf(request), request.params.id) }));
+    app.post("/api/companies/:slug/invitations/:id/cancel", async (request) => members.cancel(await signedIn(request), slugOf(request), request.params.id));
+    app.post("/api/companies/:slug/members/:accountId/role", async (request) => members.setRole(await signedIn(request), slugOf(request), request.params.accountId, body(request).role));
+    app.post("/api/companies/:slug/members/:accountId/status", async (request) => members.setStatus(await signedIn(request), slugOf(request), request.params.accountId, body(request).status));
+    app.post("/api/companies/:slug/members/:accountId/remove", async (request) => members.remove(await signedIn(request), slugOf(request), request.params.accountId));
+    app.post("/api/companies/:slug/members/:accountId/transfer", async (request) => members.transfer(await signedIn(request), slugOf(request), request.params.accountId));
+
+    // The invitation link: what it is for, then taken once signed in.
+    app.post("/api/invitations/preview", async (request) => ({ invitation: await members.preview(body(request)) }));
+    app.post("/api/invitations/accept", async (request) => ({ joined: await members.accept(await signedIn(request), body(request)) }));
 
     app.get("/api/config", async () => ({ minPasswordLength: accounts.minPasswordLength, mail: mailer.mode, ...(await companies.choices()) }));
   });

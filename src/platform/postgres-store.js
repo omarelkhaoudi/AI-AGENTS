@@ -115,6 +115,29 @@ export const PLATFORM_MIGRATIONS = Object.freeze([
       );
       CREATE UNIQUE INDEX platform_job_one_pending ON platform_job (company_id) WHERE status IN ('queued', 'running');
     `
+  }),
+  // The invitations of a company: only the hash of the link's secret is kept,
+  // and one waits at a time for an address.
+  Object.freeze({
+    id: "004_invitations",
+    sql: `
+      CREATE TABLE platform_invitation (
+        id uuid PRIMARY KEY,
+        company_id uuid NOT NULL REFERENCES platform_company(id) ON DELETE CASCADE,
+        email text NOT NULL,
+        role text NOT NULL,
+        token_hash text NOT NULL UNIQUE,
+        invited_by uuid REFERENCES platform_account(id) ON DELETE SET NULL,
+        status text NOT NULL DEFAULT 'pending',
+        expires_at timestamptz NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        accepted_at timestamptz,
+        accepted_by uuid REFERENCES platform_account(id) ON DELETE SET NULL,
+        cancelled_at timestamptz
+      );
+      CREATE INDEX platform_invitation_company ON platform_invitation (company_id);
+      CREATE UNIQUE INDEX platform_invitation_one_pending ON platform_invitation (company_id, email) WHERE status = 'pending';
+    `
   })
 ]);
 
@@ -219,6 +242,25 @@ function job(row) {
     : null;
 }
 
+function invitation(row) {
+  return row
+    ? {
+        id: row.id,
+        companyId: row.company_id,
+        email: row.email,
+        role: row.role,
+        hash: row.token_hash,
+        invitedBy: row.invited_by,
+        status: row.status,
+        expiresAt: iso(row.expires_at),
+        createdAt: iso(row.created_at),
+        acceptedAt: iso(row.accepted_at),
+        acceptedBy: row.accepted_by,
+        cancelledAt: iso(row.cancelled_at)
+      }
+    : null;
+}
+
 function membership(row) {
   return { accountId: row.account_id, companyId: row.company_id, role: row.role, status: row.status, createdAt: iso(row.created_at) };
 }
@@ -232,6 +274,30 @@ export async function createPostgresPlatformStore({ connectionString, pool = nul
   const db = pool ?? ownPool;
   await migratePlatformDatabase(db);
   const one = async (sql, values) => (await db.query(sql, values)).rows[0] ?? null;
+  // A change to one membership, the company's active owners locked meanwhile.
+  const ownerGuarded = async (accountId, companyId, change) => {
+    const client = await db.connect();
+    try {
+      await client.query("BEGIN");
+      const owners = (await client.query(
+        "SELECT account_id FROM platform_membership WHERE company_id = $1 AND role = 'owner' AND status = 'active' FOR UPDATE",
+        [companyId]
+      )).rows.map((row) => row.account_id);
+      const existing = (await client.query("SELECT * FROM platform_membership WHERE account_id = $1 AND company_id = $2 FOR UPDATE", [accountId, companyId])).rows[0];
+      if (!existing) {
+        await client.query("ROLLBACK");
+        return { refused: "NOT_A_MEMBER" };
+      }
+      const result = await change(client, { role: existing.role, status: existing.status }, owners);
+      await client.query(result.refused ? "ROLLBACK" : "COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  };
 
   return Object.freeze({
     kind: "postgres",
@@ -470,6 +536,97 @@ export async function createPostgresPlatformStore({ connectionString, pool = nul
         )).rows[0];
         await client.query("COMMIT");
         return { membership: membership(row) };
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
+    // The owners are locked as in setMembership: the last active one is never
+    // suspended nor removed, even by two requests at once.
+    async setMemberStatus({ accountId, companyId, status }) {
+      return ownerGuarded(accountId, companyId, async (client, existing, owners) => {
+        if (existing.role === "owner" && status !== "active" && existing.status === "active" && owners.length <= 1) {
+          return { refused: "LAST_OWNER" };
+        }
+        const row = (await client.query("UPDATE platform_membership SET status = $3 WHERE account_id = $1 AND company_id = $2 RETURNING *", [accountId, companyId, status])).rows[0];
+        return { membership: membership(row) };
+      });
+    },
+
+    async removeMembership({ accountId, companyId }) {
+      return ownerGuarded(accountId, companyId, async (client, existing, owners) => {
+        if (existing.role === "owner" && existing.status === "active" && owners.length <= 1) {
+          return { refused: "LAST_OWNER" };
+        }
+        const row = (await client.query("DELETE FROM platform_membership WHERE account_id = $1 AND company_id = $2 RETURNING *", [accountId, companyId])).rows[0];
+        return { membership: membership(row) };
+      });
+    },
+
+    async createInvitation({ companyId, email, role, hash, invitedBy, expiresAt }) {
+      const client = await db.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("UPDATE platform_invitation SET status = 'cancelled', cancelled_at = now() WHERE company_id = $1 AND email = $2 AND status = 'pending'", [companyId, email]);
+        const row = (await client.query(
+          `INSERT INTO platform_invitation (id, company_id, email, role, token_hash, invited_by, expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+          [randomUUID(), companyId, email, role, hash, invitedBy, expiresAt]
+        )).rows[0];
+        await client.query("COMMIT");
+        return invitation(row);
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
+    async listInvitations(companyId) {
+      return (await db.query("SELECT * FROM platform_invitation WHERE company_id = $1 ORDER BY created_at", [companyId])).rows.map(invitation);
+    },
+
+    async findInvitation(id) {
+      return invitation(await one("SELECT * FROM platform_invitation WHERE id = $1", [id]));
+    },
+
+    async findInvitationByHash(hash) {
+      return invitation(await one("SELECT * FROM platform_invitation WHERE token_hash = $1", [hash]));
+    },
+
+    async renewInvitation(id, { hash, expiresAt }) {
+      return invitation(await one("UPDATE platform_invitation SET token_hash = $2, expires_at = $3 WHERE id = $1 AND status = 'pending' RETURNING *", [id, hash, expiresAt]));
+    },
+
+    async cancelInvitation(id) {
+      return invitation(await one("UPDATE platform_invitation SET status = 'cancelled', cancelled_at = now() WHERE id = $1 AND status = 'pending' RETURNING *", [id]));
+    },
+
+    // The invitation is taken and the membership made in one transaction: two
+    // clicks on the same link make one member.
+    async acceptInvitation({ hash, accountId }) {
+      const client = await db.connect();
+      try {
+        await client.query("BEGIN");
+        const entry = (await client.query(
+          "UPDATE platform_invitation SET status = 'accepted', accepted_at = now(), accepted_by = $2 WHERE token_hash = $1 AND status = 'pending' AND expires_at > now() RETURNING *",
+          [hash, accountId]
+        )).rows[0];
+        if (!entry) {
+          await client.query("ROLLBACK");
+          return { refused: "INVITATION_INVALID" };
+        }
+        const existing = (await client.query("SELECT * FROM platform_membership WHERE account_id = $1 AND company_id = $2", [accountId, entry.company_id])).rows[0];
+        const row = existing ?? (await client.query(
+          "INSERT INTO platform_membership (account_id, company_id, role) VALUES ($1, $2, $3) RETURNING *",
+          [accountId, entry.company_id, entry.role]
+        )).rows[0];
+        await client.query("COMMIT");
+        return { invitation: invitation(entry), membership: membership(row), already: Boolean(existing) };
       } catch (error) {
         await client.query("ROLLBACK").catch(() => {});
         throw error;

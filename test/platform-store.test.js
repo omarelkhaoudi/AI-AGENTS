@@ -59,6 +59,32 @@ async function contract(store) {
   assert.equal((await store.setMembership({ accountId: account.id, companyId: created.id, role: "admin" })).membership.role, "admin");
   assert.deepEqual((await store.listMembers(created.id)).map((member) => member.role).sort(), ["admin", "owner"]);
 
+  // Suspended or removed, but never the last active owner, even two at once.
+  assert.deepEqual(await store.setMemberStatus({ accountId: other.id, companyId: created.id, status: "suspended" }), { refused: "LAST_OWNER" });
+  assert.equal((await store.setMemberStatus({ accountId: account.id, companyId: created.id, status: "suspended" })).membership.status, "suspended");
+  assert.equal((await store.setMemberStatus({ accountId: account.id, companyId: created.id, status: "active" })).membership.status, "active");
+  assert.deepEqual(await store.removeMembership({ accountId: other.id, companyId: created.id }), { refused: "LAST_OWNER" });
+  assert.deepEqual(await store.setMemberStatus({ accountId: "00000000-0000-4000-8000-000000000000", companyId: created.id, status: "suspended" }), { refused: "NOT_A_MEMBER" });
+
+  // An invitation: one waiting per address, renewed, taken once, cancelled.
+  const third = await store.createAccount({ email: `trois-${email}`, name: "Trois", passwordHash: "scrypt$t" });
+  const firstInvite = await store.createInvitation({ companyId: created.id, email: third.email, role: "sales", hash: `${email}-i1`, invitedBy: account.id, expiresAt: future });
+  const secondInvite = await store.createInvitation({ companyId: created.id, email: third.email, role: "viewer", hash: `${email}-i2`, invitedBy: account.id, expiresAt: future });
+  assert.equal((await store.findInvitation(firstInvite.id)).status, "cancelled", "the new one replaces it");
+  assert.equal((await store.renewInvitation(secondInvite.id, { hash: `${email}-i3`, expiresAt: future })).hash, `${email}-i3`);
+  assert.equal(await store.findInvitationByHash(`${email}-i2`), null);
+  assert.deepEqual(await store.acceptInvitation({ hash: `${email}-i1`, accountId: third.id }), { refused: "INVITATION_INVALID" });
+  const accepted = await Promise.all([store.acceptInvitation({ hash: `${email}-i3`, accountId: third.id }), store.acceptInvitation({ hash: `${email}-i3`, accountId: third.id })]);
+  assert.equal(accepted.filter((result) => result.membership).length, 1, "taken once even by two clicks at once");
+  assert.equal(accepted.find((result) => result.membership).membership.role, "viewer");
+  assert.equal((await store.listInvitations(created.id)).find((entry) => entry.id === secondInvite.id).acceptedBy, third.id);
+  const expiredInvite = await store.createInvitation({ companyId: created.id, email: `quatre-${email}`, role: "sales", hash: `${email}-i4`, invitedBy: account.id, expiresAt: past });
+  assert.deepEqual(await store.acceptInvitation({ hash: `${email}-i4`, accountId: third.id }), { refused: "INVITATION_INVALID" });
+  assert.equal((await store.cancelInvitation(expiredInvite.id)).status, "cancelled");
+  assert.equal(await store.cancelInvitation(expiredInvite.id), null);
+  assert.equal((await store.removeMembership({ accountId: third.id, companyId: created.id })).membership.accountId, third.id);
+  assert.deepEqual((await store.listMembers(created.id)).map((member) => member.role).sort(), ["admin", "owner"]);
+
   // The offers: the limits come back as numbers, « no limit » as null.
   const offerId = `essai-${Math.random().toString(36).slice(2, 10)}`;
   const offer = { id: offerId, label: "Essai", priceMad: 999, agentScope: "team", maxUsers: 5, maxAgents: null, aiBudgetUsd: 12.5, trialDays: 14, open: true, position: 9 };

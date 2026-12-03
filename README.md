@@ -857,6 +857,39 @@ Deux réglages du `.env` la complètent, et n'apparaissent qu'une fois remplis :
   arrêtée, un export de moins de 7 jours existe et lui a été remis, et
   l'identifiant est retapé. Voir `docs/DEPLOIEMENT-ORACLE.md`.
 
+### Portail : l'équipe d'une entreprise et les invitations
+
+Le portail (`npm run platform:start`) est l'endroit où chacun a son compte et
+retrouve ses entreprises. Le propriétaire et les administrateurs d'une
+entreprise y gèrent son équipe, sur la page « Gérer l'équipe » (cahier des
+charges plateforme, sections 2 et 7).
+
+- **Inviter** : une adresse e-mail et un rôle (administrateur, commercial,
+  production, finance, marketing, consultation). La personne reçoit un lien
+  valable 7 jours, qui ne sert qu'une fois. Elle crée son compte ou se connecte
+  **avec cette adresse** : une autre adresse ne peut pas prendre l'invitation.
+  « Renvoyer » fait un nouveau lien et l'ancien cesse de marcher ; « Annuler »
+  le ferme.
+- **Places de l'offre** : les membres actifs et les invitations en attente
+  comptent. Une offre pleine le dit, sans rien facturer.
+- **Personne ne donne plus que son propre rôle** : un administrateur n'invite
+  ni ne nomme d'administrateur, et ne touche ni au propriétaire ni aux autres
+  administrateurs. On devient propriétaire seulement quand le propriétaire
+  **transmet l'entreprise** ; il reste alors administrateur.
+- **Suspendre** un accès : le portail n'ouvre plus l'entreprise à la personne,
+  et il prévient aussitôt son cockpit par un avis signé, qui ferme ses
+  sessions. Son compte et son travail restent ; « Réactiver » rouvre l'accès.
+  **Retirer** la sort de l'entreprise, avec le même avis.
+- Une session ouverte depuis le portail dure **12 heures** : si l'avis
+  n'arrive pas (cockpit arrêté), l'accès se ferme au plus tard à ce moment, et
+  la page le dit.
+- L'entreprise garde toujours un propriétaire actif : le dernier ne peut être
+  ni suspendu, ni retiré, ni changé de rôle. Personne ne se suspend ni ne se
+  retire soi-même.
+- Tout est noté au journal du portail (invitation envoyée, acceptée, rôle
+  changé, accès suspendu, avis remis ou non) ; le cockpit note de son côté
+  `portal_access_revoked` et `portal_access_reopened`.
+
 ### E-mail
 
 Un message ou un document part de l'adresse de l'entreprise, par son propre

@@ -56,6 +56,8 @@ test("a person signed in creates a company and becomes its owner; it waits for i
     statusLabel: "En création",
     offerId: "starter",
     trialEndsAt: null,
+    memberStatus: "active",
+    canManage: true,
     cockpitUrl: null
   });
 

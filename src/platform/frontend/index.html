@@ -127,6 +127,44 @@
 
         <button type="button" class="secondary" data-logout>Se déconnecter</button>
       </section>
+
+      <section class="card" data-view="invitation" hidden>
+        <h1>Invitation</h1>
+        <p class="lead" role="status" data-invitation-text>Lecture de l'invitation…</p>
+        <div class="actions" data-invitation-signed-out hidden>
+          <a class="button" href="#/inscription" data-invitation-signup>Créer mon compte</a>
+          <a class="button secondary" href="#/connexion">J'ai déjà un compte</a>
+        </div>
+        <button type="button" data-invitation-accept hidden>Rejoindre l'entreprise</button>
+        <button type="button" class="secondary" data-invitation-switch hidden>Me connecter avec une autre adresse</button>
+        <p class="message" role="alert" data-invitation-message></p>
+        <nav class="links"><a href="#/accueil">Mes entreprises</a></nav>
+      </section>
+
+      <section class="card" data-view="equipe" hidden>
+        <nav class="links back"><a href="#/accueil">← Mes entreprises</a></nav>
+        <h1 data-team-title>Équipe</h1>
+        <p class="lead" data-team-seats></p>
+        <p class="message" role="alert" data-team-message></p>
+
+        <h2 class="section-title">Membres</h2>
+        <ul class="people" data-team-members aria-live="polite"></ul>
+
+        <h2 class="section-title">Invitations en attente</h2>
+        <ul class="people" data-team-invitations aria-live="polite"></ul>
+        <p class="empty" data-team-invitations-empty hidden>Aucune invitation en attente.</p>
+
+        <form class="company-form" data-form="invite" novalidate>
+          <h2>Inviter une personne</h2>
+          <p class="hint">Elle reçoit un lien valable 7 jours et rejoint l'entreprise avec cette adresse e-mail.</p>
+          <label for="invite-email">E-mail</label>
+          <input id="invite-email" name="email" type="email" autocomplete="off" required>
+          <label for="invite-role">Rôle</label>
+          <select id="invite-role" name="role" data-team-roles required></select>
+          <p class="message" role="alert" data-message></p>
+          <button type="submit">Envoyer l'invitation</button>
+        </form>
+      </section>
     </main>
   </body>
 </html>

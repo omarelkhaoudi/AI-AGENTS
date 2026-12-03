@@ -365,6 +365,26 @@
               </form>
             </details>
           </section>
+          <section id="quality-panel" class="panel budgets-panel" aria-labelledby="quality-title">
+            <div class="panel-heading">
+              <div>
+                <h2 id="quality-title"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Grille de contrôle qualité</h2>
+                <p>Les points vérifiés sur chaque commande avant qu'elle parte. Un contrôle tout conforme termine l'étape « Contrôle qualité » ; un point non conforme la bloque, et la livraison attend un nouveau contrôle conforme. Le contrôle se note dans la commande, ou au Director : « contrôle du BC 166 par Karim, tout est conforme sauf la peinture : coulure sur la porte ».</p>
+              </div>
+            </div>
+            <ol id="quality-points" class="quality-points" aria-live="polite"></ol>
+            <details id="quality-settings" class="commercial-rules" hidden>
+              <summary><strong>Modifier la grille</strong><small class="muted">un point par ligne : intitulé — détail</small></summary>
+              <form id="quality-form" class="budget-form">
+                <label for="quality-grid-text" class="visually-hidden">Points de la grille, un par ligne</label>
+                <textarea id="quality-grid-text" name="points" rows="9" maxlength="8000"></textarea>
+                <div class="flex flex-wrap gap-2">
+                  <button type="submit" class="secondary">Enregistrer</button>
+                  <button type="button" class="secondary" id="quality-default">Remettre la grille par défaut</button>
+                </div>
+              </form>
+            </details>
+          </section>
           <div id="orders-filters" class="stat-tiles" role="group" aria-label="Filtrer les commandes"></div>
           <div id="orders-list" class="plans-list"></div>
         </section>

@@ -141,6 +141,8 @@ test("an installed order whose sale is not fully invoiced is flagged, and only t
   const store = createMemoryWorkshopStore({ clock });
   for (const number of ["171", "172"]) {
     await drawingValidated(store, number);
+    // The quality check is finished by a conforming control of the grid.
+    await store.addQualityControl(number, { controller: "Karim", results: [{ id: "finition", label: "Peinture et finition", result: "conforme", note: "" }], verdict: "conforme" });
     for (const step of WORKSHOP_STEP_IDS) {
       await store.updateStep(number, step, { status: "terminee" });
     }

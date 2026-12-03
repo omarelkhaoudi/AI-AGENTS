@@ -10,6 +10,7 @@ import { parseReferenceImage } from "../documents/purchase-order.js";
 import { renderSignedPdf } from "../documents/signed-pdf.js";
 import { normalizeWhatsAppNumber } from "./whatsapp.js";
 import { fabricationArtifacts, fingerprint, safeReference, sheetQuestions, technicalArtifacts } from "./fabrication.js";
+import { QualityError, failedPoints, readQualityResults } from "./quality-control.js";
 
 // The workshop book: every purchase order validated in the cockpit follows the
 // manufacturing route of the specification (section 5), from the technical
@@ -391,6 +392,19 @@ function createWorkshopStore({ load, save, clock, photoFiles, cncFiles, signatur
         Object.assign(reserve, { status: "levee", liftedAt: at, liftedBy: by, liftNote: said });
         order.journal.push({ at, by, text: `Réserve n° ${reserve.number} levée : ${said}` });
         return { ...reserve };
+      });
+    },
+
+    // A quality control, as read against the grid (quality-control.js): kept
+    // with the grid's labels of the day, so a later grid never rewrites it.
+    async addQualityControl(number, { controller, results, verdict, by = "direction" }) {
+      return mutate(number, async (order, at) => {
+        order.qualityControls ??= [];
+        const control = { number: order.qualityControls.length + 1, at, by, controller, results: structuredClone(results), verdict };
+        order.qualityControls.push(control);
+        const failed = results.filter((entry) => entry.result === "non_conforme");
+        order.journal.push({ at, by, text: `Contrôle qualité n° ${control.number} par ${controller} : ${verdict === "conforme" ? `conforme (${results.length} points)` : `non conforme — ${failed.map((entry) => `${entry.label} : ${entry.note}`).join(" ; ")}`}.` });
+        return structuredClone(control);
       });
     },
 
@@ -841,6 +855,30 @@ export function createWorkshop({ store, documentService, clock = () => new Date(
       return Object.freeze({ reserve, order: await order(current.number) });
     },
 
+    // A quality control of the order, against the grid of the day: every
+    // point answered, and who checked. Conforme finishes the step, non
+    // conforme blocks it with what is wrong; both through updateStep, so the
+    // rules that wait for the step start.
+    async controlQuality(number, { points, answers, controller, by = "direction" } = {}) {
+      const current = await issuedOrder(number);
+      let read;
+      try {
+        read = readQualityResults(points, answers, controller);
+      } catch (error) {
+        throw error instanceof QualityError ? new WorkshopError(error.message, error.code) : error;
+      }
+      const control = await store.addQualityControl(current.number, { ...read, by });
+      const step = current.steps.find((entry) => entry.id === "controle_qualite");
+      if (control.verdict === "conforme") {
+        if (step?.status !== "terminee") {
+          await store.updateStep(current.number, "controle_qualite", { status: "terminee", by });
+        }
+      } else {
+        await store.updateStep(current.number, "controle_qualite", { status: "bloquee", note: `Contrôle n° ${control.number} non conforme : ${failedPoints(control)}`, by });
+      }
+      return Object.freeze({ control, order: await order(current.number) });
+    },
+
     // A document of the client's sale, and no other: what the view lists is
     // all the link opens.
     async clientDocument(token, type, number) {
@@ -1010,6 +1048,8 @@ function workshopOrder(order, record = { steps: {}, journal: [] }, issued, day) 
     signatures: Object.freeze((record.signatures ?? []).map((entry) => Object.freeze({ id: entry.id, type: entry.type, number: entry.number, name: entry.name, signedAt: entry.signedAt, reserves: entry.reserves ?? "" }))),
     // The réserves of the delivery, the client's and the team's.
     reserves: Object.freeze((record.reserves ?? []).map((reserve) => Object.freeze({ ...reserve }))),
+    // The quality controls made with the grid, the latest last.
+    qualityControls: structuredClone(record.qualityControls ?? []),
     journal: Object.freeze([...(record.journal ?? [])])
   });
 }
@@ -1039,6 +1079,17 @@ function refuseWithoutValidatedFile(order, stepId, from, to) {
   if (stepId === "etude_technique" && to === "terminee" && order.technicalSheets?.length && order.technicalSheets.at(-1).status !== "valide") throw new WorkshopError("Valider la fiche technique dans le bureau d'études avant de terminer l'étude.", "WORKSHOP_TECHNICAL_SHEET_NOT_VALIDATED");
   if (stepId === "dessin_cnc" && to === "terminee" && from !== "terminee" && (!files.some((entry) => entry.status === "valide") || files.some((entry) => entry.status === "a_valider"))) {
     throw new WorkshopError("Le dessin CNC se termine quand la direction a validé son fichier (G-code ou DXF) dans le cockpit.", "WORKSHOP_CNC_NOT_VALIDATED");
+  }
+  // The quality check is finished by its grid, and a control that failed
+  // holds the delivery until a new one is conforme.
+  const control = order.qualityControls?.at(-1);
+  if (stepId === "controle_qualite" && to === "terminee" && from !== "terminee" && control?.verdict !== "conforme") {
+    throw new WorkshopError(control
+      ? `Le dernier contrôle qualité (n° ${control.number}) est non conforme : reprendre ce qui ne va pas, puis refaire le contrôle avec la grille.`
+      : "Le contrôle qualité se termine par sa grille : enregistrer le contrôle, point par point, dans le carnet d'atelier ou avec controle_qualite.", "WORKSHOP_QUALITY_NOT_CONFORMING");
+  }
+  if (stepId === "livraison_installation" && ["en_cours", "terminee"].includes(to) && from !== to && control?.verdict === "non_conforme") {
+    throw new WorkshopError(`Le contrôle qualité n° ${control.number} est non conforme : la commande ne part pas avant un nouveau contrôle conforme.`, "WORKSHOP_QUALITY_NOT_CONFORMING");
   }
 }
 

@@ -157,6 +157,7 @@ export const SPECIALISTS = Object.freeze({
       "Transmets les DXF de l'agent méthodes à la direction avec leurs liens pour validation humaine dans Atelier. Demande le G-code au méthodes UNIQUEMENT après cette validation des DXF courants. Le G-code exige les paramètres réels de la CNC, son post-processeur qualifié, une simulation sans erreur, puis la validation du responsable atelier avant utilisation. Tu ne valides jamais une fiche ou un fichier à la place d'une personne.",
       "avancer_commande seulement pour un fait que la mission rapporte (la direction ou l'atelier l'a dit) : étape commencée, terminée, bloquée avec ce qui bloque, responsable, date prévue. Une date que tu proposes reste une proposition dans ta réponse, pas une date prévue au carnet. L'avancement est calculé sur les étapes terminées : ne l'estime jamais.",
       "Une matière prise au stock pour un bon de commande (« on a sorti 6 panneaux de MDF 18 pour le BC 164 ») → mouvement_stock, type sortie, avec le numéro du BC ; registre_stock dit ce qui reste. Si la sortie dépasse le stock connu, le dire à la direction au lieu de la forcer.",
+      "Le contrôle qualité se fait avec la grille de la direction (controle_qualite) : « grille » donne les points ; « enregistrer » seulement ce que la personne qui a contrôlé a dit de chaque point, et son nom. Jamais avancer_commande pour terminer le contrôle qualité.",
       "capacite_atelier donne la fin estimée de chaque commande d'après les durées d'étape fixées par la direction, et dit si la date de livraison promise est tenable. Une date intenable est une alerte : propose une replanification (ordre des commandes, renfort, date à renégocier) à la direction. Une durée non fixée se demande à la direction, jamais ne se suppose.",
       "Pour une commande bloquée ou en retard : ce qui bloque, l'impact sur la livraison, et la décision à prendre par la direction.",
       "Classe chaque commande : à l'heure, à surveiller, en danger, en retard ; donne la date prévue, l'étape et ce qui bloque.",
@@ -242,7 +243,7 @@ export const SPECIALISTS = Object.freeze({
   after_sales: Object.freeze({
     label: "SAV",
     mission: "Réclamations, garanties, interventions après livraison.",
-    instructions: ["Tu es l'agent SAV / Qualité. Pour chaque dossier ouvert : problème, ancienneté, prochaine action, et le message à envoyer au client si besoin.", "Les réserves de livraison (outil reserve_livraison) sont à toi : chaque réserve ouverte demande une action (pièce à remplacer, retouche, livraison à compléter) et un message au client ; tu ne la lèves que quand l'équipe dit ce qui a été fait."]
+    instructions: ["Tu es l'agent SAV / Qualité. Pour chaque dossier ouvert : problème, ancienneté, prochaine action, et le message à envoyer au client si besoin.", "Les réserves de livraison (outil reserve_livraison) sont à toi : chaque réserve ouverte demande une action (pièce à remplacer, retouche, livraison à compléter) et un message au client ; tu ne la lèves que quand l'équipe dit ce qui a été fait.", "Le contrôle qualité avant livraison se fait avec la grille de la direction (controle_qualite) : un point non conforme bloque la livraison jusqu'à un nouveau contrôle conforme ; dis ce qu'il faut reprendre et à qui."]
   }),
   // Hiba's request of 10/11/2026: one agent keeps the client files.
   administration: Object.freeze({

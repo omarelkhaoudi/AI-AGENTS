@@ -1053,6 +1053,35 @@
     @apply self-start;
   }
 
+  .quality-points {
+    @apply m-0 flex list-decimal flex-col gap-1 pl-5 text-[13px] text-ink;
+  }
+
+  .quality-results {
+    @apply m-0 flex list-none flex-col gap-1 p-0 text-[12.5px] text-ink-2;
+  }
+
+  .quality-results > li {
+    @apply flex items-start gap-1.5;
+  }
+
+  .quality-results > li.quality-non_conforme {
+    @apply text-warn;
+  }
+
+  .quality-point {
+    @apply m-0 grid gap-1.5 rounded-xl border border-line bg-surface-2 px-3 py-2 sm:grid-cols-[minmax(0,9rem)_1fr];
+  }
+
+  .quality-point legend {
+    @apply float-left col-span-full mb-0.5 w-full p-0 text-[13px] font-normal normal-case tracking-normal text-ink;
+  }
+
+  .quality-point select,
+  .quality-point input {
+    @apply font-normal;
+  }
+
   .all-clear .badge {
     @apply grid size-[52px] place-items-center rounded-2xl bg-good-soft text-good;
   }

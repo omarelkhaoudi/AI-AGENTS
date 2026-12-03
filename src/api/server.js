@@ -55,6 +55,7 @@ import { COMMERCIAL_RULE_LIMITS, commercialFacts, readCommercialRules } from "..
 import { createMemoryStockBook, stockFacts } from "../agent/stock-book.js";
 import { REPORT_KINDS, ReportError, composeReport, createMemoryReportBook, reportDue, reportPeriod } from "../agent/periodic-reports.js";
 import { BUDGET_CATEGORIES, BudgetBookError, budgetFacts, budgetStatus, createMemoryBudgetBook } from "../agent/budget-book.js";
+import { QualityError, createMemoryQualityGridBook } from "../agent/quality-control.js";
 import { CapacityError, STEP_LABELS as CAPACITY_STEP_LABELS, capacityFacts, createMemoryCapacityBook, workshopSchedule } from "../agent/workshop-capacity.js";
 import { orderMargins } from "../agent/business-analysis.js";
 import { SPECIALISTS, SPECIALIST_IDS } from "../agent/agent-team.js";
@@ -172,6 +173,8 @@ export function buildApi({
   reportBook = null,
   // The workshop's step durations and capacity (data/capacite-atelier.json for the server process).
   capacityBook = null,
+  // The direction's quality-control grid (data/controle-qualite.json for the server process).
+  qualityGridBook = null,
   // The workshop profile of the dessinateur méthodes (data/atelier-profil.json).
   designProfileBook = null,
   // What the AI costs, call by call (data/couts-ia.json), or a ledger a test gives.
@@ -448,6 +451,7 @@ export function buildApi({
   const stock = stockBook ?? createMemoryStockBook({ clock });
   const budgets = budgetBook ?? createMemoryBudgetBook({ clock });
   const capacity = capacityBook ?? createMemoryCapacityBook({ clock });
+  const qualityGrid = qualityGridBook ?? createMemoryQualityGridBook({ clock });
   const reports = reportBook ?? createMemoryReportBook({ clock });
   const sellsSubscriptions = saasOperator ?? subscription === null;
   const subscriptions = subscriptionBook ?? createMemorySubscriptionBook({ clock });
@@ -707,6 +711,7 @@ export function buildApi({
     stockBook: stock,
     budgetBook: budgets,
     capacityBook: capacity,
+    qualityGridBook: qualityGrid,
     periodicReport,
     documentArchive: archive,
     designProfileBook,
@@ -1568,13 +1573,48 @@ export function buildApi({
       }
     });
 
-    app.get("/api/workshop", readRouteOptions(), async (_request, reply) => {
+    app.get("/api/workshop", readRouteOptions(), async (request, reply) => {
       try {
         const orders = await workshop.book();
         await syncAnomalies(orders);
-        return { orders };
+        return { orders, qualityGrid: { ...(await qualityGrid.grid()), canDecide: seesConfidential(request) } };
       } catch (error) {
         return sendDomainError(reply, "Workshop book unavailable.", error);
+      }
+    });
+
+    // The quality-control grid: everyone signed in reads it, the direction
+    // sets it (an empty list puts back the default grid).
+    app.put("/api/workshop-quality-grid", decisionRouteOptions(), async (request, reply) => {
+      const by = request.principal.userId ?? "direction";
+      try {
+        const grid = await qualityGrid.set(request.body?.points, { by });
+        await teamFeed.log({ agent: "production", kind: "equipe", text: `Grille de contrôle qualité modifiée par la direction (cockpit) : ${grid.points.length} points.`, by });
+        return { qualityGrid: { ...grid, canDecide: true } };
+      } catch (error) {
+        if (error instanceof QualityError) {
+          return reply.code(400).send({ error: error.message, details: { code: error.code } });
+        }
+        return sendDomainError(reply, "Quality grid unavailable.", error);
+      }
+    });
+
+    // A quality control made at the workshop, point by point against the
+    // grid, and who checked.
+    app.post("/api/workshop/:number/quality-controls", writeRouteOptions(), async (request, reply) => {
+      const by = request.principal.userId ?? "direction";
+      try {
+        const { control, order } = await workshop.controlQuality(request.params.number, {
+          points: (await qualityGrid.grid()).points,
+          answers: Array.isArray(request.body?.results) ? request.body.results : [],
+          controller: typeof request.body?.controller === "string" ? request.body.controller : "",
+          by
+        });
+        await teamFeed.log({ agent: "production", kind: "atelier", text: `BC ${order.number} (${order.client}) — ${order.journal.findLast((entry) => entry.text.startsWith("Contrôle qualité n°"))?.text ?? `contrôle qualité n° ${control.number}`}`, ref: `bc:${order.number}`, by });
+        await syncAnomalies(await workshop.book());
+        return reply.code(201).send({ control, order });
+      } catch (error) {
+        return sendWorkshopError(reply, error, "Quality control failed.");
       }
     });
 

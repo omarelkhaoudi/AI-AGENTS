@@ -29,6 +29,7 @@ import { createMemoryAdminBook } from "./admin-book.js";
 import { ADMIN_TOOLS, ADMIN_TOOL_NAMES, adminTools, runAdminTool } from "./admin-tools.js";
 import { createMemoryClientBook } from "./client-book.js";
 import { CLIENT_TOOLS, CLIENT_TOOL_NAMES, clientTools, runClientTool } from "./client-tools.js";
+import { QUALITY_RESULTS, createMemoryQualityGridBook } from "./quality-control.js";
 import { DIRECTOR_HR_TOOLS, HR_TOOL_NAMES, hrTools, runHrTool } from "./hr-tools.js";
 import { createMemoryStockBook } from "./stock-book.js";
 import { DIRECTOR_STOCK_TOOLS, STOCK_TOOL_NAMES, runStockTool, stockTools } from "./stock-tools.js";
@@ -475,6 +476,38 @@ const RESERVE_TOOL = Object.freeze({
   }
 });
 
+// The quality control of an order before it leaves, point by point against
+// the direction's grid (quality-control.js).
+const QUALITY_TOOL = Object.freeze({
+  type: "function",
+  name: "controle_qualite",
+  description: "Le contrôle qualité d'un bon de commande avant la livraison, avec la grille de la direction. « grille » donne les points à vérifier (et les contrôles déjà faits du BC si numero est donné). « enregistrer » note un contrôle fait à l'atelier : chaque point de la grille avec conforme, non_conforme (dire ce qui ne va pas) ou sans_objet, et qui a contrôlé. Tout conforme termine l'étape Contrôle qualité ; un point non conforme la bloque et la livraison attend un nouveau contrôle conforme. Seulement ce que la personne qui a contrôlé a dit, point par point : « tout est conforme » ne vaut que si elle l'a dit de toute la grille ; sinon demander les points manquants. Jamais de contrôle supposé.",
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      numero: { type: "string", description: "Numéro du bon de commande ; vide pour lire seulement la grille." },
+      action: { type: "string", enum: ["grille", "enregistrer"] },
+      controleur: { type: "string", description: "enregistrer : qui a fait le contrôle à l'atelier (prénom). Sinon vide." },
+      resultats: {
+        type: "array",
+        description: "enregistrer : un résultat par point de la grille. Sinon liste vide.",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            point: { type: "string", description: "Intitulé du point, tel que la grille le donne." },
+            resultat: { type: "string", enum: Object.keys(QUALITY_RESULTS) },
+            note: { type: "string", description: "Ce qui ne va pas (obligatoire si non_conforme) ; sinon vide." }
+          },
+          required: ["point", "resultat", "note"]
+        }
+      }
+    },
+    required: ["numero", "action", "controleur", "resultats"]
+  }
+});
+
 // Who answers for an order: its chef de charge, the client's architect and
 // who deals with them, the draughtsman of the CNC files.
 const ORDER_TEAM_TOOL = Object.freeze({
@@ -603,6 +636,7 @@ const TOOLS = Object.freeze([
   CLIENT_LINK_TOOL,
   ORDER_TEAM_TOOL,
   RESERVE_TOOL,
+  QUALITY_TOOL,
   PUBLISH_PHOTO_TOOL,
   SALES_REPORT_TOOL,
   COMMERCIAL_ANALYSIS_TOOL,
@@ -689,7 +723,7 @@ function instructions(today, briefing = []) {
     "",
     "Chaîne d'une vente : devis → bon de commande (le client accepte) → bon de livraison → factures (acompte, solde). Chaque document cite le devis : écris toujours son numéro dans la mission. « Le client a accepté le devis 170 », « fais le BC du devis 170 » → commercial : « bon de commande à partir du devis n° 170 », avec les conditions et l'acompte s'ils sont donnés ; il reprend le devis lui-même, rien n'est à ressaisir. « Facture l'acompte du devis 170 », « facture le solde » → finance avec le numéro du devis. « Où en est le devis 170 », « qu'est-ce qui reste à facturer » → suivre_dossier toi-même, puis réponds avec l'étape, le déjà facturé, le reste à facturer et les anomalies. Une facture refusée parce qu'elle facturerait la vente deux fois ne se contourne pas : dis-le à la direction avec les factures déjà faites. Avoir (« fais un avoir de 500 DH sur la facture 180 », remise accordée après coup, article retourné) → finance avec le numéro de la facture, le montant, la raison et ce que devient l'argent (déduit du reste à payer ou remboursé, et comment). Reçu de paiement (« fais le reçu de l'acompte de Mme X ») → finance avec le numéro du devis ou de la facture, le montant, le moyen de paiement et la date du paiement. « Qu'est-ce qui reste à payer » → suivre_dossier toi-même : déjà reçu et reste à payer.",
     "",
-    `Atelier, après le bon de commande : chaque bon de commande validé suit ${WORKSHOP_STEPS.length} étapes (${WORKSHOP_STEPS.map((step) => step.label).join(", ")}). « Le BC 166 est en découpe », « l'assemblage du 166 est fini », « la peinture est bloquée, il manque la laque », « Youssef s'occupe de l'étude, prévue pour le 12/11 » → c'est un fait que la direction t'annonce : avancer_commande toi-même, un appel par étape (une étape commencée = en_cours ; les étapes d'avant qu'elle dit finies = terminee), puis confirme en une ligne avec l'avancement. « Où en est la commande de Mme X / le BC 166 », « quelles commandes sont en retard » → carnet_atelier, puis l'étape en cours, l'avancement (calculé sur les étapes terminées, jamais estimé), les dates prévues et les alertes. Planning, priorités ou charge de l'atelier → production. Suite de la chaîne, tout de suite après l'avoir enregistrée : contrôle qualité terminé → commercial : préparer le message au client pour convenir de la date de livraison et d'installation ; livraison et installation terminée → finance : facture du solde du devis (si le dossier n'est pas soldé). Pour tout point de situation ou toute question d'urgences, regarde aussi carnet_atelier et signale les commandes bloquées ou en retard.`,
+    `Atelier, après le bon de commande : chaque bon de commande validé suit ${WORKSHOP_STEPS.length} étapes (${WORKSHOP_STEPS.map((step) => step.label).join(", ")}). « Le BC 166 est en découpe », « l'assemblage du 166 est fini », « la peinture est bloquée, il manque la laque », « Youssef s'occupe de l'étude, prévue pour le 12/11 » → c'est un fait que la direction t'annonce : avancer_commande toi-même, un appel par étape (une étape commencée = en_cours ; les étapes d'avant qu'elle dit finies = terminee), puis confirme en une ligne avec l'avancement. « Où en est la commande de Mme X / le BC 166 », « quelles commandes sont en retard » → carnet_atelier, puis l'étape en cours, l'avancement (calculé sur les étapes terminées, jamais estimé), les dates prévues et les alertes. Planning, priorités ou charge de l'atelier → production. Contrôle qualité : il se fait avec la grille de la direction (controle_qualite, « grille » puis « enregistrer ») ; « le contrôle du 166 est fait » sans le détail → demander chaque point, ou si toute la grille est conforme, et qui a contrôlé ; jamais avancer_commande pour le terminer. Suite de la chaîne, tout de suite après l'avoir enregistrée : contrôle qualité terminé → commercial : préparer le message au client pour convenir de la date de livraison et d'installation ; livraison et installation terminée → finance : facture du solde du devis (si le dossier n'est pas soldé). Pour tout point de situation ou toute question d'urgences, regarde aussi carnet_atelier et signale les commandes bloquées ou en retard.`,
     "",
     "Tâches et clôture (chaque anomalie est une tâche, même numéro) : le résumé des anomalies t'est donné à chaque message ; dans tout point de situation, dis ce qui est ouvert, grave, sans responsable, en retard, et résolu à confirmer. « Assigne l'anomalie 4 à la production, Samir, pour le 25/11 » → assigner_tache (la personne est prévenue sur WhatsApp). N'assigne jamais de toi-même : propose (à qui, pour quand) et laisse la direction décider. Un fait annoncé (« Samir s'en occupe », « c'est réglé, le chevet est remplacé ») → suivre_tache. Une tâche résolue n'est clôturée que par la direction : dans le cockpit (vue Amélioration) ou en répondant « clôture tâche N » sur WhatsApp ; ne dis jamais qu'elle est close avant.",
     "",
@@ -740,7 +774,7 @@ export class DirectorAgentError extends Error {
   }
 }
 
-export function createDirectorAgentFromEnv({ env = process.env, documentService, runDirectorRequest, toolRegistry = null, executeTool = null, checkCoherence = null, loadObjectiveRecords = null, planStore = undefined, conversationStore = undefined, workshopStore = undefined, cashBook = undefined, improvementBook = undefined, teamBook = undefined, followUpBook = undefined, hrBook = undefined, adminBook = undefined, clientBook = undefined, stockBook = undefined, budgetBook = undefined, capacityBook = undefined, periodicReport = null, documentArchive = undefined, designProfileBook = null, aiUsage = null, social = null, agentConfig = null, automation = null, autoAnalyse = false, publicBaseUrl = env.PUBLIC_BASE_URL ?? "", client = null } = {}) {
+export function createDirectorAgentFromEnv({ env = process.env, documentService, runDirectorRequest, toolRegistry = null, executeTool = null, checkCoherence = null, loadObjectiveRecords = null, planStore = undefined, conversationStore = undefined, workshopStore = undefined, cashBook = undefined, improvementBook = undefined, teamBook = undefined, followUpBook = undefined, hrBook = undefined, adminBook = undefined, clientBook = undefined, stockBook = undefined, budgetBook = undefined, capacityBook = undefined, qualityGridBook = undefined, periodicReport = null, documentArchive = undefined, designProfileBook = null, aiUsage = null, social = null, agentConfig = null, automation = null, autoAnalyse = false, publicBaseUrl = env.PUBLIC_BASE_URL ?? "", client = null } = {}) {
   const apiKey = typeof env.OPENAI_API_KEY === "string" ? env.OPENAI_API_KEY.trim() : "";
   const model = typeof env.OPENAI_MODEL === "string" && env.OPENAI_MODEL.trim() !== "" ? env.OPENAI_MODEL.trim() : DEFAULT_AGENT_MODEL;
   const cataloguePath = typeof env.HKIDS_CATALOGUE_PATH === "string" && env.HKIDS_CATALOGUE_PATH.trim() !== "" ? env.HKIDS_CATALOGUE_PATH.trim() : undefined;
@@ -748,7 +782,7 @@ export function createDirectorAgentFromEnv({ env = process.env, documentService,
   // The dessinateur méthodes' engine runs with the Python of DESSINATEUR_PYTHON.
   const python = defaultPython(env);
   const designOffice = createDesignOffice({ book: designProfileBook ?? createMemoryDesignProfileBook(), engine: (request) => runEngine(request, { python }) });
-  return createDirectorAgent({ apiKey, model, documentService, runDirectorRequest, toolRegistry, executeTool, checkCoherence, loadObjectiveRecords, planStore, conversationStore, workshopStore, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, stockBook, budgetBook, capacityBook, periodicReport, documentArchive, designOffice, aiUsage, social, agentConfig, automation, autoAnalyse, publicBaseUrl, client, loadCatalogue });
+  return createDirectorAgent({ apiKey, model, documentService, runDirectorRequest, toolRegistry, executeTool, checkCoherence, loadObjectiveRecords, planStore, conversationStore, workshopStore, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, stockBook, budgetBook, capacityBook, qualityGridBook, periodicReport, documentArchive, designOffice, aiUsage, social, agentConfig, automation, autoAnalyse, publicBaseUrl, client, loadCatalogue });
 }
 
 export function createDirectorAgent({
@@ -780,6 +814,8 @@ export function createDirectorAgent({
   budgetBook = null,
   // The workshop's step durations and capacity (data/capacite-atelier.json).
   capacityBook = null,
+  // The direction's quality-control grid (data/controle-qualite.json).
+  qualityGridBook = null,
   // Composes the direction's report of a period (periodic-reports.js):
   // (kind) => report; none in a test that does not ask for it.
   periodicReport = null,
@@ -819,7 +855,8 @@ export function createDirectorAgent({
     clients: clientBook ?? createMemoryClientBook({ clock }),
     stock: stockBook ?? createMemoryStockBook({ clock }),
     budget: budgetBook ?? createMemoryBudgetBook({ clock }),
-    capacity: capacityBook ?? createMemoryCapacityBook({ clock })
+    capacity: capacityBook ?? createMemoryCapacityBook({ clock }),
+    qualityGrid: qualityGridBook ?? createMemoryQualityGridBook({ clock })
   });
   const configured = () => Boolean(client) || apiKey !== "";
   // The context every tool runs in; a turn adds its own outcome and user.
@@ -1380,6 +1417,9 @@ async function runTool(call, context) {
     if (call.name === RESERVE_TOOL.name) {
       return await deliveryReserve(args, context, "director");
     }
+    if (call.name === QUALITY_TOOL.name) {
+      return await qualityControl(args, context, "director");
+    }
     if (call.name === PUBLISH_PHOTO_TOOL.name) {
       return await publishPhoto(args, context, "director");
     }
@@ -1862,6 +1902,53 @@ async function deliveryReserve(args, context, by) {
     await books?.team.log({ agent, kind: "atelier", text: `BC ${order.number} (${order.client}) — ${order.journal.at(-1).text}`, ref: `bc:${order.number}`, by });
     await syncAnomalies(context).catch(() => []);
     return { ok: true, bc: order.number, enregistre: order.journal.at(-1).text, reserve: describe(reserve) };
+  } catch (error) {
+    if (error instanceof WorkshopError) {
+      return { ok: false, erreur: error.message };
+    }
+    throw error;
+  }
+}
+
+// The quality control of an order, against the direction's grid. Nothing is
+// assumed: each point is what the person who checked said of it.
+async function qualityControl(args, context, by) {
+  const { workshop, books } = context;
+  const number = text(args.numero);
+  const grid = await books.qualityGrid.grid();
+  const describe = (control) => ({
+    numero: control.number,
+    le: frenchDay(control.at.slice(0, 10)),
+    par: control.controller,
+    verdict: QUALITY_RESULTS[control.verdict],
+    points: control.results.map((entry) => `${entry.label} : ${QUALITY_RESULTS[entry.result]}${entry.note ? ` (${entry.note})` : ""}`)
+  });
+  try {
+    if (args.action === "grille") {
+      const order = number ? await workshop.order(number) : null;
+      if (number && !order) {
+        return { ok: false, erreur: `Aucun bon de commande n° ${number} n'a été généré par le cockpit.` };
+      }
+      return {
+        ok: true,
+        grille: grid.points.map((point) => `${point.label}${point.detail ? ` — ${point.detail}` : ""}`),
+        ...(grid.custom ? {} : { info: "Grille par défaut : la direction la règle dans le carnet d'atelier." }),
+        ...(order ? { bc: order.number, client: order.client, controles: order.qualityControls.map(describe), ...(order.qualityControls.length ? {} : { a_faire: "Aucun contrôle enregistré pour ce bon de commande." }) } : {})
+      };
+    }
+    const answers = (Array.isArray(args.resultats) ? args.resultats : []).map((entry) => ({ point: entry?.point, result: entry?.resultat, note: entry?.note }));
+    const { control, order } = await workshop.controlQuality(number, { points: grid.points, answers, controller: text(args.controleur), by });
+    const agent = SPECIALISTS[by] ? by : "production";
+    await books.team.log({ agent, kind: "atelier", text: `BC ${order.number} (${order.client}) — ${order.journal.findLast((entry) => entry.text.startsWith("Contrôle qualité n°"))?.text ?? `contrôle qualité n° ${control.number}`}`, ref: `bc:${order.number}`, by });
+    await syncAnomalies(context).catch(() => []);
+    return {
+      ok: true,
+      bc: order.number,
+      controle: describe(control),
+      suite: control.verdict === "conforme"
+        ? "Contrôle qualité terminé : le Commercial prépare le message au client pour convenir de la date de livraison et d'installation."
+        : "Étape bloquée : la livraison attend que ce qui ne va pas soit repris, puis un nouveau contrôle conforme."
+    };
   } catch (error) {
     if (error instanceof WorkshopError) {
       return { ok: false, erreur: error.message };
@@ -2385,7 +2472,7 @@ function agentToolParams(agentId, context) {
       ...(SPECIALISTS[agentId].workshop === "write" ? [
         { tool: ORDER_TEAM_TOOL, run: (teamArgs, by) => setOrderTeam(teamArgs, context, by) }
       ] : []),
-      ...(["production", "after_sales"].includes(agentId) && context.workshop ? [{ tool: RESERVE_TOOL, run: (reserveArgs, by) => deliveryReserve(reserveArgs, context, by) }] : []),
+      ...(["production", "after_sales"].includes(agentId) && context.workshop ? [{ tool: RESERVE_TOOL, run: (reserveArgs, by) => deliveryReserve(reserveArgs, context, by) }, { tool: QUALITY_TOOL, run: (qualityArgs, by) => qualityControl(qualityArgs, context, by) }] : []),
       ...(SPECIALISTS[agentId].drafts && context.designOffice ? [
           { tool: FABRICATION_TOOL, run: (args, by) => prepareFabrication(args, context, by) },
           { tool: DRAW_DXF_TOOL, run: (drawArgs, by) => drawDxf(drawArgs, context, by) },

@@ -983,6 +983,35 @@ Les alertes remontent dans **Amélioration** :
 
 Tout est gardé dans `data/administratif.json`.
 
+### Contrôle qualité avant livraison
+
+L'étape « Contrôle qualité » du carnet d'atelier se fait avec une grille :
+les points vérifiés sur chaque commande avant qu'elle parte (CDC V1,
+production).
+
+- **La grille** est dans la vue Atelier (« Grille de contrôle qualité »), dans
+  `data/controle-qualite.json`. Tant que la direction n'a pas fixé la sienne,
+  c'est une grille par défaut pour le mobilier enfant : dimensions, pièces
+  complètes, assemblage, arêtes adoucies, peinture et finition, sécurité
+  enfant, stabilité, propreté et emballage. Seule la direction la modifie (un
+  point par ligne : « intitulé — détail », 30 points au plus) ; « Remettre la
+  grille par défaut » la rétablit.
+- **Un contrôle** répond à chaque point : conforme, non conforme (en disant ce
+  qui ne va pas) ou sans objet, et nomme qui a contrôlé à l'atelier. Il se note
+  dans la carte de la commande (panneau « Contrôle qualité », bouton « Tout
+  conforme » pour aller vite), ou au Director et aux agents Production et SAV
+  (outil `controle_qualite`). Un point oublié est refusé : rien n'est supposé.
+- **Tout conforme** termine l'étape : les automatisations « étape terminée »
+  démarrent, et un contrôle dit au Director lui fait préparer, par le
+  Commercial, le message au client pour la date de livraison.
+- **Un point non conforme** bloque l'étape, avec ce qui ne va pas : c'est une
+  alerte de la commande, et la livraison ne peut pas démarrer avant un nouveau
+  contrôle conforme. Elle peut toujours être planifiée.
+- L'étape ne se termine pas sans grille, même en la changeant à la main.
+- Chaque contrôle est gardé, numéroté, avec les points de la grille du jour :
+  une grille modifiée plus tard ne réécrit pas les contrôles passés. Le client
+  ne voit sur son lien que l'étape en cours, jamais le détail.
+
 ### Réserves à la livraison
 
 Le client signe son bon de livraison sur son lien de suivi. Il peut cocher

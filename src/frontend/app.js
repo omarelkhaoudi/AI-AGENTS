@@ -2568,6 +2568,7 @@ const ANOMALY_KIND_LABELS = Object.freeze({
   retard: "retard",
   blocage: "blocage",
   reserve_livraison: "réserve à la livraison",
+  controle_qualite: "contrôle qualité",
   devis_expire: "devis expiré",
   remise_hors_plafond: "remise hors plafond",
   marge_sous_seuil: "marge sous le seuil",
@@ -3951,6 +3952,55 @@ function renderCapacity({ settings, schedule, steps, canDecide }) {
   }
 }
 
+// --- Grille de contrôle qualité (Commandes view) ---------------------------------
+// The points checked on each order before it leaves; the direction sets them.
+const qualityPoints = document.querySelector("#quality-points");
+const qualitySettings = document.querySelector("#quality-settings");
+const qualityForm = document.querySelector("#quality-form");
+const qualityText = document.querySelector("#quality-grid-text");
+
+function renderQualityGrid(grid) {
+  workshopView.qualityGrid = grid ?? null;
+  if (!grid) {
+    return;
+  }
+  qualityPoints.innerHTML = grid.points.map((point) => `<li><strong>${escapeHtml(point.label)}</strong>${point.detail ? ` <small class="muted">${escapeHtml(point.detail)}</small>` : ""}</li>`).join("");
+  qualitySettings.hidden = !grid.canDecide;
+  if (grid.canDecide && !qualitySettings.contains(document.activeElement)) {
+    qualityText.value = grid.points.map((point) => (point.detail ? `${point.label} — ${point.detail}` : point.label)).join("\n");
+  }
+}
+
+async function saveQualityGrid(points) {
+  try {
+    const response = await fetch("/api/workshop-quality-grid", { method: "PUT", headers: { "content-type": "application/json", ...(await authHeaders()) }, body: JSON.stringify({ points }) });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(payload.error ?? "La grille n'a pas été enregistrée.");
+    }
+    qualityText.blur();
+    renderQualityGrid(payload.qualityGrid);
+    showToast(`Grille enregistrée : ${payload.qualityGrid.points.length} points.`);
+    await refreshOrders();
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+}
+
+qualityForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const points = qualityText.value.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+    const [label, ...detail] = line.split(/\s+[—–-]\s+/);
+    return { label: label.trim(), detail: detail.join(" — ").trim() };
+  });
+  saveQualityGrid(points);
+});
+document.querySelector("#quality-default").addEventListener("click", () => {
+  if (globalThis.confirm?.("Remettre la grille par défaut ? Les contrôles déjà faits gardent leurs points.")) {
+    saveQualityGrid([]);
+  }
+});
+
 async function refreshOrders() {
   refreshCapacity();
   try {
@@ -3958,7 +4008,9 @@ async function refreshOrders() {
     if (!response.ok) {
       throw new Error("Impossible de charger le carnet d'atelier.");
     }
-    renderOrders((await response.json()).orders ?? []);
+    const payload = await response.json();
+    renderQualityGrid(payload.qualityGrid);
+    renderOrders(payload.orders ?? []);
   } catch (error) {
     ordersList.innerHTML = card("Carnet indisponible", escapeHtml(error.message), "warning");
   }
@@ -4077,6 +4129,16 @@ function renderOrders(orders) {
     article.querySelectorAll("[data-signed-download]").forEach((button) => {
       button.addEventListener("click", () => downloadSignedNote(number, button.dataset.signedDownload, button.dataset.signedName));
     });
+    const qualityControlForm = article.querySelector("[data-quality-form]");
+    qualityControlForm?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      await sendQualityControl(number, event.currentTarget);
+    });
+    qualityControlForm?.querySelector("[data-quality-all]")?.addEventListener("click", () => {
+      qualityControlForm.querySelectorAll("[name='result']").forEach((select) => {
+        select.value = "conforme";
+      });
+    });
     article.querySelector("[data-reserve-form]")?.addEventListener("submit", async (event) => {
       event.preventDefault();
       const form = event.currentTarget;
@@ -4174,6 +4236,7 @@ function orderCard(order) {
         `)}
         ${designOffice(order)}
         ${manufacturingDossier(order)}
+        ${qualityControlPanel(order)}
         ${clientAccess(order)}
         ${deliveryReserves(order)}
         ${order.journal.length > 0 ? orderPanel(order, "journal", `${icon("history")}<span>Journal</span><small>${order.journal.length} entrée${order.journal.length > 1 ? "s" : ""}</small>`, `
@@ -4630,6 +4693,72 @@ function deliveryReserves(order) {
       <button type="submit" class="secondary">${icon("plus")}Noter la réserve</button>
     </form>
   `);
+}
+
+// The quality control of an order, point by point against the grid, and the
+// controls already made. All conforme finishes the step; a point non
+// conforme blocks it, and the delivery waits for a new control.
+const QUALITY_RESULT_LABELS = Object.freeze({ conforme: "conforme", non_conforme: "non conforme", sans_objet: "sans objet" });
+
+function qualityControlPanel(order) {
+  const grid = workshopView.qualityGrid;
+  const controls = order.qualityControls ?? [];
+  const last = controls.at(-1);
+  if (!grid && controls.length === 0) {
+    return "";
+  }
+  const tag = last
+    ? `<span class="tag ${last.verdict === "conforme" ? "" : "warning"}">n° ${last.number} ${QUALITY_RESULT_LABELS[last.verdict]}</span>`
+    : "";
+  const summary = `${icon("shield")}<span>Contrôle qualité</span>${tag}<small>${last ? `le ${escapeHtml(formatIsoDay(last.at.slice(0, 10)))} par ${escapeHtml(last.controller)}` : "à faire avant la livraison"}</small>`;
+  return orderPanel(order, "quality", summary, `
+    ${controls.length > 0 ? `<ul class="reserve-list">
+      ${[...controls].reverse().map((control) => `<li class="${control.verdict === "conforme" ? "reserve-levee" : "reserve-ouverte"}">
+        <span class="eyebrow">Contrôle n° ${control.number} · ${escapeHtml(formatIsoDay(control.at.slice(0, 10)))} · par ${escapeHtml(control.controller)} · ${QUALITY_RESULT_LABELS[control.verdict]}</span>
+        <ul class="quality-results">${control.results.map((entry) => `<li class="quality-${entry.result}">${entry.result === "non_conforme" ? icon("alert") : icon("check")}<span><b>${escapeHtml(entry.label)}</b> : ${QUALITY_RESULT_LABELS[entry.result]}${entry.note ? ` — ${escapeHtml(entry.note)}` : ""}</span></li>`).join("")}</ul>
+      </li>`).join("")}
+    </ul>` : ""}
+    ${grid ? `<form class="reserve-form quality-form" data-quality-form>
+      <p class="muted text-[12.5px]">${controls.length > 0 ? "Nouveau contrôle" : "Le contrôle"} : chaque point de la grille, tel que vérifié à l'atelier.</p>
+      ${grid.points.map((point) => `<fieldset class="quality-point" data-point="${escapeHtml(point.id)}">
+        <legend><b>${escapeHtml(point.label)}</b>${point.detail ? ` <small class="muted">${escapeHtml(point.detail)}</small>` : ""}</legend>
+        <select name="result" required aria-label="Résultat : ${escapeHtml(point.label)}">
+          <option value="">— résultat —</option>
+          ${Object.entries(QUALITY_RESULT_LABELS).map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}
+        </select>
+        <input name="note" type="text" maxlength="500" placeholder="Ce qui ne va pas (si non conforme)" aria-label="Note : ${escapeHtml(point.label)}">
+      </fieldset>`).join("")}
+      <label>Contrôlé par
+        <input name="controller" type="text" maxlength="80" required placeholder="Prénom de la personne de l'atelier">
+      </label>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" class="secondary" data-quality-all>${icon("check")}Tout conforme</button>
+        <button type="submit" class="secondary">${icon("shield")}Enregistrer le contrôle</button>
+      </div>
+    </form>` : ""}
+  `);
+}
+
+async function sendQualityControl(number, form) {
+  const results = [...form.querySelectorAll("[data-point]")].map((field) => ({
+    point: field.dataset.point,
+    result: field.querySelector("[name='result']").value,
+    note: field.querySelector("[name='note']").value.trim()
+  }));
+  const missing = results.find((entry) => entry.result === "non_conforme" && entry.note.length < 3);
+  if (missing) {
+    showToast("Un point non conforme dit ce qui ne va pas.", "warn");
+    return;
+  }
+  try {
+    const { control } = await postJson(`/api/workshop/${encodeURIComponent(number)}/quality-controls`, { controller: form.elements.controller.value.trim(), results });
+    showToast(control.verdict === "conforme"
+      ? `Contrôle n° ${control.number} conforme : le contrôle qualité du BC n° ${number} est terminé.`
+      : `Contrôle n° ${control.number} non conforme : l'étape est bloquée, la livraison attend un nouveau contrôle.`, control.verdict === "conforme" ? undefined : "warn");
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+  await refreshOrders();
 }
 
 async function sendReserve(number, body) {

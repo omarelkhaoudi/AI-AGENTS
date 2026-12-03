@@ -327,6 +327,37 @@ Le registre des documents et le bilan commercial disent où en est chaque devis
 Un devis corrigé garde son numéro ; le registre dit sa version (« version 2 »),
 comptée sur les versions précédentes gardées dans les archives.
 
+### Clients et prospects (le fichier clients)
+
+La vue **Clients** du cockpit (et la fiche dans le menu mobile) tient le fichier
+clients de l'entreprise, dans `data/clients.json` (CDC V1, CRM) :
+
+- **Une fiche par personne**, numérotée `C-001`, `C-002`… : nom, téléphone,
+  e-mail, ville, adresse, ICE, source (Instagram, WhatsApp, boutique…),
+  vendeur qui la suit, statut (prospect, client, inactif) et un historique de
+  ce qui a été dit ou changé. Un même téléphone ou e-mail ne fait jamais deux
+  fiches.
+- **La vue 360** : les devis émis au nom du client (avec où ils en sont), ses
+  bons de commande et ses factures, le commandé et le facturé (avoirs
+  déduits). Un prospect devient client d'office à son premier bon de commande.
+  Les documents sont rattachés par le nom du client, comme ses dossiers dans
+  l'Administratif.
+- **Les fiches s'ouvrent seules** : un nouveau numéro qui écrit sur WhatsApp, ou
+  un prospect des réseaux sociaux passé au Commercial, ouvre sa fiche, et le fil
+  de l'équipe le dit.
+- **Les agents** : le Commercial et le Director cherchent, ouvrent, complètent
+  et annotent les fiches (outils `clients` et `fiche_client`) ; la Finance et le
+  SAV les lisent. Ils n'inventent jamais un téléphone, un e-mail ou un ICE.
+- **Retirer une fiche** (erreur, ou demande de la personne au titre de la loi
+  09-08) : dans le cockpit, c'est un geste de la direction, inscrit au journal
+  d'audit (`client_removed`) ; le Commercial le fait aussi quand la direction
+  le lui dit. Téléphone, e-mail, adresse, ICE, note et historique sont effacés ;
+  la fiche ne garde que son numéro, le nom et la raison du retrait.
+
+Les routes : `GET /api/clients?q=`, `GET /api/clients/:reference`,
+`POST /api/clients`, `PATCH /api/clients/:reference`,
+`POST /api/clients/:reference/notes`, `DELETE /api/clients/:reference`.
+
 ### Bilan commercial
 
 Le rapport commercial complet (CDC V2 section 5, « Bilans interactifs ») est

@@ -138,7 +138,9 @@ function firstName(name) {
 // « number=account »): "ok", "wrong", "no_account" or "not_enabled". Without it,
 // no document is validated on WhatsApp: the number alone never proves who
 // validates (CDC section 4).
-export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, workshop = null, recordFollowUp = null, tasks = null, transcriber = null, documents = null, secondFactor = null, clock = () => new Date(), log = () => {} }) {
+// clients: the clients' sheets (client-book.js); an unknown number that writes
+// gets its prospect sheet.
+export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, workshop = null, recordFollowUp = null, tasks = null, transcriber = null, documents = null, secondFactor = null, clients = null, clock = () => new Date(), log = () => {} }) {
   const wrongCodes = new Map();
   // One number's messages are handled in the order they came.
   const lanes = new Map();
@@ -645,6 +647,15 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       await fromTeam(message, { agent: "production", member: { name: drafter.name } }, recorded);
     } else if (taskPerson) {
       await fromTeam(message, { agent: taskPerson.agent, member: { name: taskPerson.name } }, recorded);
+    } else if (clients) {
+      // A client or a prospect: its sheet, opened at its first message.
+      const opened = await clients.fromWhatsApp(message.from, message.name).catch((error) => {
+        log(error);
+        return null;
+      });
+      if (opened?.created) {
+        await teamBook.log({ agent: "commercial", kind: "client", text: `Nouveau contact WhatsApp : fiche C-${String(opened.client.number).padStart(3, "0")} ouverte (${opened.client.name}). Son message attend dans la vue WhatsApp.`, ref: `client:${opened.client.number}`, by: "whatsapp" }).catch(log);
+      }
     }
   }
 

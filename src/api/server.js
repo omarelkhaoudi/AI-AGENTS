@@ -42,6 +42,7 @@ import { assertSeatAvailable, planFromEnv } from "../company/plans.js";
 import { AUTOMATION_ACTIONS, AUTOMATION_EVENTS, AutomationError, MAX_RUNS_PER_RULE_PER_DAY, createAutomation, createMemoryAutomationBook } from "../agent/automation.js";
 import { HrBookError, LEAVE_STATUSES as HR_LEAVE_STATUSES, createMemoryHrBook } from "../agent/hr-book.js";
 import { AdminBookError, createMemoryAdminBook } from "../agent/admin-book.js";
+import { CLIENT_STATUSES, ClientBookError, clientView, createMemoryClientBook, searchClients } from "../agent/client-book.js";
 import { letterhead } from "../agent/admin-tools.js";
 import { SubscriptionError, createMemorySubscriptionBook } from "../agent/subscription-book.js";
 import { CASH_CATEGORIES, CASH_METHODS, CONFIDENTIAL_CATEGORIES, CashBookError, EXPENSE_STATUSES, OPENING_CATEGORY, createMemoryCashBook, describeEntry } from "../agent/cash-book.js";
@@ -161,6 +162,8 @@ export function buildApi({
   // The team's book: employees, absences, leave (data/rh.json for the server process).
   hrBook = null,
   adminBook = null,
+  // The clients' and prospects' sheets (data/clients.json for the server process).
+  clientBook = null,
   // The register of the materials in stock (data/stock.json for the server process).
   stockBook = null,
   // The direction's budgets and minimum cash (data/budgets.json for the server process).
@@ -441,6 +444,7 @@ export function buildApi({
   const followUps = followUpBook ?? createMemoryFollowUpBook({ clock });
   const hr = hrBook ?? createMemoryHrBook({ clock });
   const admin = adminBook ?? createMemoryAdminBook({ clock });
+  const clients = clientBook ?? createMemoryClientBook({ clock });
   const stock = stockBook ?? createMemoryStockBook({ clock });
   const budgets = budgetBook ?? createMemoryBudgetBook({ clock });
   const capacity = capacityBook ?? createMemoryCapacityBook({ clock });
@@ -661,6 +665,10 @@ export function buildApi({
     ...socialService,
     async handOver(input) {
       const prospect = await socialService.handOver(input);
+      // The prospect the Commercial now follows has its client sheet.
+      await clients.fromProspect(prospect, { by: input?.by ?? "community_manager" })
+        .then(({ client, created }) => created ? teamFeed.log({ agent: "commercial", kind: "client", text: `Fiche client C-${String(client.number).padStart(3, "0")} ouverte pour le prospect ${prospect.id} : ${client.name}.`, ref: `client:${client.number}`, by: "community_manager" }) : null)
+        .catch((error) => app.log.error(error));
       automate("nouveau_prospect", { prospect: String(prospect.id), nom: prospect.nom || prospect.compte || "", ville: prospect.ville ?? "", besoin: prospect.besoin ?? "", reseau: prospect.reseau ?? "" });
       return prospect;
     }
@@ -695,6 +703,7 @@ export function buildApi({
     followUpBook: followUps,
     hrBook: hr,
     adminBook: admin,
+    clientBook: clients,
     stockBook: stock,
     budgetBook: budgets,
     capacityBook: capacity,
@@ -766,6 +775,7 @@ export function buildApi({
     // of the direction's account linked to the number: the number alone never
     // proves who validates (CDC section 4). A code is used once, here or at
     // sign-in; a recovery code is not accepted on WhatsApp.
+    clients,
     secondFactor: {
       async check(number, code) {
         const userId = whatsAppSettings.ownerAccounts?.[number];
@@ -2552,6 +2562,85 @@ export function buildApi({
     // Everyone signed in reads it (contract amounts and letter drafts for the
     // direction only) and may say a deadline done or a letter dealt with; the
     // direction alone says a prepared letter sent.
+    // --- Clients and prospects (CRM) -----------------------------------------
+    // Each sheet with what the documents issued under its name say.
+    const clientViews = async () => {
+      const [issued, state, rules] = await Promise.all([hkidsDocuments.listIssued(), followUps.state(), followUps.rules()]);
+      return (client) => clientView(client, issued, state, { today: clock(), validityDays: rules.validityDays ?? null });
+    };
+    const clientFields = (body = {}) => {
+      const field = (name) => (typeof body[name] === "string" ? body[name] : "");
+      return { name: field("name"), phone: field("phone"), email: field("email"), address: field("address"), city: field("city"), ice: field("ice"), source: field("source"), seller: field("seller"), status: field("status"), note: field("note") };
+    };
+    const clientError = (reply, error) => {
+      if (error instanceof ClientBookError) {
+        return reply.code(error.code === "CLIENT_NOT_FOUND" ? 404 : error.code === "CLIENT_EXISTS" ? 409 : 400).send({ error: error.message, details: { code: error.code } });
+      }
+      throw error;
+    };
+
+    app.get("/api/clients", readRouteOptions(), async (request) => {
+      const view = await clientViews();
+      const found = searchClients(await clients.list(), typeof request.query?.q === "string" ? request.query.q : "");
+      return {
+        clients: found.map((client) => {
+          const { history, quotes, orders, invoices, ...summary } = view(client);
+          return { ...summary, documents: quotes.length + orders.length + invoices.length };
+        }),
+        statuses: CLIENT_STATUSES,
+        sources: SALE_CHANNELS
+      };
+    });
+
+    app.get("/api/clients/:reference", readRouteOptions(), async (request, reply) => {
+      try {
+        return { client: (await clientViews())(await clients.get(request.params.reference)) };
+      } catch (error) {
+        return clientError(reply, error);
+      }
+    });
+
+    app.post("/api/clients", writeRouteOptions(), async (request, reply) => {
+      try {
+        const by = request.principal.userId ?? "direction";
+        const client = await clients.add({ ...clientFields(request.body), by });
+        await teamFeed.log({ agent: "commercial", kind: "client", text: `Fiche C-${String(client.number).padStart(3, "0")} ouverte : ${client.name}.`, ref: `client:${client.number}`, by });
+        return reply.code(201).send({ client: (await clientViews())(client) });
+      } catch (error) {
+        return clientError(reply, error);
+      }
+    });
+
+    app.patch("/api/clients/:reference", writeRouteOptions(), async (request, reply) => {
+      try {
+        const client = await clients.update(request.params.reference, { ...clientFields(request.body), by: request.principal.userId ?? "direction" });
+        return { client: (await clientViews())(client) };
+      } catch (error) {
+        return clientError(reply, error);
+      }
+    });
+
+    app.post("/api/clients/:reference/notes", writeRouteOptions(), async (request, reply) => {
+      try {
+        const client = await clients.note(request.params.reference, typeof request.body?.note === "string" ? request.body.note : "", { by: request.principal.userId ?? "direction" });
+        return reply.code(201).send({ client: (await clientViews())(client) });
+      } catch (error) {
+        return clientError(reply, error);
+      }
+    });
+
+    // Removing a sheet wipes what identifies the person (loi 09-08): the
+    // direction's decision.
+    app.delete("/api/clients/:reference", decisionRouteOptions(), async (request, reply) => {
+      try {
+        const client = await clients.remove(request.params.reference, { by: request.principal.userId ?? "direction", reason: typeof request.body?.reason === "string" ? request.body.reason : "" });
+        await auditSecurityEvent(repository, { type: "client_removed", actorUserId: request.principal.userId ?? null, resourceType: "client", resourceId: String(client.number) });
+        return { removed: `C-${String(client.number).padStart(3, "0")}` };
+      } catch (error) {
+        return clientError(reply, error);
+      }
+    });
+
     app.get("/api/admin", readRouteOptions(), async (request) => {
       const confidential = seesConfidential(request);
       return { overview: await admin.overview({ confidential }), letterhead: confidential ? letterhead() : [], canDecide: confidential };

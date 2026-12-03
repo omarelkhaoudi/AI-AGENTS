@@ -32,6 +32,8 @@ export const AUDIT_EVENT_TYPES = Object.freeze([
   // A document validated on WhatsApp: the code of the authenticator app.
   "whatsapp_code_accepted",
   "whatsapp_code_refused",
+  // A client's sheet removed, what identifies the person wiped (loi 09-08).
+  "client_removed",
   "password_changed",
   "authorization_denied",
   "rate_limit_exceeded",

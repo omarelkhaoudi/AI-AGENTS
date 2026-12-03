@@ -27,6 +27,8 @@ import { AUTOMATION_TOOL_NAMES, CREATE_AUTOMATION_TOOL, LIST_AUTOMATIONS_TOOL, r
 import { createMemoryHrBook } from "./hr-book.js";
 import { createMemoryAdminBook } from "./admin-book.js";
 import { ADMIN_TOOLS, ADMIN_TOOL_NAMES, adminTools, runAdminTool } from "./admin-tools.js";
+import { createMemoryClientBook } from "./client-book.js";
+import { CLIENT_TOOLS, CLIENT_TOOL_NAMES, clientTools, runClientTool } from "./client-tools.js";
 import { DIRECTOR_HR_TOOLS, HR_TOOL_NAMES, hrTools, runHrTool } from "./hr-tools.js";
 import { createMemoryStockBook } from "./stock-book.js";
 import { DIRECTOR_STOCK_TOOLS, STOCK_TOOL_NAMES, runStockTool, stockTools } from "./stock-tools.js";
@@ -619,6 +621,7 @@ const TOOLS = Object.freeze([
   FORECAST_TOOL,
   ...DIRECTOR_HR_TOOLS,
   ...ADMIN_TOOLS,
+  ...CLIENT_TOOLS,
   ...DIRECTOR_STOCK_TOOLS,
   ...DIRECTOR_BUDGET_TOOLS,
   ...DIRECTOR_CAPACITY_TOOLS,
@@ -672,6 +675,8 @@ function instructions(today, briefing = []) {
     "Tâche d'exécution demandée directement (un devis, un bon de commande, un bon de livraison, une facture, une relance) : pas de plan ; confie-la tout de suite au bon responsable avec deleguer_a_un_agent en recopiant TOUTES les informations données (client, adresse, téléphone, produits, quantités, prix, conditions, acompte déjà payé, numéros liés, et la date du document si la direction en impose une : écris « date du document : JJ/MM/AAAA »). Un prix donné sans précision est TTC : écris-le « 3000 DH TTC » dans la mission ; n'écris « HT » que si la direction l'a dit. Ne demande rien avant de confier : la ville suffit comme adresse, quantité non précisée = 1, conditions 60/20/20 par défaut (seuls échéanciers approuvés : 60/20/20 ; en exception 50/30/20, 40/40/20, 100 % ; 50/50 sur bon de commande), prix absent = prix catalogue cherché par le Commercial ; dimensions, coloris, livraison ou délai ne sont pas requis. S'il répond qu'il manque une information, pose UNE question courte à la direction qui demande tout ce qui manque, puis redonne la tâche complète au responsable. Annonce ensuite le document en 2 ou 3 lignes (qui l'a préparé, type, numéro, date, client, total TTC), avec les valeurs que le responsable rapporte du document préparé et jamais celles que tu as demandées : si une demande (date, visuel, condition) n'apparaît pas dans le document, dis-le clairement au lieu de l'annoncer comme faite et dis de vérifier l'aperçu et de cliquer « Valider et générer ».",
     "",
     "Correction d'un document déjà généré (« refais le devis 170 », « corrige le BC 165, la date est fausse », « enlève la ligne des chevets du devis 170 ») : confie-la tout de suite au responsable du document (devis, bon de commande, bon de livraison → commercial ; facture, avoir, reçu de paiement → finance) avec son type, son numéro et TOUTES les corrections demandées, en écrivant « correction du document existant n° X, même numéro ». Ne demande pas le contenu du document : le responsable le relit lui-même. Annonce ensuite ce qui a changé et que l'ancienne version sera archivée quand la direction validera.",
+    "",
+    "Clients et prospects (« qui est Mme Alami ? », « nouvelle cliente Mme Alami, 0661…, venue par Instagram », « les clients de Fès ») : le fichier clients (clients pour chercher ou ouvrir une fiche, fiche_client pour l'ouvrir ou la compléter, sur ce qui est dit seulement). Plusieurs fiches au même nom : liste-les et demande laquelle.",
     "",
     "Retrouver un document (« ressors-moi le devis de Mme Barada », « la facture de M. Alami », « les devis de novembre ») → chercher_document toi-même. Un seul document : donne sa date, son numéro, son montant, et dis que son PDF s'ouvre avec le bouton sous ta réponse et qu'il est aussi dans le dossier du client (chemin « dossier »). Plusieurs : liste-les (date, numéro, objet, montant) et demande lequel ; tous ont leur bouton. Aucun : dis-le, avec ce que tu as cherché. Ne dis jamais que tu n'as pas accès aux documents ou aux fichiers : le registre est le tien, l'Administratif le tient à jour.",
     "",
@@ -735,7 +740,7 @@ export class DirectorAgentError extends Error {
   }
 }
 
-export function createDirectorAgentFromEnv({ env = process.env, documentService, runDirectorRequest, toolRegistry = null, executeTool = null, checkCoherence = null, loadObjectiveRecords = null, planStore = undefined, conversationStore = undefined, workshopStore = undefined, cashBook = undefined, improvementBook = undefined, teamBook = undefined, followUpBook = undefined, hrBook = undefined, adminBook = undefined, stockBook = undefined, budgetBook = undefined, capacityBook = undefined, periodicReport = null, documentArchive = undefined, designProfileBook = null, aiUsage = null, social = null, agentConfig = null, automation = null, autoAnalyse = false, publicBaseUrl = env.PUBLIC_BASE_URL ?? "", client = null } = {}) {
+export function createDirectorAgentFromEnv({ env = process.env, documentService, runDirectorRequest, toolRegistry = null, executeTool = null, checkCoherence = null, loadObjectiveRecords = null, planStore = undefined, conversationStore = undefined, workshopStore = undefined, cashBook = undefined, improvementBook = undefined, teamBook = undefined, followUpBook = undefined, hrBook = undefined, adminBook = undefined, clientBook = undefined, stockBook = undefined, budgetBook = undefined, capacityBook = undefined, periodicReport = null, documentArchive = undefined, designProfileBook = null, aiUsage = null, social = null, agentConfig = null, automation = null, autoAnalyse = false, publicBaseUrl = env.PUBLIC_BASE_URL ?? "", client = null } = {}) {
   const apiKey = typeof env.OPENAI_API_KEY === "string" ? env.OPENAI_API_KEY.trim() : "";
   const model = typeof env.OPENAI_MODEL === "string" && env.OPENAI_MODEL.trim() !== "" ? env.OPENAI_MODEL.trim() : DEFAULT_AGENT_MODEL;
   const cataloguePath = typeof env.HKIDS_CATALOGUE_PATH === "string" && env.HKIDS_CATALOGUE_PATH.trim() !== "" ? env.HKIDS_CATALOGUE_PATH.trim() : undefined;
@@ -743,7 +748,7 @@ export function createDirectorAgentFromEnv({ env = process.env, documentService,
   // The dessinateur méthodes' engine runs with the Python of DESSINATEUR_PYTHON.
   const python = defaultPython(env);
   const designOffice = createDesignOffice({ book: designProfileBook ?? createMemoryDesignProfileBook(), engine: (request) => runEngine(request, { python }) });
-  return createDirectorAgent({ apiKey, model, documentService, runDirectorRequest, toolRegistry, executeTool, checkCoherence, loadObjectiveRecords, planStore, conversationStore, workshopStore, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, stockBook, budgetBook, capacityBook, periodicReport, documentArchive, designOffice, aiUsage, social, agentConfig, automation, autoAnalyse, publicBaseUrl, client, loadCatalogue });
+  return createDirectorAgent({ apiKey, model, documentService, runDirectorRequest, toolRegistry, executeTool, checkCoherence, loadObjectiveRecords, planStore, conversationStore, workshopStore, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, stockBook, budgetBook, capacityBook, periodicReport, documentArchive, designOffice, aiUsage, social, agentConfig, automation, autoAnalyse, publicBaseUrl, client, loadCatalogue });
 }
 
 export function createDirectorAgent({
@@ -767,6 +772,8 @@ export function createDirectorAgent({
   // The team's book: employees, absences, leave (data/rh.json).
   hrBook = null,
   adminBook = null,
+  // The clients' and prospects' sheets (data/clients.json).
+  clientBook = null,
   // The register of the materials in stock (data/stock.json).
   stockBook = null,
   // The direction's budgets and minimum cash (data/budgets.json).
@@ -809,6 +816,7 @@ export function createDirectorAgent({
     followUps: followUpBook ?? createMemoryFollowUpBook({ clock }),
     hr: hrBook ?? createMemoryHrBook({ clock }),
     admin: adminBook ?? createMemoryAdminBook({ clock }),
+    clients: clientBook ?? createMemoryClientBook({ clock }),
     stock: stockBook ?? createMemoryStockBook({ clock }),
     budget: budgetBook ?? createMemoryBudgetBook({ clock }),
     capacity: capacityBook ?? createMemoryCapacityBook({ clock })
@@ -1277,6 +1285,9 @@ async function runTool(call, context) {
     }
     if (ADMIN_TOOL_NAMES.includes(call.name)) {
       return await runAdminTool(call.name, args, context, context.userId ?? "director");
+    }
+    if (CLIENT_TOOL_NAMES.includes(call.name)) {
+      return await runClientTool(call.name, args, context, context.userId ?? "director");
     }
     if (call.name === "rapport_periodique") {
       if (context.confidential === false) {
@@ -2362,7 +2373,7 @@ function agentToolParams(agentId, context) {
     agentId,
     extraTools: [
       ...(context.agentConfig ? configTools(context, agentId) : []),
-      ...(books ? [...(agentId === "finance" ? [...cashTools(context, agentId), ...analysisTools(context)] : []), ...(agentId === "commercial" ? salesTools(context, agentId) : []), ...(agentId === "hr" ? hrTools(context, agentId) : []), ...(agentId === "administration" ? adminTools(context, agentId) : []), ...stockTools(context, agentId), ...budgetTools(context, agentId), ...capacityTools(context, agentId), ...improvementTools(context, agentId)] : []),
+      ...(books ? [...(agentId === "finance" ? [...cashTools(context, agentId), ...analysisTools(context)] : []), ...(agentId === "commercial" ? salesTools(context, agentId) : []), ...(agentId === "hr" ? hrTools(context, agentId) : []), ...(agentId === "administration" ? adminTools(context, agentId) : []), ...clientTools(context, agentId), ...stockTools(context, agentId), ...budgetTools(context, agentId), ...capacityTools(context, agentId), ...improvementTools(context, agentId)] : []),
       ...(context.social ? socialTools(context, agentId) : []),
       ...(SPECIALISTS[agentId].keepsRegister ? [{ tool: SEARCH_DOCUMENT_TOOL, run: (searchArgs) => searchDocument(searchArgs, context) }] : []),
       ...(SPECIALISTS[agentId].coordinatesDesign ? [{ tool: DESIGN_DELEGATE_TOOL, run: async (args) => {

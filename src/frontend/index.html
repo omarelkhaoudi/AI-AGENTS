@@ -118,6 +118,9 @@
               <svg class="i" aria-hidden="true"><use href="#i-user-check"/></svg><span class="nav-label">Équipe RH</span>
               <span class="nav-badge" id="hr-count" hidden>0</span>
             </button>
+            <button type="button" class="nav-item max-md:hidden" data-view="clients">
+              <svg class="i" aria-hidden="true"><use href="#i-users"/></svg><span class="nav-label">Clients</span>
+            </button>
             <button type="button" class="nav-item max-md:hidden" data-view="admin">
               <svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span class="nav-label">Administratif</span>
               <span class="nav-badge" id="admin-count" hidden>0</span>
@@ -149,6 +152,7 @@
             <button type="button" class="sheet-item" data-view="improvement"><svg class="i" aria-hidden="true"><use href="#i-bulb"/></svg>Amélioration</button>
             <button type="button" class="sheet-item" data-view="stock"><svg class="i" aria-hidden="true"><use href="#i-package"/></svg>Stock</button>
             <button type="button" class="sheet-item" data-view="hr"><svg class="i" aria-hidden="true"><use href="#i-user-check"/></svg>Équipe RH</button>
+            <button type="button" class="sheet-item" data-view="clients"><svg class="i" aria-hidden="true"><use href="#i-users"/></svg>Clients</button>
             <button type="button" class="sheet-item" data-view="admin"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Administratif</button>
             <button type="button" class="sheet-item" data-view="team"><svg class="i" aria-hidden="true"><use href="#i-users"/></svg>Équipe IA</button>
             <button type="button" class="sheet-item" data-view="documents"><svg class="i" aria-hidden="true"><use href="#i-file"/></svg>Documents</button>
@@ -542,6 +546,35 @@
           </details>
           <div id="improvement-stats" class="stat-tiles stat-tiles-4" role="group" aria-label="Filtrer"></div>
           <div id="improvement-list" class="plans-list"></div>
+        </section>
+
+        <section class="view flex animate-rise flex-col gap-6" data-view-panel="clients" hidden aria-labelledby="clients-title">
+          <header class="view-head">
+            <h2 id="clients-title" class="visually-hidden">Clients</h2>
+            <p>Le fichier des clients et des prospects : qui ils sont, comment les joindre, d'où ils viennent, qui les suit, et ce qu'ils ont acheté, lu sur les documents émis. Une fiche s'ouvre ici, en le disant au Director (« nouvelle cliente Mme Alami, 0661…, venue par Instagram »), ou toute seule au premier message WhatsApp d'un numéro inconnu et pour un prospect transmis par le Community Manager.</p>
+            <button type="button" class="secondary" id="refresh-clients"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Rafraîchir</button>
+          </header>
+          <form id="clients-search" class="register-form" role="search">
+            <label>Chercher<input name="q" type="search" placeholder="Nom, téléphone, e-mail, ville ou C-001"></label>
+            <button type="submit" class="secondary">Chercher</button>
+          </form>
+          <div id="clients-stats" class="stat-tiles stat-tiles-4" aria-live="polite"></div>
+          <div id="clients-detail"></div>
+          <div id="clients-body" class="plans-list"></div>
+          <details class="mail-send">
+            <summary><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Ouvrir une fiche</summary>
+            <form id="client-form">
+              <label>Nom<input name="name" required maxlength="160" placeholder="Mme Alami, Société Atlas…"></label>
+              <label>Téléphone<input name="phone" maxlength="20" placeholder="0661000000"></label>
+              <label>E-mail<input name="email" type="email" maxlength="254"></label>
+              <label>Ville<input name="city" maxlength="80"></label>
+              <label>Adresse<input name="address" maxlength="300"></label>
+              <label>Source<select name="source" id="client-source"></select></label>
+              <label>Suivi par<input name="seller" maxlength="80"></label>
+              <label>Note<textarea name="note" rows="2" maxlength="2000"></textarea></label>
+              <button type="submit">Ouvrir la fiche</button>
+            </form>
+          </details>
         </section>
 
         <section class="view flex animate-rise flex-col gap-6" data-view-panel="admin" hidden aria-labelledby="admin-title">

@@ -2029,6 +2029,152 @@ adminBody.addEventListener("click", async (event) => {
   await refreshAdmin();
 });
 
+// --- Clients and prospects (CRM) ------------------------------------------
+const clientsStats = document.querySelector("#clients-stats");
+const clientsBody = document.querySelector("#clients-body");
+const clientsDetail = document.querySelector("#clients-detail");
+const clientsSearch = document.querySelector("#clients-search");
+const clientForm = document.querySelector("#client-form");
+document.querySelector("#refresh-clients").addEventListener("click", () => refreshClients());
+clientsSearch.addEventListener("submit", (event) => {
+  event.preventDefault();
+  refreshClients();
+});
+clientForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = clientForm.querySelector("button[type=submit]");
+  button.disabled = true;
+  try {
+    const payload = await postJson("/api/clients", Object.fromEntries(new FormData(clientForm)));
+    clientForm.reset();
+    clientForm.closest("details").open = false;
+    showToast(`Fiche ${payload.client.reference} ouverte.`);
+    await refreshClients();
+    await openClient(payload.client.reference);
+  } catch (error) {
+    showToast(error.message, "warn");
+  } finally {
+    button.disabled = false;
+  }
+});
+clientsBody.addEventListener("click", (event) => {
+  const row = event.target.closest?.("[data-client]");
+  if (row) {
+    openClient(row.dataset.client);
+  }
+});
+clientsDetail.addEventListener("submit", async (event) => {
+  const form = event.target.closest("form[data-client-note], form[data-client-edit]");
+  if (!form) {
+    return;
+  }
+  event.preventDefault();
+  try {
+    if (form.dataset.clientNote) {
+      await postJson(`/api/clients/${encodeURIComponent(form.dataset.clientNote)}/notes`, { note: new FormData(form).get("note") });
+      showToast("Note gardée sur la fiche.");
+    } else {
+      const response = await fetch(`/api/clients/${encodeURIComponent(form.dataset.clientEdit)}`, { method: "PATCH", headers: { "content-type": "application/json", ...(await authHeaders()) }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.error ?? "La fiche n'a pas été modifiée.");
+      }
+      showToast("Fiche modifiée.");
+    }
+    await openClient(form.dataset.clientNote || form.dataset.clientEdit);
+    await refreshClients();
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+});
+
+async function refreshClients() {
+  try {
+    const query = new FormData(clientsSearch).get("q") ?? "";
+    const response = await fetch(`/api/clients?q=${encodeURIComponent(query)}`, { headers: await authHeaders() });
+    if (!response.ok) {
+      throw new Error("Impossible de charger le fichier clients.");
+    }
+    renderClients(await response.json(), query);
+  } catch (error) {
+    clientsBody.innerHTML = card("Clients indisponibles", escapeHtml(error.message), "warning");
+  }
+}
+
+// 212661000007 → 06 61 00 00 07; another country's number stays as it is.
+function phoneText(number) {
+  const digits = String(number ?? "");
+  return /^212\d{9}$/.test(digits) ? `0${digits.slice(3)}`.replace(/(\d{2})(?=\d)/g, "$1 ") : digits;
+}
+
+function renderClients({ clients, sources }, query) {
+  const source = document.querySelector("#client-source");
+  if (source && source.options.length === 0) {
+    source.innerHTML = `<option value="">Non dite</option>${Object.entries(sources).map(([id, label]) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join("")}`;
+  }
+  const count = (status) => clients.filter((client) => client.status === status).length;
+  clientsStats.innerHTML = [
+    ["Clients", count("client"), "ont passé commande"],
+    ["Prospects", count("prospect"), "pas encore de commande"],
+    ["Devis ouverts", clients.reduce((sum, client) => sum + client.totals.openQuotes, 0), "chez ces clients"],
+    ["Commandé", formatDh(clients.reduce((sum, client) => sum + client.totals.ordered, 0)), "sur les bons de commande"]
+  ].map(([label, value, hint]) => `<div class="stat-tile"><strong>${escapeHtml(String(value))}</strong><span>${escapeHtml(label)}</span><small>${escapeHtml(hint)}</small></div>`).join("");
+  if (clients.length === 0) {
+    clientsBody.innerHTML = query
+      ? `<p class="muted">Aucune fiche ne correspond à « ${escapeHtml(query)} ».</p>`
+      : `<div class="all-clear"><span class="badge">${icon("users")}</span><h3>Fichier clients vide</h3><p>Ouvrez une fiche ci-dessous, ou dites-le au Director : « nouvelle cliente Mme Alami, 0661…, Marrakech, venue par Instagram ».</p></div>`;
+    return;
+  }
+  clientsBody.innerHTML = `<div class="answer-table"><table><thead><tr><th>Fiche</th><th>Nom</th><th>Statut</th><th>Téléphone</th><th>Ville</th><th>Source</th><th class="num">Commandé</th><th class="num">Documents</th></tr></thead><tbody>${clients.map((client) => `
+    <tr data-client="${escapeHtml(client.reference)}" class="is-clickable">
+      <td>${escapeHtml(client.reference)}</td>
+      <td><b>${escapeHtml(client.name)}</b>${client.seller ? `<br><small class="muted">suivi par ${escapeHtml(client.seller)}</small>` : ""}</td>
+      <td><span class="tag ${client.status === "client" ? "ok" : client.status === "inactif" ? "" : "info"}">${escapeHtml(client.statusLabel)}</span></td>
+      <td>${escapeHtml(phoneText(client.phone))}</td>
+      <td>${escapeHtml(client.city)}</td>
+      <td>${escapeHtml(client.sourceLabel)}</td>
+      <td class="num">${client.totals.ordered ? escapeHtml(formatDh(client.totals.ordered)) : ""}</td>
+      <td class="num">${client.documents}</td>
+    </tr>`).join("")}</tbody></table></div>`;
+}
+
+async function openClient(reference) {
+  try {
+    const response = await fetch(`/api/clients/${encodeURIComponent(reference)}`, { headers: await authHeaders() });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(payload.error ?? "Fiche introuvable.");
+    }
+    renderClientDetail(payload.client);
+    clientsDetail.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+}
+
+function renderClientDetail(client) {
+  const day = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "");
+  const rows = (entries, label) => entries.map((entry) => `<li>${escapeHtml(label)} n° ${escapeHtml(entry.number)} du ${escapeHtml(day(entry.date))} · ${entry.totalTtc === null ? "montant non lu" : escapeHtml(formatDh(entry.totalTtc))}${entry.stageLabel ? ` · <span class="tag">${escapeHtml(entry.stageLabel)}</span>` : ""}</li>`).join("");
+  const field = (name, label, value, type = "text") => `<label>${escapeHtml(label)}<input name="${name}" type="${type}" value="${escapeHtml(value ?? "")}"></label>`;
+  clientsDetail.innerHTML = `<article class="approval-card"><h3>${escapeHtml(`${client.reference} · ${client.name}`)}</h3>
+    <p><span class="tag ${client.status === "client" ? "ok" : "info"}">${escapeHtml(client.statusLabel)}</span>
+      ${[phoneText(client.phone), client.email, [client.address, client.city].filter(Boolean).join(", "), client.ice && `ICE ${client.ice}`, client.sourceLabel && `venu par ${client.sourceLabel}`, client.seller && `suivi par ${client.seller}`, client.prospect && `fiche réseaux ${client.prospect}`].filter(Boolean).map(escapeHtml).join(" · ")}</p>
+    <p class="muted">Commandé ${escapeHtml(formatDh(client.totals.ordered))} · facturé ${escapeHtml(formatDh(client.totals.invoiced))} (avoirs déduits)${client.lastDocument ? ` · dernier document le ${escapeHtml(day(client.lastDocument))}` : ""}</p>
+    ${client.quotes.length + client.orders.length + client.invoices.length > 0 ? `<ul class="summary-list">${rows(client.quotes, "Devis")}${rows(client.orders, "BC")}${rows(client.invoices, "Facture")}</ul>` : `<p class="muted">Aucun document émis à ce nom.</p>`}
+    ${client.note ? `<p><b>Note :</b> ${escapeHtml(client.note)}</p>` : ""}
+    <details class="mail-send"><summary>${icon("history")}Historique (${client.history.length})</summary><ul class="summary-list">${[...client.history].reverse().map((entry) => `<li><small class="muted">${escapeHtml(day(entry.at))} · ${escapeHtml(entry.by)}</small> ${escapeHtml(entry.text)}</li>`).join("")}</ul></details>
+    <form data-client-note="${escapeHtml(client.reference)}" class="register-form"><label>Noter ce qui a été dit<input name="note" required maxlength="2000" placeholder="Rappeler lundi, veut le lit en blanc…"></label><button type="submit" class="secondary">Noter</button></form>
+    <details class="mail-send"><summary>${icon("wrench")}Modifier la fiche</summary>
+      <form data-client-edit="${escapeHtml(client.reference)}">
+        ${field("name", "Nom", client.name)}${field("phone", "Téléphone", client.phone)}${field("email", "E-mail", client.email, "email")}${field("city", "Ville", client.city)}${field("address", "Adresse", client.address)}${field("ice", "ICE", client.ice)}${field("seller", "Suivi par", client.seller)}
+        <label>Statut<select name="status">${["prospect", "client", "inactif"].map((status) => `<option value="${status}" ${status === client.status ? "selected" : ""}>${status}</option>`).join("")}</select></label>
+        <p class="muted">Un champ vidé reste tel quel ; tapez « - » pour l'effacer.</p>
+        <button type="submit">Enregistrer</button>
+      </form>
+    </details>
+  </article>`;
+}
+
 async function refreshAdmin() {
   try {
     const response = await fetch("/api/admin", { headers: await authHeaders() });
@@ -5983,6 +6129,7 @@ const COCKPIT_VIEWS = Object.freeze({
   team: "Équipe IA",
   hr: "Équipe RH",
   admin: "Administratif",
+  clients: "Clients et prospects",
   stock: "Stock des matières",
   saas: "Abonnements"
 });
@@ -5990,7 +6137,7 @@ const COCKPIT_VIEWS = Object.freeze({
 // On a phone the tab bar keeps the four views of every day; the others open
 // from « Plus », which stays lit while one of them is shown. The cash of the
 // day is on the briefing's first card.
-const SHEET_VIEWS = Object.freeze(["cash", "saas", "whatsapp", "improvement", "stock", "hr", "admin", "team", "documents", "quotes", "file"]);
+const SHEET_VIEWS = Object.freeze(["cash", "saas", "whatsapp", "improvement", "stock", "hr", "clients", "admin", "team", "documents", "quotes", "file"]);
 const moreButton = document.querySelector("#more-button");
 const moreSheet = document.querySelector("#more-sheet");
 
@@ -6036,6 +6183,9 @@ function showView(name) {
   }
   if (view === "admin") {
     refreshAdmin();
+  }
+  if (view === "clients") {
+    refreshClients();
   }
   if (view === "stock") {
     refreshStock();

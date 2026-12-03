@@ -102,7 +102,7 @@
 
         <form class="company-form" data-form="company" novalidate hidden>
           <h2>Nouvelle entreprise</h2>
-          <p class="hint">Vous en serez le propriétaire. Le reste se complétera ensuite dans son espace.</p>
+          <p class="hint">Vous en serez le propriétaire. Son espace se prépare en une minute environ ; le reste se complétera ensuite dans son espace.</p>
           <label for="company-legal">Raison sociale</label>
           <input id="company-legal" name="legalName" maxlength="160" required>
           <label for="company-trade">Nom commercial <span class="optional">(si différent)</span></label>
@@ -117,6 +117,9 @@
           <input id="company-email" name="contactEmail" type="email" autocomplete="email" required>
           <label for="company-language">Langue de l'interface</label>
           <select id="company-language" name="language" data-choices="languages"></select>
+          <fieldset class="offers" data-offers>
+            <legend>Offre</legend>
+          </fieldset>
           <p class="message" role="alert" data-message></p>
           <button type="submit">Créer l'entreprise</button>
           <button type="button" class="link" data-cancel-company>Annuler</button>

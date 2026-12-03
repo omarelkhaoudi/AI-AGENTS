@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { INITIAL_OFFERS } from "./offers.js";
 
 // The portal's records in its own PostgreSQL database (PLATFORM_DATABASE_URL),
 // never in a company's: the portal knows who may enter which company, nothing
@@ -76,6 +77,44 @@ export const PLATFORM_MIGRATIONS = Object.freeze([
       );
       CREATE INDEX platform_membership_company ON platform_membership (company_id);
     `
+  }),
+  // The offers, set without code, and the queue the creation service reads:
+  // one job at a time per company (create, suspend, resume).
+  Object.freeze({
+    id: "003_offers_provisioning",
+    sql: `
+      CREATE TABLE platform_offer (
+        id text PRIMARY KEY,
+        label text NOT NULL,
+        price_mad integer,
+        agent_scope text NOT NULL,
+        max_users integer,
+        max_agents integer,
+        ai_budget_usd numeric,
+        trial_days integer NOT NULL DEFAULT 0,
+        open boolean NOT NULL DEFAULT true,
+        position integer NOT NULL DEFAULT 0,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      ${INITIAL_OFFERS.map((offer) => `INSERT INTO platform_offer (id, label, price_mad, agent_scope, max_users, max_agents, ai_budget_usd, trial_days, open, position)
+        VALUES ('${offer.id}', '${offer.label}', ${offer.priceMad ?? "NULL"}, '${offer.agentScope}', ${offer.maxUsers ?? "NULL"}, ${offer.maxAgents ?? "NULL"}, ${offer.aiBudgetUsd ?? "NULL"}, ${offer.trialDays}, ${offer.open}, ${offer.position});`).join("\n")}
+      ALTER TABLE platform_company
+        ADD COLUMN offer_id text REFERENCES platform_offer(id),
+        ADD COLUMN trial_ends_at timestamptz,
+        ADD COLUMN status_changed_at timestamptz NOT NULL DEFAULT now();
+      CREATE TABLE platform_job (
+        id bigserial PRIMARY KEY,
+        company_id uuid NOT NULL REFERENCES platform_company(id) ON DELETE CASCADE,
+        kind text NOT NULL,
+        status text NOT NULL DEFAULT 'queued',
+        attempts integer NOT NULL DEFAULT 0,
+        error text,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        started_at timestamptz,
+        finished_at timestamptz
+      );
+      CREATE UNIQUE INDEX platform_job_one_pending ON platform_job (company_id) WHERE status IN ('queued', 'running');
+    `
   })
 ]);
 
@@ -136,9 +175,46 @@ function company(row) {
         language: row.language,
         status: row.status,
         cockpitUrl: row.cockpit_url,
+        offerId: row.offer_id ?? null,
+        trialEndsAt: iso(row.trial_ends_at),
+        statusChangedAt: iso(row.status_changed_at),
         createdBy: row.created_by,
         createdAt: iso(row.created_at),
         updatedAt: iso(row.updated_at)
+      }
+    : null;
+}
+
+function offer(row) {
+  const number = (value) => (value === null || value === undefined ? null : Number(value));
+  return row
+    ? {
+        id: row.id,
+        label: row.label,
+        priceMad: number(row.price_mad),
+        agentScope: row.agent_scope,
+        maxUsers: number(row.max_users),
+        maxAgents: number(row.max_agents),
+        aiBudgetUsd: number(row.ai_budget_usd),
+        trialDays: row.trial_days,
+        open: row.open,
+        position: row.position
+      }
+    : null;
+}
+
+function job(row) {
+  return row
+    ? {
+        id: Number(row.id),
+        companyId: row.company_id,
+        kind: row.kind,
+        status: row.status,
+        attempts: row.attempts,
+        error: row.error,
+        createdAt: iso(row.created_at),
+        startedAt: iso(row.started_at),
+        finishedAt: iso(row.finished_at)
       }
     : null;
 }
@@ -224,16 +300,19 @@ export async function createPostgresPlatformStore({ connectionString, pool = nul
 
     // In one transaction: the company and its owner, or nothing. A slug taken
     // meanwhile by another creation is retried with the next suffix.
-    async createCompany({ slug, exact = false, legalName, tradeName, country, sector, contactEmail, language, status, cockpitUrl = null, ownerAccountId }) {
+    async createCompany({ slug, exact = false, reserved = [], legalName, tradeName, country, sector, contactEmail, language, status, cockpitUrl = null, ownerAccountId, offerId = null, job: jobKind = null }) {
       const client = await db.connect();
       try {
         for (let index = 1; index < 50; index += 1) {
           const candidate = index === 1 ? slug : `${slug}-${index}`;
+          if (!exact && reserved.includes(candidate)) {
+            continue;
+          }
           await client.query("BEGIN");
           const row = (await client.query(
-            `INSERT INTO platform_company (id, slug, legal_name, trade_name, country, sector, contact_email, language, status, cockpit_url, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (slug) DO NOTHING RETURNING *`,
-            [randomUUID(), candidate, legalName, tradeName, country, sector, contactEmail, language, status, cockpitUrl, ownerAccountId]
+            `INSERT INTO platform_company (id, slug, legal_name, trade_name, country, sector, contact_email, language, status, cockpit_url, created_by, offer_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (slug) DO NOTHING RETURNING *`,
+            [randomUUID(), candidate, legalName, tradeName, country, sector, contactEmail, language, status, cockpitUrl, ownerAccountId, offerId]
           )).rows[0];
           if (!row) {
             await client.query("ROLLBACK");
@@ -243,6 +322,11 @@ export async function createPostgresPlatformStore({ connectionString, pool = nul
             continue;
           }
           await client.query("INSERT INTO platform_membership (account_id, company_id, role) VALUES ($1, $2, 'owner')", [ownerAccountId, row.id]);
+          // Its creation waits in the queue from the same instant: a company
+          // is never left without the job that makes its cockpit.
+          if (jobKind) {
+            await client.query("INSERT INTO platform_job (company_id, kind) VALUES ($1, $2)", [row.id, jobKind]);
+          }
           await client.query("COMMIT");
           return company(row);
         }
@@ -257,6 +341,92 @@ export async function createPostgresPlatformStore({ connectionString, pool = nul
 
     async findCompanyBySlug(slug) {
       return company(await one("SELECT * FROM platform_company WHERE slug = $1", [slug]));
+    },
+
+    async findCompanyById(id) {
+      return company(await one("SELECT * FROM platform_company WHERE id = $1", [id]));
+    },
+
+    async listCompanies() {
+      return (await db.query("SELECT * FROM platform_company ORDER BY created_at")).rows.map(company);
+    },
+
+    // status, cockpitUrl, trialEndsAt, offerId: those given change; a new status
+    // dates its change.
+    async updateCompany(id, changes) {
+      const columns = { status: "status", cockpitUrl: "cockpit_url", trialEndsAt: "trial_ends_at", offerId: "offer_id" };
+      const sets = [];
+      const values = [id];
+      for (const [key, column] of Object.entries(columns)) {
+        if (changes[key] !== undefined) {
+          values.push(changes[key]);
+          sets.push(`${column} = $${values.length}`);
+        }
+      }
+      if (changes.status !== undefined) {
+        sets.push("status_changed_at = now()");
+      }
+      if (sets.length === 0) {
+        return company(await one("SELECT * FROM platform_company WHERE id = $1", [id]));
+      }
+      return company(await one(`UPDATE platform_company SET ${sets.join(", ")}, updated_at = now() WHERE id = $1 RETURNING *`, values));
+    },
+
+    async listOffers() {
+      return (await db.query("SELECT * FROM platform_offer ORDER BY position, id")).rows.map(offer);
+    },
+
+    async findOffer(id) {
+      return offer(await one("SELECT * FROM platform_offer WHERE id = $1", [id]));
+    },
+
+    async saveOffer(input) {
+      return offer(await one(
+        `INSERT INTO platform_offer (id, label, price_mad, agent_scope, max_users, max_agents, ai_budget_usd, trial_days, open, position)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         ON CONFLICT (id) DO UPDATE SET label = EXCLUDED.label, price_mad = EXCLUDED.price_mad, agent_scope = EXCLUDED.agent_scope,
+           max_users = EXCLUDED.max_users, max_agents = EXCLUDED.max_agents, ai_budget_usd = EXCLUDED.ai_budget_usd,
+           trial_days = EXCLUDED.trial_days, open = EXCLUDED.open, position = EXCLUDED.position, updated_at = now()
+         RETURNING *`,
+        [input.id, input.label, input.priceMad, input.agentScope, input.maxUsers, input.maxAgents, input.aiBudgetUsd, input.trialDays, input.open, input.position]
+      ));
+    },
+
+    // Null when a job of this company is already waiting or running.
+    async enqueueJob({ companyId, kind }) {
+      return job(await one(
+        "INSERT INTO platform_job (company_id, kind) VALUES ($1, $2) ON CONFLICT (company_id) WHERE status IN ('queued', 'running') DO NOTHING RETURNING *",
+        [companyId, kind]
+      ));
+    },
+
+    // The oldest job waiting, taken by one service only (SKIP LOCKED); a job
+    // left running since staleBefore (a service stopped mid-way) fails first.
+    async claimJob({ staleBefore }) {
+      await db.query(
+        "UPDATE platform_job SET status = 'failed', error = 'interrompu', finished_at = now() WHERE status = 'running' AND started_at < $1",
+        [staleBefore]
+      );
+      return job(await one(
+        `UPDATE platform_job SET status = 'running', attempts = attempts + 1, started_at = now()
+         WHERE id = (SELECT id FROM platform_job WHERE status = 'queued' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1)
+         RETURNING *`
+      ));
+    },
+
+    async finishJob(id, { status, error = null }) {
+      return job(await one(
+        "UPDATE platform_job SET status = $2, error = $3, finished_at = now() WHERE id = $1 AND status = 'running' RETURNING *",
+        [id, status, error]
+      ));
+    },
+
+    async findJob(id) {
+      return job(await one("SELECT * FROM platform_job WHERE id = $1", [id]));
+    },
+
+    async listJobs({ status = null } = {}) {
+      return (await db.query("SELECT * FROM platform_job WHERE ($1::text IS NULL OR status = $1) ORDER BY id", [status])).rows.map(job);
     },
 
     async countCompaniesCreatedBy(accountId) {

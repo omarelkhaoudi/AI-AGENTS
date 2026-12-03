@@ -3391,7 +3391,7 @@ async function refreshAiUsage() {
     // The subscription of this cockpit, when it has one (not the pilot).
     const plan = companyResponse?.ok ? (await companyResponse.json()).plan : null;
     if (plan) {
-      const seats = plan.maxUsers ? `${plan.usersUsed ?? "?"} / ${plan.maxUsers} utilisateurs` : "utilisateurs illimités";
+      const seats = plan.maxUsers !== null && plan.maxUsers !== undefined ? `${plan.usersUsed ?? "?"} / ${plan.maxUsers} utilisateurs` : "utilisateurs illimités";
       aiUsagePanel.insertAdjacentHTML("afterbegin", `<p class="progress-label mb-2!"><span class="tag ok">Offre ${escapeHtml(plan.label)}</span> ${escapeHtml(seats)}${plan.aiBudgetUsd ? ` · budget IA inclus ${escapeHtml(String(plan.aiBudgetUsd))} $ / mois` : ""}</p>`);
     }
   } catch (error) {
@@ -3467,7 +3467,7 @@ function renderTeamPlan() {
   if (!team) {
     return;
   }
-  const limit = team.max ? `${team.active.length} / ${team.max} agents de l'offre ${team.plan.label}` : `${team.active.length} agent${team.active.length > 1 ? "s" : ""} actif${team.active.length > 1 ? "s" : ""}`;
+  const limit = team.max !== null && team.max !== undefined ? `${team.active.length} / ${team.max} agents de l'offre ${team.plan.label}` : `${team.active.length} agent${team.active.length > 1 ? "s" : ""} actif${team.active.length > 1 ? "s" : ""}`;
   const opens = !team.plan ? "tous les agents" : team.plan.id === "enterprise" ? "tous les agents (offre Enterprise)" : team.plan.id === "starter" ? "les agents essentiels du modèle" : "toute l'équipe du modèle";
   node.innerHTML = `<span class="tag info">Modèle : ${escapeHtml(team.templateLabel)}</span> ${escapeHtml(limit)} · votre offre ouvre ${escapeHtml(opens)}.`;
 }

@@ -78,7 +78,7 @@ test("a client company has its own payment plans and its own tag in document fil
 
 test("a subscription sets the AI budget and counts the people who sign in", async () => {
   assert.equal(planFromEnv({}), null);
-  assert.equal(planFromEnv({ HKIDS_PLAN: " Business " }), PLANS.business);
+  assert.deepEqual(planFromEnv({ HKIDS_PLAN: " Business " }), PLANS.business);
   assert.throws(() => planFromEnv({ HKIDS_PLAN: "gratuit" }), { code: "PLAN_UNKNOWN" });
   assert.deepEqual(aiBudgetOf({ HKIDS_PLAN: "starter" }), { budgetUsd: 15, stopAtBudget: true });
   assert.deepEqual(aiBudgetOf({ HKIDS_PLAN: "starter", HKIDS_AI_BUDGET_USD: "40" }), { budgetUsd: 40, stopAtBudget: false }, "a budget set by hand wins");

@@ -219,4 +219,34 @@ a { color: var(--accent); }
 
 .optional { font-weight: 400; color: var(--muted); }
 
+.offers {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.offers legend { font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+
+.offer {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--field);
+  font-weight: 400;
+  margin: 0;
+  cursor: pointer;
+}
+
+.offer:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.offer input { width: auto; margin: 0; grid-row: 1 / span 2; align-self: center; accent-color: var(--accent); }
+.offer-name { font-weight: 700; }
+.offer-price { font-weight: 600; white-space: nowrap; }
+.offer-details { grid-column: 2 / -1; font-size: 13px; color: var(--muted); }
+
 [data-logout] { margin-top: 20px; }

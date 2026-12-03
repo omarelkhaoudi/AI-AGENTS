@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { INITIAL_OFFERS } from "./offers.js";
 
 // The portal's records kept in memory: the tests, and a portal started with no
 // PLATFORM_DATABASE_URL to try it out. It answers exactly as postgres-store.js
@@ -15,6 +16,15 @@ export function createMemoryPlatformStore({ clock = () => new Date() } = {}) {
   const journal = [];
   const companies = new Map();
   const memberships = [];
+  const offers = new Map(INITIAL_OFFERS.map((offer) => [offer.id, { ...offer }]));
+  const jobs = [];
+  let nextJobId = 1;
+  const pending = (companyId) => jobs.some((entry) => entry.companyId === companyId && (entry.status === "queued" || entry.status === "running"));
+  const addJob = (companyId, kind) => {
+    const entry = { id: nextJobId++, companyId, kind, status: "queued", attempts: 0, error: null, createdAt: clock().toISOString(), startedAt: null, finishedAt: null };
+    jobs.push(entry);
+    return entry;
+  };
   const copy = (record) => (record ? structuredClone(record) : null);
 
   return Object.freeze({
@@ -102,8 +112,8 @@ export function createMemoryPlatformStore({ clock = () => new Date() } = {}) {
 
     // slug: the exact one when exact (a company linked by hand), else the first
     // free one of slug, slug-2, slug-3… The creator becomes its owner.
-    async createCompany({ slug, exact = false, legalName, tradeName, country, sector, contactEmail, language, status, cockpitUrl = null, ownerAccountId }) {
-      const taken = (candidate) => [...companies.values()].some((company) => company.slug === candidate);
+    async createCompany({ slug, exact = false, reserved = [], legalName, tradeName, country, sector, contactEmail, language, status, cockpitUrl = null, ownerAccountId, offerId = null, job = null }) {
+      const taken = (candidate) => (!exact && reserved.includes(candidate)) || [...companies.values()].some((company) => company.slug === candidate);
       let chosen = slug;
       for (let index = 2; taken(chosen); index += 1) {
         if (exact) {
@@ -112,14 +122,90 @@ export function createMemoryPlatformStore({ clock = () => new Date() } = {}) {
         chosen = `${slug}-${index}`;
       }
       const now = clock().toISOString();
-      const company = { id: randomUUID(), slug: chosen, legalName, tradeName, country, sector, contactEmail, language, status, cockpitUrl, createdBy: ownerAccountId, createdAt: now, updatedAt: now };
+      const company = { id: randomUUID(), slug: chosen, legalName, tradeName, country, sector, contactEmail, language, status, cockpitUrl, offerId, trialEndsAt: null, statusChangedAt: now, createdBy: ownerAccountId, createdAt: now, updatedAt: now };
       companies.set(company.id, company);
       memberships.push({ accountId: ownerAccountId, companyId: company.id, role: "owner", status: "active", createdAt: now });
+      if (job) {
+        addJob(company.id, job);
+      }
       return copy(company);
     },
 
     async findCompanyBySlug(slug) {
       return copy([...companies.values()].find((company) => company.slug === slug));
+    },
+
+    async findCompanyById(id) {
+      return copy(companies.get(id));
+    },
+
+    async listCompanies() {
+      return [...companies.values()].map(copy);
+    },
+
+    async updateCompany(id, changes) {
+      const company = companies.get(id);
+      if (!company) {
+        return null;
+      }
+      for (const key of ["status", "cockpitUrl", "trialEndsAt", "offerId"]) {
+        if (changes[key] !== undefined) {
+          company[key] = changes[key];
+        }
+      }
+      company.updatedAt = clock().toISOString();
+      if (changes.status !== undefined) {
+        company.statusChangedAt = company.updatedAt;
+      }
+      return copy(company);
+    },
+
+    async listOffers() {
+      return [...offers.values()].sort((left, right) => left.position - right.position || left.id.localeCompare(right.id)).map(copy);
+    },
+
+    async findOffer(id) {
+      return copy(offers.get(id));
+    },
+
+    async saveOffer(offer) {
+      offers.set(offer.id, { ...offer });
+      return copy(offers.get(offer.id));
+    },
+
+    async enqueueJob({ companyId, kind }) {
+      return pending(companyId) ? null : copy(addJob(companyId, kind));
+    },
+
+    async claimJob({ staleBefore }) {
+      for (const entry of jobs) {
+        if (entry.status === "running" && entry.startedAt < staleBefore) {
+          Object.assign(entry, { status: "failed", error: "interrompu", finishedAt: clock().toISOString() });
+        }
+      }
+      const next = jobs.find((entry) => entry.status === "queued");
+      if (!next) {
+        return null;
+      }
+      Object.assign(next, { status: "running", attempts: next.attempts + 1, startedAt: clock().toISOString() });
+      return copy(next);
+    },
+
+    async finishJob(id, { status, error = null }) {
+      const entry = jobs.find((candidate) => candidate.id === id && candidate.status === "running");
+      if (!entry) {
+        return null;
+      }
+      Object.assign(entry, { status, error, finishedAt: clock().toISOString() });
+      return copy(entry);
+    },
+
+    async findJob(id) {
+      return copy(jobs.find((entry) => entry.id === id));
+    },
+
+    async listJobs({ status = null } = {}) {
+      return jobs.filter((entry) => status === null || entry.status === status).map(copy);
     },
 
     async countCompaniesCreatedBy(accountId) {

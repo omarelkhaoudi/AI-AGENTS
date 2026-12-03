@@ -27,6 +27,8 @@
     "platform:emails": "node scripts/platform-emails.mjs",
     "platform:company": "node scripts/platform-company.mjs",
     "platform:keys": "node scripts/platform-keys.mjs",
+    "platform:offer": "node scripts/platform-offer.mjs",
+    "platform:provision": "node scripts/platform-provision.mjs",
     "css:build": "tailwindcss -i src/frontend/tailwind.css -o src/frontend/styles.css --minify"
   },
   "engines": {

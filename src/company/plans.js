@@ -1,11 +1,17 @@
 // The subscriptions of the SaaS (CDC section 14). The prices are the spec's
 // hypotheses, to be tested, not market prices. An instance gets its plan from
 // HKIDS_PLAN; without one (the pilot, H-KIDS) nothing is limited.
+//
+// The platform's offers are set without code in the portal (npm run
+// platform:offer): a cockpit created from one gets the plan of its agents'
+// scope in HKIDS_PLAN and the offer's own name and limits beside it
+// (HKIDS_PLAN_LABEL, HKIDS_PLAN_MAX_USERS, HKIDS_PLAN_MAX_AGENTS,
+// HKIDS_PLAN_AI_BUDGET_USD), « none » meaning no limit.
 
 export const PLANS = Object.freeze({
-  starter: Object.freeze({ id: "starter", label: "Starter", priceMad: 499, maxUsers: 3, aiBudgetUsd: 15 }),
-  business: Object.freeze({ id: "business", label: "Business", priceMad: 1499, maxUsers: 10, aiBudgetUsd: 60 }),
-  enterprise: Object.freeze({ id: "enterprise", label: "Enterprise", priceMad: 3999, maxUsers: null, aiBudgetUsd: null })
+  starter: Object.freeze({ id: "starter", label: "Starter", priceMad: 499, maxUsers: 3, maxAgents: 4, aiBudgetUsd: 15 }),
+  business: Object.freeze({ id: "business", label: "Business", priceMad: 1499, maxUsers: 10, maxAgents: null, aiBudgetUsd: 60 }),
+  enterprise: Object.freeze({ id: "enterprise", label: "Enterprise", priceMad: 3999, maxUsers: null, maxAgents: null, aiBudgetUsd: null })
 });
 
 export class PlanError extends Error {
@@ -24,7 +30,34 @@ export function planFromEnv(env = process.env) {
   if (!Object.hasOwn(PLANS, id)) {
     throw new PlanError(`Offre inconnue : ${id}. Offres : ${Object.keys(PLANS).join(", ")}.`, "PLAN_UNKNOWN");
   }
-  return PLANS[id];
+  const plan = { ...PLANS[id] };
+  const label = String(env.HKIDS_PLAN_LABEL ?? "").trim();
+  if (label) {
+    plan.label = label.slice(0, 60);
+  }
+  for (const [key, name] of [["maxUsers", "HKIDS_PLAN_MAX_USERS"], ["maxAgents", "HKIDS_PLAN_MAX_AGENTS"], ["aiBudgetUsd", "HKIDS_PLAN_AI_BUDGET_USD"]]) {
+    const value = overrideOf(env[name], name, key !== "aiBudgetUsd");
+    if (value !== undefined) {
+      plan[key] = value;
+    }
+  }
+  return Object.freeze(plan);
+}
+
+// undefined: not set, the plan's own value stays; null: « none », no limit.
+function overrideOf(raw, name, whole) {
+  const text = String(raw ?? "").trim().toLowerCase();
+  if (text === "") {
+    return undefined;
+  }
+  if (text === "none") {
+    return null;
+  }
+  const number = Number(text);
+  if (!Number.isFinite(number) || number < 0 || (whole && !Number.isInteger(number))) {
+    throw new PlanError(`${name} : un nombre positif, ou « none » pour sans limite.`, "PLAN_LIMIT_INVALID");
+  }
+  return number;
 }
 
 // The monthly AI budget: HKIDS_AI_BUDGET_USD when set, else the plan's, which
@@ -36,13 +69,15 @@ export function aiBudgetOf(env = process.env) {
     return { budgetUsd: set, stopAtBudget: stop };
   }
   const plan = planFromEnv(env);
-  return plan?.aiBudgetUsd ? { budgetUsd: plan.aiBudgetUsd, stopAtBudget: true } : { budgetUsd: null, stopAtBudget: stop };
+  // 0 is a budget: no AI at all. Only null (« none ») is no limit.
+  return plan && plan.aiBudgetUsd !== null && plan.aiBudgetUsd !== undefined ? { budgetUsd: plan.aiBudgetUsd, stopAtBudget: true } : { budgetUsd: null, stopAtBudget: stop };
 }
 
 // Refuses a new person past the plan's number of users; changing an existing
 // account (its password, its role) is always allowed.
 export async function assertSeatAvailable(repository, { userId, plan }) {
-  if (!plan?.maxUsers) {
+  // 0 is a limit: nobody new. Only null (« none ») is no limit.
+  if (plan?.maxUsers === null || plan?.maxUsers === undefined) {
     return;
   }
   const existing = await repository.getUser(userId);

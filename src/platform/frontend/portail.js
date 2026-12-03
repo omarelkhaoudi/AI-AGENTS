@@ -5,6 +5,9 @@
 const views = [...document.querySelectorAll("[data-view]")];
 let account = null;
 let minPasswordLength = 10;
+let offers = [];
+let refreshTimer = null;
+const dateFormat = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 
 function route() {
   const [path, query = ""] = location.hash.replace(/^#\/?/, "").split("?");
@@ -149,7 +152,12 @@ async function loadCompanies() {
     name.textContent = company.tradeName;
     const meta = document.createElement("span");
     meta.className = "company-meta";
-    meta.textContent = `${company.roleLabel} · ${company.statusLabel}`;
+    const offer = offers.find((entry) => entry.id === company.offerId);
+    meta.textContent = [
+      company.roleLabel,
+      company.trialEndsAt ? `Essai jusqu'au ${dateFormat.format(new Date(company.trialEndsAt))}` : company.statusLabel,
+      offer?.label
+    ].filter(Boolean).join(" · ");
     let action;
     if (company.cockpitUrl) {
       // A fresh ticket at each click: it lasts a minute and opens once.
@@ -177,6 +185,15 @@ async function loadCompanies() {
     return item;
   }));
   empty.hidden = companies.length > 0;
+  // A space being made is looked at again until its cockpit is there.
+  clearTimeout(refreshTimer);
+  if (companies.some((company) => company.status === "provisioning")) {
+    refreshTimer = setTimeout(() => {
+      if (route().path === "accueil") {
+        loadCompanies().catch(() => {});
+      }
+    }, 15000);
+  }
 }
 
 const companyForm = document.querySelector("[data-form=company]");
@@ -201,11 +218,46 @@ companyForm.addEventListener("submit", async (event) => {
   await submit(companyForm, async (data) => {
     await call("/api/companies", data);
     showCompanyForm(false);
+    fillOffers(offers);
     await loadCompanies();
   });
 });
 
+// The offers, written with textContent only, the first one chosen.
+function fillOffers(list) {
+  offers = list ?? [];
+  const box = document.querySelector("[data-offers]");
+  const legend = box.querySelector("legend");
+  const limit = (value, one, many) => (value === null ? `${many} sans limite` : `${value} ${value > 1 ? many : one}`);
+  box.replaceChildren(legend, ...offers.map((offer, index) => {
+    const label = document.createElement("label");
+    label.className = "offer";
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = "offerId";
+    input.value = offer.id;
+    input.checked = index === 0;
+    const name = document.createElement("span");
+    name.className = "offer-name";
+    name.textContent = offer.label;
+    const price = document.createElement("span");
+    price.className = "offer-price";
+    price.textContent = offer.priceMad === null ? "Sur devis" : `${offer.priceMad.toLocaleString("fr-FR")} DH/mois HT`;
+    const details = document.createElement("span");
+    details.className = "offer-details";
+    details.textContent = [
+      limit(offer.maxUsers, "utilisateur", "utilisateurs"),
+      offer.agents,
+      offer.maxAgents === null ? null : limit(offer.maxAgents, "agent", "agents"),
+      offer.trialDays > 0 ? `essai ${offer.trialDays} jours` : null
+    ].filter(Boolean).join(" · ");
+    label.append(input, name, price, details);
+    return label;
+  }));
+}
+
 function fillChoices(config) {
+  fillOffers(config.offers);
   for (const select of document.querySelectorAll("[data-choices]")) {
     const choices = config[select.dataset.choices] ?? {};
     const kept = [...select.options].filter((option) => option.value === "");

@@ -91,16 +91,32 @@ export function allowedAgents(templateId, plan) {
   return plan.id === "starter" ? [...template.essentials] : [...template.agents];
 }
 
+// The plan's own number (an offer of the platform sets it), else the Starter's.
 export function maxAgents(plan) {
+  if (plan && plan.maxAgents !== undefined) {
+    return plan.maxAgents;
+  }
   return plan?.id === "starter" ? STARTER_MAX_AGENTS : null;
 }
 
-// The team a new cockpit starts with: the template's agents its plan opens.
+// The team a new cockpit starts with: the template's agents its plan opens, in
+// the template's order, and no more than its number of agents. An agent that
+// works under another one comes only with it.
 export function defaultTeam(templateId, plan) {
   const template = TEAM_TEMPLATES[templateId] ?? TEAM_TEMPLATES[DEFAULT_TEMPLATE_ID];
   const allowed = new Set(allowedAgents(templateId, plan));
   const team = (plan?.id === "starter" ? template.essentials : template.agents).filter((id) => allowed.has(id));
-  return withDependencies(team).filter((id) => allowed.has(id));
+  const limit = maxAgents(plan);
+  const chosen = [];
+  for (const id of withDependencies(team)) {
+    if (limit !== null && chosen.length >= limit) {
+      break;
+    }
+    if (!AGENT_REQUIRES[id] || chosen.includes(AGENT_REQUIRES[id])) {
+      chosen.push(id);
+    }
+  }
+  return chosen;
 }
 
 function withDependencies(team) {
@@ -125,7 +141,7 @@ export function changeTeam(active, agentId, on, { templateId, plan }) {
   }
   if (!allowedAgents(templateId, plan).includes(agentId)) {
     throw new TeamTemplateError(plan?.id === "starter"
-      ? `${label} n'est pas compris dans l'offre Starter. Passez à l'offre Business pour toute l'équipe de votre modèle.`
+      ? `${label} n'est pas compris dans l'offre ${plan.label}. Passez à l'offre supérieure pour toute l'équipe de votre modèle.`
       : `${label} ne fait pas partie de l'équipe « ${TEAM_TEMPLATES[templateId]?.label ?? templateId} » de l'offre ${plan?.label ?? ""}. L'offre Enterprise ouvre tous les agents.`, "TEAM_AGENT_NOT_IN_PLAN");
   }
   const needed = AGENT_REQUIRES[agentId];
@@ -134,7 +150,7 @@ export function changeTeam(active, agentId, on, { templateId, plan }) {
   }
   const limit = maxAgents(plan);
   if (limit !== null && active.length >= limit) {
-    throw new TeamTemplateError(`L'offre ${plan.label} compte ${limit} agents, tous déjà actifs. Retirez-en un ou passez à l'offre Business.`, "TEAM_FULL");
+    throw new TeamTemplateError(`L'offre ${plan.label} compte ${limit} agents, tous déjà actifs. Retirez-en un ou passez à l'offre supérieure.`, "TEAM_FULL");
   }
   return [...active, agentId];
 }

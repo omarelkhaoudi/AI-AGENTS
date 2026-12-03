@@ -94,7 +94,7 @@ export function createAiUsage({ book = createMemoryAiUsageBook(), clock = () => 
       for (const old of Object.keys(state.days).sort().slice(0, -KEPT_DAYS)) {
         delete state.days[old];
       }
-      if (!budgetUsd) {
+      if (budgetUsd === null) {
         return null;
       }
       const spent = monthCost(state.days, month);
@@ -184,7 +184,7 @@ export function createAiUsage({ book = createMemoryAiUsageBook(), clock = () => 
         unpricedCalls: unpriced,
         // At the pace of the days elapsed, what the whole month would cost.
         projectedUsd: current && elapsed > 0 ? round2((costUsd / elapsed) * daysIn(wanted)) : null,
-        budget: budgetUsd ? { usd: budgetUsd, usedPercent: Math.round((costUsd / budgetUsd) * 100), remainingUsd: round2(Math.max(0, budgetUsd - costUsd)), reached: costUsd >= budgetUsd, stops: stopAtBudget } : null,
+        budget: budgetUsd !== null ? { usd: budgetUsd, usedPercent: budgetUsd > 0 ? Math.round((costUsd / budgetUsd) * 100) : 100, remainingUsd: round2(Math.max(0, budgetUsd - costUsd)), reached: costUsd >= budgetUsd, stops: stopAtBudget } : null,
         byAgent,
         byDay,
         note: "Estimation d'après les jetons comptés par OpenAI et le tarif public du modèle ; la facture OpenAI fait foi."
@@ -194,7 +194,7 @@ export function createAiUsage({ book = createMemoryAiUsageBook(), clock = () => 
     // True when the direction asked for the Director to stop at the budget and
     // the month has reached it.
     async overBudget() {
-      if (!stopAtBudget || !budgetUsd) {
+      if (!stopAtBudget || budgetUsd === null) {
         return false;
       }
       return monthCost((await book.load()).days ?? {}, dayOf(clock()).slice(0, 7)) >= budgetUsd;

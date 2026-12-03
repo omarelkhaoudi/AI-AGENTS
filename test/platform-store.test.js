@@ -59,6 +59,40 @@ async function contract(store) {
   assert.equal((await store.setMembership({ accountId: account.id, companyId: created.id, role: "admin" })).membership.role, "admin");
   assert.deepEqual((await store.listMembers(created.id)).map((member) => member.role).sort(), ["admin", "owner"]);
 
+  // The offers: the limits come back as numbers, « no limit » as null.
+  const offerId = `essai-${Math.random().toString(36).slice(2, 10)}`;
+  const offer = { id: offerId, label: "Essai", priceMad: 999, agentScope: "team", maxUsers: 5, maxAgents: null, aiBudgetUsd: 12.5, trialDays: 14, open: true, position: 9 };
+  assert.deepEqual(await store.saveOffer(offer), offer);
+  assert.deepEqual(await store.saveOffer({ ...offer, maxUsers: null, open: false }), { ...offer, maxUsers: null, open: false });
+  assert.deepEqual(await store.findOffer(offerId), { ...offer, maxUsers: null, open: false });
+  assert.equal(await store.findOffer("inconnue"), null);
+  assert.ok((await store.listOffers()).some((entry) => entry.id === offerId));
+
+  // A company and its job are written together; it has one at most waiting or
+  // running, and a job is taken once even by two services at the same time.
+  const queued = await store.createCompany({ ...fields, slug: `${slug}-file`, reserved: [`${slug}-file`], offerId, job: "create" });
+  assert.equal(queued.slug, `${slug}-file-2`, "a reserved address is not given");
+  assert.equal(queued.offerId, offerId);
+  assert.equal(await store.enqueueJob({ companyId: queued.id, kind: "suspend" }), null);
+  const staleBefore = new Date(Date.now() - 60_000).toISOString();
+  const claimed = (await Promise.all([store.claimJob({ staleBefore }), store.claimJob({ staleBefore })])).filter((entry) => entry?.companyId === queued.id);
+  assert.deepEqual(claimed.map((entry) => [entry.kind, entry.status, entry.attempts]), [["create", "running", 1]]);
+  assert.equal((await store.findJob(claimed[0].id)).status, "running");
+  assert.equal((await store.finishJob(claimed[0].id, { status: "failed", error: "essai" })).error, "essai");
+  assert.equal(await store.finishJob(claimed[0].id, { status: "done" }), null, "ended once");
+  assert.ok((await store.listJobs({ status: "failed" })).some((entry) => entry.id === claimed[0].id));
+  const again = await store.enqueueJob({ companyId: queued.id, kind: "create" });
+  assert.equal((await store.claimJob({ staleBefore })).id, again.id);
+  await store.claimJob({ staleBefore: new Date(Date.now() + 60_000).toISOString() });
+  assert.deepEqual([(await store.findJob(again.id)).status, (await store.findJob(again.id)).error], ["failed", "interrompu"]);
+
+  const trialEndsAt = new Date(Date.now() + 86_400_000).toISOString();
+  const updated = await store.updateCompany(queued.id, { status: "trial", cockpitUrl: "https://essai.exemple.ma", trialEndsAt });
+  assert.deepEqual([updated.status, updated.cockpitUrl, updated.trialEndsAt], ["trial", "https://essai.exemple.ma", trialEndsAt]);
+  assert.equal((await store.updateCompany(queued.id, { status: "active", trialEndsAt: null })).trialEndsAt, null);
+  assert.equal((await store.findCompanyById(queued.id)).status, "active");
+  assert.ok((await store.listCompanies()).some((entry) => entry.id === queued.id));
+
   await store.record({ type: "essai", accountId: account.id, metadata: { n: 1 } });
   const events = await store.events({ accountId: account.id });
   assert.deepEqual(events.map((event) => [event.type, event.metadata]), [["essai", { n: 1 }]]);

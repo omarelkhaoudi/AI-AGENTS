@@ -179,7 +179,7 @@ export function buildPlatform({
       return { url: `${company.cockpitUrl}/#portail=${ticket}` };
     });
 
-    app.get("/api/config", async () => ({ minPasswordLength: accounts.minPasswordLength, mail: mailer.mode, ...companies.choices() }));
+    app.get("/api/config", async () => ({ minPasswordLength: accounts.minPasswordLength, mail: mailer.mode, ...(await companies.choices()) }));
   });
 
   return app;

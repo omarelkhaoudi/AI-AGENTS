@@ -1,5 +1,6 @@
 import { isEmailAddress } from "../integrations/email-smtp.js";
 import { AccountError, normalizeEmail } from "./accounts.js";
+import { createOfferService, publicOffer } from "./offers.js";
 
 // The companies of the platform and who belongs to each (cahier des charges,
 // sections 2 and 3). The portal keeps only what opens a company's space: its
@@ -50,6 +51,11 @@ export const LANGUAGES = Object.freeze({ fr: "Français", ar: "العربية", 
 
 // A person creates a few companies on their own; more is a conversation.
 export const MAX_COMPANIES_CREATED = 5;
+// The addresses a created company never takes: the pilot, the platform's own,
+// the test company. A created company's address stays within the 30 letters a
+// cockpit takes (scripts/tenant.sh), its suffix (-2, -3…) included.
+export const RESERVED_SLUGS = Object.freeze(["hkids", "portail", "recette", "www", "admin", "api", "app", "support"]);
+const CREATED_SLUG_LENGTH = 27;
 const MAX_NAME = 160;
 
 function text(value, { label, required = true }) {
@@ -100,6 +106,8 @@ export function publicMembership({ company, role, status }) {
     roleLabel: COMPANY_ROLES[role] ?? role,
     status: company.status,
     statusLabel: COMPANY_STATUSES[company.status] ?? company.status,
+    offerId: company.offerId ?? null,
+    trialEndsAt: company.status === "trial" ? company.trialEndsAt ?? null : null,
     cockpitUrl: ENTERABLE.has(company.status) && status === "active" ? company.cockpitUrl : null
   };
 }
@@ -123,18 +131,30 @@ function companyFields(input) {
 }
 
 export function createCompanyService({ store }) {
+  const offers = createOfferService({ store });
   return Object.freeze({
     async listForAccount(account) {
       return (await store.listMemberships(account.id)).map(publicMembership);
     },
 
-    // The person signed in becomes its owner; the space waits for its cockpit.
+    // The person signed in becomes its owner, with the offer chosen; the
+    // creation of its cockpit waits in the queue from that instant.
     async create(account, input = {}) {
       const fields = companyFields(input);
+      const offer = await offers.chosen(input.offerId);
       if ((await store.countCompaniesCreatedBy(account.id)) >= MAX_COMPANIES_CREATED) {
         throw new AccountError(`Vous avez déjà créé ${MAX_COMPANIES_CREATED} entreprises. Écrivez-nous pour en ouvrir davantage.`, "COMPANY_LIMIT", 409);
       }
-      const company = await store.createCompany({ ...fields, slug: slugFrom(fields.tradeName), status: "provisioning", ownerAccountId: account.id });
+      const slug = slugFrom(fields.tradeName).slice(0, CREATED_SLUG_LENGTH).replace(/-+$/g, "") || "entreprise";
+      const company = await store.createCompany({
+        ...fields,
+        slug,
+        reserved: RESERVED_SLUGS,
+        status: "provisioning",
+        ownerAccountId: account.id,
+        offerId: offer.id,
+        job: "create"
+      });
       if (!company) {
         throw new AccountError("Aucune adresse libre pour ce nom. Choisissez un autre nom commercial.", "SLUG_UNAVAILABLE", 409);
       }
@@ -191,8 +211,14 @@ export function createCompanyService({ store }) {
       return result.membership;
     },
 
-    choices() {
-      return { sectors: SECTORS, countries: COUNTRIES, languages: LANGUAGES, roles: COMPANY_ROLES };
+    async choices() {
+      return {
+        sectors: SECTORS,
+        countries: COUNTRIES,
+        languages: LANGUAGES,
+        roles: COMPANY_ROLES,
+        offers: (await offers.list({ openOnly: true })).map(publicOffer)
+      };
     }
   });
 }

@@ -14,7 +14,8 @@ const COMPANY = Object.freeze({
   country: "MA",
   sector: "fabrication",
   contactEmail: "contact@atelier-elan.ma",
-  language: "fr"
+  language: "fr",
+  offerId: "starter"
 });
 
 async function setUp({ signingKey = null } = {}) {
@@ -53,6 +54,8 @@ test("a person signed in creates a company and becomes its owner; it waits for i
     roleLabel: "Propriétaire",
     status: "provisioning",
     statusLabel: "En création",
+    offerId: "starter",
+    trialEndsAt: null,
     cockpitUrl: null
   });
 
@@ -87,7 +90,7 @@ test("two companies with the same name get two addresses", async () => {
   assert.equal(second.json().company.slug, "atelier-elan-2");
 });
 
-test("the seven answers are checked; nothing is made up for what is missing", async () => {
+test("the seven answers and the offer are checked; nothing is made up for what is missing", async () => {
   const context = await setUp();
   const sara = await context.person("Sara", "sara@atelier-elan.ma");
   const refusal = async (change) => (await context.post("/api/companies", { ...COMPANY, ...change }, sara)).json().details.code;
@@ -96,6 +99,8 @@ test("the seven answers are checked; nothing is made up for what is missing", as
   assert.equal(await refusal({ sector: "" }), "SECTOR_INVALID");
   assert.equal(await refusal({ contactEmail: "pas-une-adresse" }), "EMAIL_INVALID");
   assert.equal(await refusal({ language: "de" }), "LANGUAGE_INVALID");
+  assert.equal(await refusal({ offerId: undefined }), "OFFER_REQUIRED");
+  assert.equal(await refusal({ offerId: "gratuite" }), "OFFER_REQUIRED");
   assert.deepEqual((await context.get("/api/companies", sara)).json().companies, []);
 });
 
@@ -166,6 +171,7 @@ test("the portal gives the choices of the creation form", async () => {
   assert.equal(config.countries.MA, "Maroc");
   assert.equal(config.sectors.fabrication, "Fabrication sur mesure");
   assert.equal(config.roles.owner, "Propriétaire");
+  assert.deepEqual(config.offers.map((offer) => offer.id), ["starter", "business", "enterprise"]);
 });
 
 test("a member enters an open company with a ticket signed for it alone; nobody else does", async () => {

@@ -35,6 +35,12 @@ export const SALE_CHANNELS = Object.freeze({
 });
 const MAX_TARGET = 100_000_000;
 export const QUOTE_STATES = Object.freeze({ ouvert: "ouvert", commande: "commandé", perdu: "perdu" });
+// Where a quote stands for the client (CDC V2, section 10). A quote prepared
+// and not yet validated is a draft: it is not issued, and waits in the cockpit
+// or on WhatsApp. Once issued it is approved; then sent, accepted (a purchase
+// order names it), refused (the client said no) or expired (past the validity
+// the direction set, with no answer).
+export const QUOTE_STAGES = Object.freeze({ emis: "approuvé", envoye: "envoyé", accepte: "accepté", refuse: "refusé", expire: "expiré" });
 
 export class SalesBookError extends Error {
   constructor(message, code) {
@@ -77,8 +83,27 @@ function createFollowUpBook({ book, clock, days }) {
         const entry = record(state, number);
         const at = clock().toISOString();
         entry.followUps.push({ at, day: when, channel, note: text(note), by });
+        // A quote followed up was in the client's hands.
+        entry.sent ??= { at, day: when, channel, by };
         entry.lost = lost ? { at, day: when, reason: text(reason), by } : null;
         return structuredClone(entry);
+      });
+    },
+
+    // The quote given to the client (by e-mail from the cockpit, or as the
+    // Commercial says it), once: the first sending is the one kept.
+    async markSent(number, { channel = "autre", day = "", by = "direction" } = {}) {
+      if (!FOLLOW_UP_CHANNELS[channel]) {
+        throw new SalesBookError(`Canal inconnu : ${channel}. Canaux : ${Object.keys(FOLLOW_UP_CHANNELS).join(", ")}.`, "FOLLOW_UP_CHANNEL_UNKNOWN");
+      }
+      const when = day ? isoDay(day) : clock().toISOString().slice(0, 10);
+      if (!when) {
+        throw new SalesBookError("Date illisible : écrire JJ/MM/AAAA.", "FOLLOW_UP_DATE_INVALID");
+      }
+      return book.change((state) => {
+        const entry = record(state, number);
+        entry.sent ??= { at: clock().toISOString(), day: when, channel, by };
+        return structuredClone(entry.sent);
       });
     },
 
@@ -157,8 +182,10 @@ function createFollowUpBook({ book, clock, days }) {
   });
 }
 
-// Every quote issued by the cockpit and where it stands today.
-export function quotePipeline(issued, state = EMPTY, { today = new Date(), days = DEFAULT_FOLLOW_UP_DAYS } = {}) {
+// Every quote issued by the cockpit and where it stands today. validityDays:
+// the direction's rule (a quote is expired only when it is set); versions: how
+// many times each quote number was issued (a correction replaces it).
+export function quotePipeline(issued, state = EMPTY, { today = new Date(), days = DEFAULT_FOLLOW_UP_DAYS, validityDays = null, versions = {} } = {}) {
   const day = isoDay(today);
   const orders = latestIssued(issued, HKIDS_DOCUMENT_TYPES.PURCHASE_ORDER);
   return latestIssued(issued, HKIDS_DOCUMENT_TYPES.QUOTE).map((quote) => {
@@ -169,6 +196,8 @@ export function quotePipeline(issued, state = EMPTY, { today = new Date(), days 
     const lastContact = [issuedOn, ...followUps.map((entry) => entry.day)].filter(Boolean).sort().at(-1) ?? null;
     const status = order ? "commande" : record.lost ? "perdu" : "ouvert";
     const silent = status === "ouvert" && lastContact ? daysBetween(lastContact, day) : null;
+    const expiresOn = Number.isFinite(validityDays) && issuedOn ? new Date(Date.parse(`${issuedOn}T00:00:00Z`) + validityDays * 86_400_000).toISOString().slice(0, 10) : null;
+    const stage = order ? "accepte" : record.lost ? "refuse" : expiresOn && expiresOn < day ? "expire" : record.sent ? "envoye" : "emis";
     return Object.freeze({
       number: quote.number,
       date: issuedOn,
@@ -176,6 +205,11 @@ export function quotePipeline(issued, state = EMPTY, { today = new Date(), days 
       object: quote.object ?? "",
       totalTtc: quote.totalTtc,
       status,
+      stage,
+      stageLabel: QUOTE_STAGES[stage],
+      sent: record.sent ? Object.freeze({ ...record.sent }) : null,
+      expiresOn,
+      version: Number.isInteger(versions[quote.number]) && versions[quote.number] > 1 ? versions[quote.number] : 1,
       order: order ? Object.freeze({ number: order.number, date: isoDay(order.date), totalTtc: order.totalTtc }) : null,
       followUps: Object.freeze(followUps.map((entry) => Object.freeze({ ...entry }))),
       lost: record.lost ? Object.freeze({ ...record.lost }) : null,

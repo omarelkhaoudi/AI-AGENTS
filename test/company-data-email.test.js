@@ -188,6 +188,9 @@ test("the cockpit sends a document of the register by e-mail, keeps what left, a
   assert.equal(sent[0].attachments[0].content.subarray(0, 5).toString("latin1"), "%PDF-", "the PDF of the register is joined");
   assert.deepEqual(JSON.parse(response.body).message.documents, ["Devis n° 170"]);
   assert.ok((await repository.listAuditEvents({})).some((event) => event.type === "email_sent"));
+  assert.equal(entry.status, "approuvé", "before it left, the quote was approved");
+  const [after] = JSON.parse((await inject({ method: "GET", url: "/api/documents/register" })).body).documents;
+  assert.equal(after.status, "envoyé", "a quote sent by e-mail is in the client's hands");
 
   failNext = true;
   const failed = await inject({ method: "POST", url: "/api/email/send", payload });

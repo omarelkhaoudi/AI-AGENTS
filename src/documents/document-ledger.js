@@ -29,6 +29,10 @@ export function summarizeIssuedContent({ type, number, stem }, input) {
     deliveryNoteReference: bareDeliveryNoteNumber(document.deliveryNoteReference),
     invoiceReference: document.invoiceReference,
     discountPercent: discountShare(document),
+    // What is sold, for the margin planned on a quote: each line's
+    // designation and quantity, and the net HT of the whole document.
+    lines: Object.freeze(document.items.map((item) => Object.freeze({ designation: String(item.designation ?? ""), quantity: Number.isFinite(item.quantity) ? item.quantity : null }))),
+    netHt: Number.isFinite(document.totals.totalNetHt) ? document.totals.totalNetHt : Number.isFinite(document.totals.totalHt) ? document.totals.totalHt : null,
     source: "content"
   });
 }

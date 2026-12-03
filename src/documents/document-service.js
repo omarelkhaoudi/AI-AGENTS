@@ -196,6 +196,33 @@ export class HkidsDocumentService {
     return highest > 0 ? String(highest + 1) : null;
   }
 
+  // How many times each number of a series was issued: 1, plus each earlier
+  // version a correction archived (its PDF in the archive folder). A number
+  // issued once is not listed.
+  async versionsOf(documentType) {
+    const prefix = FILE_PREFIXES[documentType];
+    if (!prefix) {
+      return {};
+    }
+    let names = [];
+    try {
+      names = await readdir(join(this.outputDir, ARCHIVE_DIR));
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        throw error;
+      }
+    }
+    const pattern = new RegExp(`^remplace-[^_]+_${prefix}_${FILE_TAG}_(\\d+)_.+\\.pdf$`);
+    const versions = {};
+    for (const name of names) {
+      const number = pattern.exec(name)?.[1];
+      if (number) {
+        versions[number] = (versions[number] ?? 1) + 1;
+      }
+    }
+    return versions;
+  }
+
   async #outputNames() {
     try {
       return await readdir(this.outputDir);

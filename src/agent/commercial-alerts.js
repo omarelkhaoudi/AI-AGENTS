@@ -25,7 +25,7 @@ export const COMMERCIAL_RULE_LIMITS = Object.freeze({
 const DAY_MS = 86_400_000;
 const TOLERANCE = 0.01;
 
-export function commercialFacts(issued, followUpState, { today = new Date(), rules = {}, margins = null, entries = [], workshopOrders = [] } = {}) {
+export function commercialFacts(issued, followUpState, { today = new Date(), rules = {}, margins = null, entries = [], workshopOrders = [], catalogue = [] } = {}) {
   const facts = [];
   const pipeline = quotePipeline(issued, followUpState, { today });
   const day = today.toISOString().slice(0, 10);
@@ -79,6 +79,26 @@ export function commercialFacts(issued, followUpState, { today = new Date(), rul
         orderNumber: line.number,
         text: `BC n° ${line.number} (${line.client}) terminé avec une marge de ${percent(line.rate)}, sous le seuil de ${percent(rules.marginFloorPercent)} (${line.costLines} dépense${line.costLines > 1 ? "s" : ""} rattachée${line.costLines > 1 ? "s" : ""}). Revoir le prix ou les coûts de ce produit.`
       }));
+    }
+  }
+
+  // A quote not yet signed whose price leaves less than the margin floor,
+  // measured on the cost of each product in the catalogue. A quote with a line
+  // the catalogue does not price is not measured: nothing is assumed.
+  if (Number.isFinite(rules.marginFloorPercent) && catalogue.length > 0) {
+    const open = new Set(pipeline.filter((entry) => entry.status === "ouvert").map((entry) => entry.number));
+    for (const quote of quotes.filter((entry) => open.has(entry.number))) {
+      const planned = plannedMargin(quote, catalogue);
+      if (planned && planned.rate < rules.marginFloorPercent) {
+        facts.push(fact({
+          key: `commercial:devis:${quote.number}:marge-prevue`,
+          kind: "marge_prevue_sous_seuil",
+          severity: "haute",
+          client: quote.client,
+          reference: `devis ${quote.number}`,
+          text: `Devis n° ${quote.number} (${quote.client}) : marge prévue de ${percent(planned.rate)}, sous le seuil de ${percent(rules.marginFloorPercent)} (${money(planned.netHt)} HT vendus pour ${money(planned.costHt)} HT de coût de revient au catalogue). Revoir le prix avant la signature, ou la direction l'accepte.`
+        }));
+      }
     }
   }
 
@@ -251,6 +271,37 @@ export function readCommercialRules(input = {}) {
     rules[name] = value;
   }
   return { rules, errors };
+}
+
+// The margin a quote leaves on the catalogue's cost of revient: each line is
+// the product whose name or reference it is, or starts with (the longest name
+// wins). Null when a line has no such product, no cost or no quantity.
+export function plannedMargin(quote, catalogue) {
+  const lines = Array.isArray(quote.lines) ? quote.lines : [];
+  if (lines.length === 0 || !(quote.netHt > 0)) {
+    return null;
+  }
+  let costHt = 0;
+  for (const line of lines) {
+    const product = productOf(line.designation, catalogue);
+    if (!product || product.costHt === null || !Number.isFinite(line.quantity) || line.quantity <= 0) {
+      return null;
+    }
+    costHt += product.costHt * line.quantity;
+  }
+  return { netHt: round(quote.netHt), costHt: round(costHt), rate: ((quote.netHt - costHt) / quote.netHt) * 100 };
+}
+
+function productOf(designation, catalogue) {
+  const said = plainWords(designation);
+  const matches = (value) => value !== "" && (said === value || said.startsWith(`${value} `));
+  return catalogue
+    .filter((entry) => matches(plainWords(entry.name)) || matches(plainWords(entry.reference)))
+    .sort((a, b) => plainWords(b.name).length - plainWords(a.name).length)[0] ?? null;
+}
+
+function plainWords(value) {
+  return String(value ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
 function fact({ key, kind, severity, owner = "commercial", client = "", reference, orderNumber = "", text }) {

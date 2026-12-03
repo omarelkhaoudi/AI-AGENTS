@@ -185,7 +185,7 @@ export const SALES_REPORT_TOOL = Object.freeze({
 export const FOLLOW_UP_TOOL = Object.freeze({
   type: "function",
   name: "enregistrer_relance",
-  description: "Enregistre une relance FAITE d'un devis (« j'ai relancé Mme Alami pour le devis 170 au téléphone, elle réfléchit »), ou un devis refusé par le client (perdu, avec le motif). Seulement pour un fait annoncé : un message préparé n'est pas une relance faite.",
+  description: "Enregistre une relance FAITE d'un devis (« j'ai relancé Mme Alami pour le devis 170 au téléphone, elle réfléchit »), un devis refusé par le client (perdu, avec le motif), ou un devis remis au client pour la première fois (envoi : « j'ai envoyé le devis 170 sur WhatsApp »). Seulement pour un fait annoncé : un message préparé n'est ni une relance faite ni un envoi.",
   parameters: {
     type: "object",
     additionalProperties: false,
@@ -195,9 +195,10 @@ export const FOLLOW_UP_TOOL = Object.freeze({
       date: { type: "string", description: "Jour de la relance JJ/MM/AAAA ; chaîne vide pour aujourd'hui." },
       note: { type: "string", description: "Ce que le client a répondu ; chaîne vide sinon." },
       perdu: { type: "boolean", description: "true si le client refuse le devis." },
-      motif: { type: "string", description: "Pourquoi le devis est perdu (obligatoire si perdu) ; chaîne vide sinon." }
+      motif: { type: "string", description: "Pourquoi le devis est perdu (obligatoire si perdu) ; chaîne vide sinon." },
+      envoi: { type: "boolean", description: "true si c'est l'envoi du devis au client, et non une relance." }
     },
-    required: ["devis", "canal", "date", "note", "perdu", "motif"]
+    required: ["devis", "canal", "date", "note", "perdu", "motif", "envoi"]
   }
 });
 
@@ -399,6 +400,12 @@ export async function recordFollowUp(args, { books, documentService, clock = () 
     }
     if (quote.status === "commande") {
       return { ok: false, erreur: `Le devis n° ${number} est déjà commandé (BC n° ${quote.order.number}) : plus de relance à faire.` };
+    }
+    if (args.envoi === true && args.perdu !== true) {
+      const sent = await books.followUps.markSent(number, { channel: text(args.canal) || "autre", day: text(args.date), by });
+      const line = `Devis n° ${number} (${quote.client}) remis au client par ${FOLLOW_UP_CHANNELS[sent.channel]} le ${sent.day.split("-").reverse().join("/")}.`;
+      await books.team.log({ agent: "commercial", kind: "relance", text: line, ref: `devis:${number}`, by });
+      return { ok: true, enregistre: line, statut: "envoyé" };
     }
     await books.followUps.record(number, { channel: text(args.canal) || "autre", day: text(args.date), note: text(args.note), lost: args.perdu === true, reason: text(args.motif), by });
     const line = args.perdu === true

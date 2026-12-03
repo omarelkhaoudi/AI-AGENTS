@@ -210,6 +210,7 @@ indicateurs du pilote. Celles qui ne sont plus vraies sont levées toutes seules
 | --- | --- | --- | --- |
 | Devis expiré | Devis ni commandé ni perdu au-delà de sa validité | moyenne | Validité d'un devis (jours) |
 | Remise hors plafond | Devis ou BC dont la remise (lignes et remise globale) dépasse le plafond | haute | Remise maximale sans accord (%) |
+| Marge prévue sous le seuil | Devis pas encore signé dont le prix laisse moins que la marge minimale, mesurée sur le coût de revient de chaque produit au catalogue (colonne facultative « Coût de revient HT (DH) »). Un devis dont une ligne n'a pas de coût au catalogue n'est pas mesuré | haute | Marge minimale d'une commande (%) |
 | Marge sous le seuil | BC terminé dont la marge, mesurée sur ses dépenses, est sous le minimum (agent Finance) | haute | Marge minimale d'une commande (%) |
 | Écart devis / commande | BC dont le montant TTC n'est pas celui de son devis | moyenne | — |
 | Client en double | Un même client écrit de plusieurs façons (civilité, accents, ordre des mots) | faible | — |
@@ -309,6 +310,22 @@ de commandes l'équipe y mène en même temps : **Commandes → Charge de l'atel
   tenable ou non, et les commandes qu'elle ferait manquer. Le Director fixe les
   durées avec `fixer_capacite_atelier`. C'est une estimation, que l'atelier
   confirme avant de promettre.
+
+### Où en est un devis
+
+Le registre des documents et le bilan commercial disent où en est chaque devis
+(CDC V2, section 10) :
+
+| Statut | Quand |
+| --- | --- |
+| approuvé | Validé et généré par la direction. Avant, c'est un brouillon : un aperçu qui attend dans le cockpit ou sur WhatsApp. |
+| envoyé | Envoyé par e-mail depuis le cockpit (noté seul), remis au client autrement (bouton « Remis au client » du registre, ou dit au Commercial : « j'ai envoyé le devis 170 sur WhatsApp »), ou déjà relancé. |
+| accepté | Un bon de commande le cite. |
+| refusé | Le client l'a refusé : noté perdu, avec le motif. |
+| expiré | Toujours sans réponse au-delà de la validité fixée par la direction (Règles commerciales). Sans validité fixée, un devis n'expire pas. |
+
+Un devis corrigé garde son numéro ; le registre dit sa version (« version 2 »),
+comptée sur les versions précédentes gardées dans les archives.
 
 ### Bilan commercial
 

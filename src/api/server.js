@@ -61,7 +61,8 @@ import { createMemoryWhatsAppInbox } from "../agent/whatsapp-inbox.js";
 import { createMemoryEmailOutbox } from "../agent/email-outbox.js";
 import { EmailError, MAX_ATTACHMENTS, createSmtpMailer, emailSettingsFromEnv, isEmailAddress } from "../integrations/email-smtp.js";
 import { createWhatsAppGateway } from "../agent/whatsapp-gateway.js";
-import { SALE_CHANNELS, SalesBookError, createMemoryFollowUpBook, dueReminders, isoDay, quotePipeline, salesReport } from "../agent/sales-book.js";
+import { FOLLOW_UP_CHANNELS, SALE_CHANNELS, SalesBookError, createMemoryFollowUpBook, dueReminders, isoDay, quotePipeline, salesReport } from "../agent/sales-book.js";
+import { createCatalogueLoader } from "../agent/catalogue.js";
 import { REPORT_AXES, commercialReport } from "../agent/commercial-report.js";
 import { assignTask, recordFollowUp, updateTask } from "../agent/company-tools.js";
 import { createOpenAiTranscriberFromEnv } from "../agent/transcriber.js";
@@ -236,6 +237,9 @@ export function buildApi({
   portalPublicKey = publicKeyFrom(process.env.PORTAL_PUBLIC_KEY),
   portalUrl = String(process.env.PORTAL_URL ?? "").trim().replace(/\/+$/, "") || null,
   usedPortalTickets = null,
+  // The product catalogue (data/catalogue-hkids.xlsx, or HKIDS_CATALOGUE_PATH):
+  // its costs of revient give the margin planned on a quote.
+  loadCatalogue = createCatalogueLoader(String(process.env.HKIDS_CATALOGUE_PATH ?? "").trim() ? { path: String(process.env.HKIDS_CATALOGUE_PATH).trim() } : {}),
   // A seam, not a feature: the derived idempotency key names a day, and a test
   // cannot cross a day boundary by waiting for one.
   clock = () => new Date()
@@ -449,13 +453,43 @@ export function buildApi({
   // A grave anomaly is told to the direction, a task to its person, a task
   // resolved or reopened to whom it concerns, from wherever it happens.
   // The commercial alerts, read from the documents issued, the follow-ups,
+  // Every quote where it stands for the client: approved, sent, accepted,
+  // refused or expired (the direction's validity), and its version.
+  const quoteStages = async (issued, state) => {
+    const [rules, versions] = await Promise.all([
+      followUps.rules(),
+      typeof hkidsDocuments.versionsOf === "function" ? hkidsDocuments.versionsOf("quote").catch(() => ({})) : {}
+    ]);
+    return quotePipeline(issued, state, { today: clock(), days: followUps.days, validityDays: rules.validityDays, versions });
+  };
+
+  // A quote of the register says where it stands, and its version; a register
+  // that cannot read the follow-ups keeps its own words.
+  const withQuoteStages = async (entries) => {
+    if (!entries.some((entry) => entry.type === "quote") || typeof hkidsDocuments.listIssued !== "function") {
+      return entries;
+    }
+    try {
+      const stages = new Map((await quoteStages(await hkidsDocuments.listIssued(), await followUps.state())).map((quote) => [quote.number, quote]));
+      return entries.map((entry) => {
+        const quote = entry.type === "quote" ? stages.get(entry.number) : null;
+        return quote ? { ...entry, status: quote.stageLabel, version: quote.version } : entry;
+      });
+    } catch {
+      return entries;
+    }
+  };
+
   // the direction's rules and the margins measured on the cash book. A failure
   // to read them leaves the commercial alerts as they were.
   const readCommercialFacts = async (orders) => {
     try {
       const [issued, state, rules, entries] = await Promise.all([hkidsDocuments.listIssued(), followUps.state(), followUps.rules(), cashRecords.entries()]);
       const margins = Number.isFinite(rules.marginFloorPercent) ? orderMargins(orders, entries, { from: "0000-01-01", to: "9999-12-31", confidential: true }) : null;
-      return commercialFacts(issued, state, { today: clock(), rules, margins, entries, workshopOrders: orders });
+      // A catalogue that cannot be read gives no planned margin, and the other
+      // alerts as they are.
+      const catalogue = Number.isFinite(rules.marginFloorPercent) ? (await loadCatalogue().catch(() => ({ catalogue: [] }))).catalogue : [];
+      return commercialFacts(issued, state, { today: clock(), rules, margins, entries, workshopOrders: orders, catalogue });
     } catch {
       return undefined;
     }
@@ -1920,7 +1954,7 @@ export function buildApi({
         const [rules, records] = await Promise.all([followUps.rules(), improvement.state()]);
         return {
           report: salesReport(issued, state, { from, to, today, days: followUps.days, workshopOrders: orders }),
-          quotes: quotePipeline(issued, state, { today, days: followUps.days }),
+          quotes: await quoteStages(issued, state),
           // The commercial alerts still open; they are followed in Amélioration.
           alerts: records.anomalies.filter((anomaly) => anomaly.source === "commercial" && (anomaly.task ? anomaly.task.status !== "cloturee" : anomaly.status !== "levee")).reverse(),
           rules,
@@ -1988,6 +2022,28 @@ export function buildApi({
     });
 
     // A follow-up made, or a quote the client turned down, as told from the cockpit.
+    // A quote given to the client another way than the cockpit's e-mail (by
+    // hand, on WhatsApp…): it is sent from that day.
+    app.post("/api/commercial/quotes/:number/sent", writeRouteOptions(), async (request, reply) => {
+      const number = String(request.params.number ?? "").trim();
+      const channel = typeof request.body?.channel === "string" && request.body.channel ? request.body.channel : "autre";
+      const day = typeof request.body?.day === "string" ? request.body.day : "";
+      const quote = (await quotePipeline(await hkidsDocuments.listIssued(), await followUps.state(), { today: clock() })).find((entry) => entry.number === number);
+      if (!quote) {
+        return reply.code(404).send({ error: `Aucun devis n° ${number} n'a été généré par le cockpit.` });
+      }
+      try {
+        const sent = await followUps.markSent(number, { channel, day, by: request.principal.userId ?? "direction" });
+        await teamFeed.log({ agent: "commercial", kind: "relance", text: `Devis n° ${number} (${quote.client}) remis au client par ${FOLLOW_UP_CHANNELS[sent.channel]} le ${sent.day.split("-").reverse().join("/")}.`, ref: `devis:${number}`, by: request.principal.userId ?? "direction" });
+        return reply.code(200).send({ sent });
+      } catch (error) {
+        if (error instanceof SalesBookError) {
+          return reply.code(400).send({ error: error.message, details: { code: error.code } });
+        }
+        throw error;
+      }
+    });
+
     app.post("/api/commercial/quotes/:number/follow-ups", writeRouteOptions(), async (request, reply) => {
       const field = (name) => (typeof request.body?.[name] === "string" ? request.body[name] : "");
       const result = await recordFollowUp({
@@ -2871,13 +2927,17 @@ export function buildApi({
         if (!found) {
           return reply.code(404).send({ error: "Un des documents n'est pas dans le registre, ou son PDF manque.", details: { code: "EMAIL_DOCUMENT_NOT_FOUND" } });
         }
-        attachments.push({ name: `${found.entry.typeLabel} ${found.entry.number}.pdf`, content: found.bytes, contentType: "application/pdf", label: `${found.entry.typeLabel} n° ${found.entry.number}` });
+        attachments.push({ name: `${found.entry.typeLabel} ${found.entry.number}.pdf`, content: found.bytes, contentType: "application/pdf", label: `${found.entry.typeLabel} n° ${found.entry.number}`, quote: found.entry.type === "quote" ? found.entry.number : null });
       }
       const recipient = field("recipient", 120);
       const record = { to, recipient, subject, text, documents: attachments.map((file) => file.label), kind: field("kind", 40) || "autre", by };
       try {
         const { messageId } = await mailer.send({ to, subject, text, attachments });
         const sent = await emails.record({ ...record, status: "envoye", messageId });
+        // A quote that left by e-mail is in the client's hands.
+        for (const number of attachments.map((file) => file.quote).filter(Boolean)) {
+          await followUps.markSent(number, { channel: "email", by }).catch((error) => app.log.error(error));
+        }
         await auditSecurityEvent(repository, { type: "email_sent", actorUserId: request.principal.userId ?? null, resourceType: "email", resourceId: String(sent.number), metadata: { documents: sent.documents.length } });
         await teamFeed.log({ agent: "commercial", kind: "document", text: `E-mail « ${subject} » envoyé à ${recipient || to}${sent.documents.length ? ` avec ${sent.documents.join(", ")}` : ""}.`, by });
         return reply.code(201).send({ message: sent });
@@ -3368,14 +3428,14 @@ export function buildApi({
     // or dates; each with the file of its client's folder.
     app.get("/api/documents/register", readRouteOptions(), async (request, reply) => {
       const query = request.query ?? {};
-      const documents = await archive.search({ client: query.client ?? "", number: query.number ?? "", type: query.type ?? "", from: query.from ?? "", to: query.to ?? "" });
+      const documents = await withQuoteStages(await archive.search({ client: query.client ?? "", number: query.number ?? "", type: query.type ?? "", from: query.from ?? "", to: query.to ?? "" }));
       return reply.send({ dir: archive.dir, documents: documents.map((entry) => ({ ...entry, frenchDate: frenchDate(entry.date) })) });
     });
 
     // The register as searched, in Excel: the figures are those of the documents.
     app.get("/api/documents/register.xlsx", readRouteOptions(), async (request, reply) => {
       const query = request.query ?? {};
-      const documents = await archive.search({ client: query.client ?? "", number: query.number ?? "", type: query.type ?? "", from: query.from ?? "", to: query.to ?? "" });
+      const documents = await withQuoteStages(await archive.search({ client: query.client ?? "", number: query.number ?? "", type: query.type ?? "", from: query.from ?? "", to: query.to ?? "" }));
       const bytes = await renderXlsx({
         title: "Registre des documents H-KIDS",
         sheetName: "Registre",

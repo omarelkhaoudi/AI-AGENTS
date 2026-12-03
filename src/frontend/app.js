@@ -2425,6 +2425,7 @@ const ANOMALY_KIND_LABELS = Object.freeze({
   devis_expire: "devis expiré",
   remise_hors_plafond: "remise hors plafond",
   marge_sous_seuil: "marge sous le seuil",
+  marge_prevue_sous_seuil: "marge prévue sous le seuil",
   ecart_devis_commande: "écart devis / commande",
   client_en_double: "client en double",
   fin_contrat: "fin de contrat",
@@ -4182,7 +4183,8 @@ function registerRow(entry) {
       <span class="register-date">${escapeHtml(entry.date || entry.frenchDate || "")}</span>
       <span class="register-what"><b>${escapeHtml(entry.typeLabel)} n° ${escapeHtml(entry.number)}</b> · ${escapeHtml(entry.client || "client non précisé")}${entry.object ? `<small>${escapeHtml(entry.object)}</small>` : ""}</span>
       <span class="register-amount">${entry.totalTtc === null || entry.totalTtc === undefined ? "" : escapeHtml(formatDh(entry.totalTtc))}</span>
-      <span class="tag ${entry.status === "commandé" ? "ok" : ""}">${escapeHtml(entry.status)}</span>
+      <span class="tag ${["commandé", "accepté"].includes(entry.status) ? "ok" : ["refusé", "expiré"].includes(entry.status) ? "warning" : ""}">${escapeHtml(entry.status)}${entry.version > 1 ? ` · version ${escapeHtml(String(entry.version))}` : ""}</span>
+      ${entry.type === "quote" && entry.status === "approuvé" ? `<button type="button" class="secondary" data-quote-sent="${escapeHtml(entry.number)}">${icon("check")}Remis au client</button>` : ""}
       <button type="button" class="secondary" data-open-pdf="${escapeHtml(entry.stem)}">${icon("file")}Ouvrir le PDF</button>
       ${emailView.configured ? `<details class="mail-send register-mail">
         <summary>${icon("send")}Envoyer par e-mail</summary>
@@ -4370,8 +4372,25 @@ async function refreshRegister() {
     list.querySelectorAll("[data-open-pdf]").forEach((button) => {
       button.addEventListener("click", () => openRegisterPdf(button.dataset.openPdf));
     });
+    list.querySelectorAll("[data-quote-sent]").forEach((button) => {
+      button.addEventListener("click", () => markQuoteSent(button));
+    });
   } catch (error) {
     list.innerHTML = `<li class="muted">${escapeHtml(error.message)}</li>`;
+  }
+}
+
+// A quote given to the client by hand or on WhatsApp: it is « envoyé » from
+// today. One sent by e-mail from the cockpit is noted by itself.
+async function markQuoteSent(button) {
+  button.disabled = true;
+  try {
+    await postJson(`/api/commercial/quotes/${encodeURIComponent(button.dataset.quoteSent)}/sent`, { channel: "autre" });
+    showToast(`Devis n° ${button.dataset.quoteSent} noté remis au client.`);
+    await refreshRegister();
+  } catch (error) {
+    showToast(error.message, "warn");
+    button.disabled = false;
   }
 }
 

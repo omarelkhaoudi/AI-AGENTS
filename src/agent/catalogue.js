@@ -20,11 +20,16 @@ export function catalogueFromRows(rows = []) {
     .map((row) => {
       const values = row.values;
       const price = Number(String(values["Prix TTC (DH)"] ?? "").toString().replace(/\s/g, "").replace(",", "."));
+      // What one unit costs the company, HT, when it gives it: the margin
+      // planned on a quote is measured on it. Empty: not known, never guessed.
+      const rawCost = String(values["Coût de revient HT (DH)"] ?? "").replace(/\s/g, "").replace(",", ".");
+      const cost = rawCost === "" ? null : Number(rawCost);
       return Object.freeze({
         reference: text(values["Référence"]),
         name: text(values.Produit),
         description: text(values.Description),
         priceTtc: Number.isFinite(price) && price > 0 ? price : null,
+        costHt: Number.isFinite(cost) && cost >= 0 ? cost : null,
         unit: text(values["Unité"]) || "U",
         keywords: text(values["Mots-clés"]).split(",").map((word) => word.trim()).filter(Boolean),
         note: text(values.Remarque)

@@ -45,7 +45,11 @@ function rate(margin, sales) {
 // The margin of each order made in the period, then by what was sold (the
 // object of the order: « Lit cabane », « Chambre complète »), then the
 // expenses tied to no order (rent, salaries, power) for the same period.
-export function orderMargins(orders, entries, { from, to, confidential = true }) {
+export function orderMargins(orders, entries, { from, to, confidential = true, hourlyCost = null }) {
+  // The labour of an order: the hours noted at the workshop times the hourly
+  // cost the direction set. An estimate, kept apart from the cash margin: the
+  // wages paid are already in the cash book, among the expenses of no order.
+  const costPerHour = confidential && Number.isFinite(hourlyCost) && hourlyCost > 0 ? hourlyCost : null;
   const inPeriod = orders.filter((order) => {
     const day = isoDay(order.date);
     return day && day >= from && day <= to && Number.isFinite(order.totalTtc);
@@ -54,6 +58,8 @@ export function orderMargins(orders, entries, { from, to, confidential = true })
     const costs = costsOf(order, entries, confidential);
     const salesHt = roundMoney(order.totalTtc / (1 + VAT));
     const spent = roundMoney(costs.reduce((sum, entry) => sum + entry.amount, 0));
+    const hours = Number(order.time?.total ?? 0);
+    const labour = hours > 0 && costPerHour !== null ? roundMoney(hours * costPerHour) : null;
     return Object.freeze({
       number: order.number,
       client: order.client,
@@ -66,7 +72,11 @@ export function orderMargins(orders, entries, { from, to, confidential = true })
       measurable: costs.length > 0,
       margin: costs.length > 0 ? roundMoney(salesHt - spent) : null,
       rate: costs.length > 0 ? rate(salesHt - spent, salesHt) : null,
-      byCategory: Object.freeze(groupAmounts(costs, (entry) => entry.confidential && !confidential ? "confidentiel" : entry.category))
+      byCategory: Object.freeze(groupAmounts(costs, (entry) => entry.confidential && !confidential ? "confidentiel" : entry.category)),
+      hours,
+      labour,
+      marginAfterLabour: costs.length > 0 && labour !== null ? roundMoney(salesHt - spent - labour) : null,
+      rateAfterLabour: costs.length > 0 && labour !== null ? rate(salesHt - spent - labour, salesHt) : null
     });
   });
 
@@ -97,6 +107,7 @@ export function orderMargins(orders, entries, { from, to, confidential = true })
   return Object.freeze({
     from,
     to,
+    hourlyCost: costPerHour,
     orders: Object.freeze(lines),
     measured: measured.length,
     unmeasured: Object.freeze(lines.filter((line) => !line.measurable).map((line) => line.number)),

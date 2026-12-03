@@ -983,6 +983,29 @@ Les alertes remontent dans **Amélioration** :
 
 Tout est gardé dans `data/administratif.json`.
 
+### Temps passé par poste
+
+Chaque commande du carnet d'atelier garde le temps que l'équipe y a passé,
+étape par étape (CDC V1, production).
+
+- **Une ligne** = une personne, une étape, un jour : « Youssef, découpe CNC,
+  3 h, le 18/11 ». Elle se note dans la carte de la commande (panneau « Temps
+  passé ») ou au Director et à l'agent Production (outil `temps_atelier`) :
+  « Karim a passé 4 h sur l'assemblage du 166 hier ». La durée s'écrit « 3 »,
+  « 2,5 », « 2h30 » ou « 45 min », 16 h au plus par ligne. Pas de date à venir,
+  pas d'heures estimées.
+- **Le panneau** additionne les heures par étape, à côté de la durée prévue
+  par la direction dans « Charge de l'atelier », et par personne.
+- **Une ligne fausse** est retirée en disant pourquoi ; le journal de la
+  commande garde la ligne et son retrait.
+- **Le coût d'une heure** (charges comprises) se fixe dans « Durée des
+  étapes ». Il n'est visible que de la direction. Avec lui, `rentabilite`
+  donne la main-d'œuvre de chaque commande (heures × coût) et sa marge après
+  main-d'œuvre. C'est une estimation à part de la marge de caisse : les
+  salaires payés sont déjà dans les charges non rattachées, les deux ne
+  s'additionnent pas.
+- Noter du temps ne fait avancer aucune étape.
+
 ### Contrôle qualité avant livraison
 
 L'étape « Contrôle qualité » du carnet d'atelier se fait avec une grille :

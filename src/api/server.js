@@ -1599,6 +1599,31 @@ export function buildApi({
       }
     });
 
+    // The time spent on an order, step by step, as the team says it; a wrong
+    // line is withdrawn, saying why.
+    app.post("/api/workshop/:number/time", writeRouteOptions(), async (request, reply) => {
+      const by = request.principal.userId ?? "direction";
+      const field = (name) => (typeof request.body?.[name] === "string" || typeof request.body?.[name] === "number" ? request.body[name] : "");
+      try {
+        const { line, order } = await workshop.addTime(request.params.number, { step: field("step"), who: field("who"), hours: field("hours"), day: field("day"), note: field("note"), by });
+        await teamFeed.log({ agent: "production", kind: "atelier", text: `BC ${order.number} (${order.client}) — ${order.journal.at(-1).text}`, ref: `bc:${order.number}`, by });
+        return reply.code(201).send({ line, order });
+      } catch (error) {
+        return sendWorkshopError(reply, error, "Workshop time failed.");
+      }
+    });
+
+    app.post("/api/workshop/:number/time/:id/remove", writeRouteOptions(), async (request, reply) => {
+      const by = request.principal.userId ?? "direction";
+      try {
+        const { line, order } = await workshop.removeTime(request.params.number, request.params.id, { reason: typeof request.body?.reason === "string" ? request.body.reason : "", by });
+        await teamFeed.log({ agent: "production", kind: "atelier", text: `BC ${order.number} (${order.client}) — ${order.journal.at(-1).text}`, ref: `bc:${order.number}`, by });
+        return reply.code(200).send({ line, order });
+      } catch (error) {
+        return sendWorkshopError(reply, error, "Workshop time removal failed.");
+      }
+    });
+
     // A quality control made at the workshop, point by point against the
     // grid, and who checked.
     app.post("/api/workshop/:number/quality-controls", writeRouteOptions(), async (request, reply) => {
@@ -2725,7 +2750,9 @@ export function buildApi({
       const orders = await workshop.book();
       await syncAnomalies(orders);
       const { settings, schedule } = await readSchedule(orders);
-      return { settings, schedule, steps: CAPACITY_STEP_LABELS, canDecide: seesConfidential(request) };
+      // What an hour costs is the direction's: it tells the wages.
+      const shown = seesConfidential(request) ? settings : { ...settings, hourlyCost: undefined };
+      return { settings: shown, schedule, steps: CAPACITY_STEP_LABELS, canDecide: seesConfidential(request) };
     };
     app.get("/api/workshop-capacity", readRouteOptions(), async (request, reply) => {
       try {
@@ -2739,6 +2766,9 @@ export function buildApi({
       const steps = request.body?.steps;
       try {
         await capacity.set(steps && typeof steps === "object" && !Array.isArray(steps) ? steps : {}, { by: request.principal.userId ?? "direction" });
+        if (request.body && Object.hasOwn(request.body, "hourlyCost")) {
+          await capacity.setHourlyCost(request.body.hourlyCost, { by: request.principal.userId ?? "direction" });
+        }
         await teamFeed.log({ agent: "production", kind: "equipe", text: "Durées des étapes de l'atelier modifiées par la direction (cockpit).", by: request.principal.userId ?? "direction" });
         return await readCapacity(request);
       } catch (error) {
@@ -3690,7 +3720,7 @@ function workingHours(now) {
 
 function sendWorkshopError(reply, error, fallback) {
   if (error instanceof WorkshopError) {
-    return reply.code(["WORKSHOP_ORDER_NOT_FOUND", "WORKSHOP_CNC_NOT_FOUND", "WORKSHOP_RESERVE_NOT_FOUND"].includes(error.code) ? 404 : ["WORKSHOP_CNC_ALREADY_DECIDED", "WORKSHOP_RESERVE_LIFTED"].includes(error.code) ? 409 : 400).send({ error: error.message, details: { code: error.code } });
+    return reply.code(["WORKSHOP_ORDER_NOT_FOUND", "WORKSHOP_CNC_NOT_FOUND", "WORKSHOP_RESERVE_NOT_FOUND", "WORKSHOP_TIME_NOT_FOUND"].includes(error.code) ? 404 : ["WORKSHOP_CNC_ALREADY_DECIDED", "WORKSHOP_RESERVE_LIFTED", "WORKSHOP_TIME_REMOVED"].includes(error.code) ? 409 : 400).send({ error: error.message, details: { code: error.code } });
   }
   return sendDomainError(reply, fallback, error);
 }

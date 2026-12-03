@@ -8,7 +8,7 @@ import { frenchDay, isoDay } from "./sales-book.js";
 export const MARGINS_TOOL = Object.freeze({
   type: "function",
   name: "rentabilite",
-  description: "Marge des commandes d'une période, calculée sur les bons de commande du cockpit et les dépenses de caisse rattachées à chacun (numéro de BC ou de devis sur le mouvement) : par commande, par produit (objet du BC), puis les charges non rattachées (loyer, salaires, charges). Une commande sans dépense rattachée n'a pas de marge mesurable : elle est listée à part. À appeler pour « quels produits sont les plus rentables », « quelle marge sur le BC 166 », « on gagne combien sur les lits cabane ».",
+  description: "Marge des commandes d'une période, calculée sur les bons de commande du cockpit et les dépenses de caisse rattachées à chacun (numéro de BC ou de devis sur le mouvement) : par commande, par produit (objet du BC), puis les charges non rattachées (loyer, salaires, charges) ; avec les heures notées au carnet d'atelier et le coût horaire de la direction, la main-d'œuvre estimée de chaque commande et sa marge après main-d'œuvre. Une commande sans dépense rattachée n'a pas de marge mesurable : elle est listée à part. À appeler pour « quels produits sont les plus rentables », « quelle marge sur le BC 166 », « on gagne combien sur les lits cabane ».",
   parameters: {
     type: "object",
     additionalProperties: false,
@@ -65,7 +65,9 @@ export async function margins(args, context) {
   const from = isoDay(text(args.du)) ?? threeMonths;
   const to = isoDay(text(args.au)) ?? today;
   const confidential = context.confidential !== false;
-  const report = orderMargins(data.orders, data.entries, { from, to, confidential });
+  const hourlyCost = context.books?.capacity ? (await context.books.capacity.state()).hourlyCost ?? null : null;
+  const report = orderMargins(data.orders, data.entries, { from, to, confidential, hourlyCost });
+  const timed = report.orders.filter((line) => line.hours > 0);
   if (report.orders.length === 0) {
     return { ok: true, periode: period(from, to), info: "Aucun bon de commande du cockpit dans cette période : pas de marge à calculer." };
   }
@@ -77,6 +79,12 @@ export async function margins(args, context) {
     marge_brute_totale: report.measured > 0 ? `${dh(report.grossMargin)} sur ${dh(report.salesHtMeasured)} de ventes HT (${pct(report.grossMargin, report.salesHtMeasured)})` : "aucune",
     par_produit: report.byProduct.map((product) => `${product.object} : ${product.orders.length} commande(s) (BC ${product.orders.join(", ")}), ventes HT ${dh(product.salesHt)}, dépenses ${dh(product.costs)}, marge ${dh(product.margin)} (${product.rate} %)`),
     par_commande: report.orders.filter((line) => line.measurable).map((line) => `BC ${line.number} (${line.client}, ${line.object}${line.finished ? "" : ", fabrication en cours : d'autres dépenses peuvent venir"}) : ventes HT ${dh(line.salesHt)}, dépenses ${dh(line.costs)} [${line.byCategory.map((entry) => `${label(entry.category)} ${dh(entry.amount)}`).join(", ")}], marge ${dh(line.margin)} (${line.rate} %)`),
+    ...(timed.length > 0 ? { main_d_oeuvre: {
+      methode: report.hourlyCost !== null
+        ? `estimation : heures notées au carnet d'atelier × ${dh(report.hourlyCost)} de l'heure (coût fixé par la direction). Les salaires payés sont déjà dans les charges non rattachées : ne jamais additionner les deux.`
+        : confidential ? "heures notées au carnet d'atelier ; aucun coût horaire fixé par la direction, la main-d'œuvre n'est pas chiffrée." : "heures notées au carnet d'atelier ; leur coût est réservé à la direction.",
+      par_commande: timed.map((line) => `BC ${line.number} : ${hoursLabel(line.hours)}${line.labour !== null ? `, soit ${dh(line.labour)}${line.marginAfterLabour !== null ? ` ; marge après main-d'œuvre ${dh(line.marginAfterLabour)} (${line.rateAfterLabour} %)` : ""}` : ""}`)
+    } } : {}),
     ...(report.unmeasured.length > 0 ? { sans_depense_rattachee: `BC n° ${report.unmeasured.join(", ")} : aucune dépense de caisse n'y est rattachée, marge non mesurable. Pour la mesurer, noter le numéro du BC sur chaque achat de matière ou de sous-traitance.` } : {}),
     charges_non_rattachees: report.overheads.length > 0
       ? { total: dh(report.overheadTotal), detail: report.overheads.map((entry) => `${label(entry.category)} : ${dh(entry.amount)}`) }
@@ -112,6 +120,12 @@ export async function forecast(args, context) {
     ...(result.undated.length > 0 ? { non_comptes: `BC n° ${result.undated.join(", ")} : pas de date de livraison prévue au carnet (ou montant illisible), leur versement avant livraison n'est pas daté et n'est pas compté.` } : {}),
     hypotheses: `échéancier standard (${STANDARD_PLAN_LABEL.replace(/\.$/, "")}) pour chaque commande ; le dernier versement n'est compté qu'une fois la commande installée ; les dépenses suivent le rythme récent. C'est une prévision, pas un engagement : un client qui paie en retard ou une grosse dépense prévue la change.`
   };
+}
+
+function hoursLabel(hours) {
+  const whole = Math.floor(hours);
+  const minutes = Math.round((hours - whole) * 60);
+  return minutes === 0 ? `${whole} h` : `${whole} h ${String(minutes).padStart(2, "0")}`;
 }
 
 function label(category) {

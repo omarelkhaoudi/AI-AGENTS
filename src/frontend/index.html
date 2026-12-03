@@ -361,6 +361,10 @@
               <summary><strong>Durée des étapes</strong><small class="muted">jours ouvrables pour une commande ; une étape sans durée laisse l'estimation inconnue</small></summary>
               <form id="capacity-form" class="budget-form">
                 <div id="capacity-fields" class="capacity-fields"></div>
+                <label class="capacity-hourly">Coût d'une heure d'atelier, charges comprises
+                  <span class="input-unit"><input id="capacity-hourly" name="hourlyCost" type="number" min="1" max="2000" step="0.01" inputmode="decimal" placeholder="non fixé"><small>DH / h</small></span>
+                  <small class="muted">Chiffre la main-d'œuvre des commandes d'après le temps noté ; visible de la direction seule.</small>
+                </label>
                 <button type="submit" class="secondary self-start">Enregistrer</button>
               </form>
             </details>

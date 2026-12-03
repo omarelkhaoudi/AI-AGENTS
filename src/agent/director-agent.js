@@ -14,7 +14,7 @@ import { STEP_LABELS, createMemoryPlanStore } from "./plan-store.js";
 import { createMemoryConversationStore } from "./conversation-store.js";
 import { DesignOfficeError, createDesignOffice, createMemoryDesignProfileBook, defaultPython, runEngine } from "./design-office.js";
 import { cncRequest } from "./fabrication.js";
-import { CNC_FILE_STATUS_LABELS, WORKSHOP_STATUSES, WORKSHOP_STATUS_LABELS, WORKSHOP_STEPS, WORKSHOP_STEP_IDS, WorkshopError, createMemoryWorkshopStore, createWorkshop, frenchDay } from "./workshop-book.js";
+import { CNC_FILE_STATUS_LABELS, WORKSHOP_STATUSES, WORKSHOP_STATUS_LABELS, WORKSHOP_STEPS, WORKSHOP_STEP_IDS, WorkshopError, createMemoryWorkshopStore, createWorkshop, frenchDay, hoursText } from "./workshop-book.js";
 import { OBJECTIVE_INDICATORS, currentMonth, measureObjective } from "./sales-objective.js";
 import { createMemoryCashBook } from "./cash-book.js";
 import { createMemoryImprovementBook } from "./improvement-book.js";
@@ -508,6 +508,29 @@ const QUALITY_TOOL = Object.freeze({
   }
 });
 
+// The time spent at the workshop on an order, step by step: who, how long,
+// which day. What the team says, never an estimate.
+const TIME_TOOL = Object.freeze({
+  type: "function",
+  name: "temps_atelier",
+  description: `Le temps passé par poste sur un bon de commande : « noter » enregistre ce que l'équipe a dit (« Youssef a passé 3 h sur la découpe du 166 hier »), une ligne par personne, par étape et par jour ; « lister » donne les heures par étape et par personne ; « retirer » annule une ligne fausse en disant pourquoi. Étapes : ${WORKSHOP_STEPS.map((step) => `${step.id} (${step.label})`).join(", ")}. Jamais de temps supposé ou estimé : seulement des heures dites, passées.`,
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      numero: { type: "string", description: "Numéro du bon de commande." },
+      action: { type: "string", enum: ["noter", "lister", "retirer"] },
+      etape: { type: "string", description: "noter : l'étape travaillée. Sinon vide." },
+      qui: { type: "string", description: "noter : qui a travaillé (prénom). Sinon vide." },
+      heures: { type: "string", description: "noter : la durée dite (« 3 », « 2,5 », « 2h30 », « 45 min »). Sinon vide." },
+      jour: { type: "string", description: "noter : le jour JJ/MM/AAAA ; vide pour aujourd'hui." },
+      note: { type: "string", description: "noter : précision facultative ; retirer : pourquoi la ligne est fausse. Sinon vide." },
+      ligne: { type: "string", description: "retirer : l'identifiant de la ligne donné par « lister ». Sinon vide." }
+    },
+    required: ["numero", "action", "etape", "qui", "heures", "jour", "note", "ligne"]
+  }
+});
+
 // Who answers for an order: its chef de charge, the client's architect and
 // who deals with them, the draughtsman of the CNC files.
 const ORDER_TEAM_TOOL = Object.freeze({
@@ -637,6 +660,7 @@ const TOOLS = Object.freeze([
   ORDER_TEAM_TOOL,
   RESERVE_TOOL,
   QUALITY_TOOL,
+  TIME_TOOL,
   PUBLISH_PHOTO_TOOL,
   SALES_REPORT_TOOL,
   COMMERCIAL_ANALYSIS_TOOL,
@@ -723,7 +747,7 @@ function instructions(today, briefing = []) {
     "",
     "Chaîne d'une vente : devis → bon de commande (le client accepte) → bon de livraison → factures (acompte, solde). Chaque document cite le devis : écris toujours son numéro dans la mission. « Le client a accepté le devis 170 », « fais le BC du devis 170 » → commercial : « bon de commande à partir du devis n° 170 », avec les conditions et l'acompte s'ils sont donnés ; il reprend le devis lui-même, rien n'est à ressaisir. « Facture l'acompte du devis 170 », « facture le solde » → finance avec le numéro du devis. « Où en est le devis 170 », « qu'est-ce qui reste à facturer » → suivre_dossier toi-même, puis réponds avec l'étape, le déjà facturé, le reste à facturer et les anomalies. Une facture refusée parce qu'elle facturerait la vente deux fois ne se contourne pas : dis-le à la direction avec les factures déjà faites. Avoir (« fais un avoir de 500 DH sur la facture 180 », remise accordée après coup, article retourné) → finance avec le numéro de la facture, le montant, la raison et ce que devient l'argent (déduit du reste à payer ou remboursé, et comment). Reçu de paiement (« fais le reçu de l'acompte de Mme X ») → finance avec le numéro du devis ou de la facture, le montant, le moyen de paiement et la date du paiement. « Qu'est-ce qui reste à payer » → suivre_dossier toi-même : déjà reçu et reste à payer.",
     "",
-    `Atelier, après le bon de commande : chaque bon de commande validé suit ${WORKSHOP_STEPS.length} étapes (${WORKSHOP_STEPS.map((step) => step.label).join(", ")}). « Le BC 166 est en découpe », « l'assemblage du 166 est fini », « la peinture est bloquée, il manque la laque », « Youssef s'occupe de l'étude, prévue pour le 12/11 » → c'est un fait que la direction t'annonce : avancer_commande toi-même, un appel par étape (une étape commencée = en_cours ; les étapes d'avant qu'elle dit finies = terminee), puis confirme en une ligne avec l'avancement. « Où en est la commande de Mme X / le BC 166 », « quelles commandes sont en retard » → carnet_atelier, puis l'étape en cours, l'avancement (calculé sur les étapes terminées, jamais estimé), les dates prévues et les alertes. Planning, priorités ou charge de l'atelier → production. Contrôle qualité : il se fait avec la grille de la direction (controle_qualite, « grille » puis « enregistrer ») ; « le contrôle du 166 est fait » sans le détail → demander chaque point, ou si toute la grille est conforme, et qui a contrôlé ; jamais avancer_commande pour le terminer. Suite de la chaîne, tout de suite après l'avoir enregistrée : contrôle qualité terminé → commercial : préparer le message au client pour convenir de la date de livraison et d'installation ; livraison et installation terminée → finance : facture du solde du devis (si le dossier n'est pas soldé). Pour tout point de situation ou toute question d'urgences, regarde aussi carnet_atelier et signale les commandes bloquées ou en retard.`,
+    `Atelier, après le bon de commande : chaque bon de commande validé suit ${WORKSHOP_STEPS.length} étapes (${WORKSHOP_STEPS.map((step) => step.label).join(", ")}). « Le BC 166 est en découpe », « l'assemblage du 166 est fini », « la peinture est bloquée, il manque la laque », « Youssef s'occupe de l'étude, prévue pour le 12/11 » → c'est un fait que la direction t'annonce : avancer_commande toi-même, un appel par étape (une étape commencée = en_cours ; les étapes d'avant qu'elle dit finies = terminee), puis confirme en une ligne avec l'avancement. « Où en est la commande de Mme X / le BC 166 », « quelles commandes sont en retard » → carnet_atelier, puis l'étape en cours, l'avancement (calculé sur les étapes terminées, jamais estimé), les dates prévues et les alertes. Planning, priorités ou charge de l'atelier → production. Temps passé : « Youssef a passé 3 h sur la découpe du 166 hier » → temps_atelier, une ligne par personne, étape et jour ; jamais d'heures estimées. Contrôle qualité : il se fait avec la grille de la direction (controle_qualite, « grille » puis « enregistrer ») ; « le contrôle du 166 est fait » sans le détail → demander chaque point, ou si toute la grille est conforme, et qui a contrôlé ; jamais avancer_commande pour le terminer. Suite de la chaîne, tout de suite après l'avoir enregistrée : contrôle qualité terminé → commercial : préparer le message au client pour convenir de la date de livraison et d'installation ; livraison et installation terminée → finance : facture du solde du devis (si le dossier n'est pas soldé). Pour tout point de situation ou toute question d'urgences, regarde aussi carnet_atelier et signale les commandes bloquées ou en retard.`,
     "",
     "Tâches et clôture (chaque anomalie est une tâche, même numéro) : le résumé des anomalies t'est donné à chaque message ; dans tout point de situation, dis ce qui est ouvert, grave, sans responsable, en retard, et résolu à confirmer. « Assigne l'anomalie 4 à la production, Samir, pour le 25/11 » → assigner_tache (la personne est prévenue sur WhatsApp). N'assigne jamais de toi-même : propose (à qui, pour quand) et laisse la direction décider. Un fait annoncé (« Samir s'en occupe », « c'est réglé, le chevet est remplacé ») → suivre_tache. Une tâche résolue n'est clôturée que par la direction : dans le cockpit (vue Amélioration) ou en répondant « clôture tâche N » sur WhatsApp ; ne dis jamais qu'elle est close avant.",
     "",
@@ -1420,6 +1444,9 @@ async function runTool(call, context) {
     if (call.name === QUALITY_TOOL.name) {
       return await qualityControl(args, context, "director");
     }
+    if (call.name === TIME_TOOL.name) {
+      return await workshopTime(args, context, "director");
+    }
     if (call.name === PUBLISH_PHOTO_TOOL.name) {
       return await publishPhoto(args, context, "director");
     }
@@ -1957,6 +1984,43 @@ async function qualityControl(args, context, by) {
   }
 }
 
+async function workshopTime(args, context, by) {
+  const { workshop, books } = context;
+  const number = text(args.numero);
+  const summary = (order) => ({
+    bc: order.number,
+    client: order.client,
+    total: hoursText(order.time.total),
+    par_etape: order.time.byStep.map((entry) => `${entry.label} : ${hoursText(entry.hours)}`),
+    par_personne: order.time.byPerson.map((entry) => `${entry.who} : ${hoursText(entry.hours)}`)
+  });
+  try {
+    if (args.action === "lister") {
+      const order = await workshop.order(number);
+      if (!order) {
+        return { ok: false, erreur: `Aucun bon de commande n° ${number} n'a été généré par le cockpit.` };
+      }
+      return {
+        ok: true,
+        ...summary(order),
+        lignes: order.time.entries.map((entry) => `[${entry.id}] ${frenchDay(entry.day)} · ${entry.who} · ${entry.stepLabel} · ${hoursText(entry.hours)}${entry.note ? ` (${entry.note})` : ""}`),
+        ...(order.time.entries.length ? {} : { info: "Aucun temps noté sur cette commande." })
+      };
+    }
+    const { order } = args.action === "retirer"
+      ? await workshop.removeTime(number, text(args.ligne), { reason: text(args.note), by })
+      : await workshop.addTime(number, { step: text(args.etape), who: text(args.qui), hours: text(args.heures), day: text(args.jour), note: text(args.note), by });
+    const agent = SPECIALISTS[by] ? by : "production";
+    await books.team.log({ agent, kind: "atelier", text: `BC ${order.number} (${order.client}) — ${order.journal.at(-1).text}`, ref: `bc:${order.number}`, by });
+    return { ok: true, enregistre: order.journal.at(-1).text, ...summary(order) };
+  } catch (error) {
+    if (error instanceof WorkshopError) {
+      return { ok: false, erreur: error.message };
+    }
+    throw error;
+  }
+}
+
 async function setOrderTeam(args, { workshop, books }, by) {
   const role = (value) => (text(value) === "" ? undefined : text(value) === "-" ? "" : text(value));
   try {
@@ -2470,7 +2534,8 @@ function agentToolParams(agentId, context) {
       } }] : []),
       ...(SPECIALISTS[agentId].technicalDrafts ? [{ tool: TECHNICAL_SHEET_TOOL, run: (args, by) => prepareTechnicalSheet(args, context, by) }] : []),
       ...(SPECIALISTS[agentId].workshop === "write" ? [
-        { tool: ORDER_TEAM_TOOL, run: (teamArgs, by) => setOrderTeam(teamArgs, context, by) }
+        { tool: ORDER_TEAM_TOOL, run: (teamArgs, by) => setOrderTeam(teamArgs, context, by) },
+        ...(context.workshop ? [{ tool: TIME_TOOL, run: (timeArgs, by) => workshopTime(timeArgs, context, by) }] : [])
       ] : []),
       ...(["production", "after_sales"].includes(agentId) && context.workshop ? [{ tool: RESERVE_TOOL, run: (reserveArgs, by) => deliveryReserve(reserveArgs, context, by) }, { tool: QUALITY_TOOL, run: (qualityArgs, by) => qualityControl(qualityArgs, context, by) }] : []),
       ...(SPECIALISTS[agentId].drafts && context.designOffice ? [

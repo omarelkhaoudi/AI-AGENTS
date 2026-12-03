@@ -1053,6 +1053,14 @@
     @apply self-start;
   }
 
+  .capacity-hourly {
+    @apply flex max-w-md flex-col gap-1 text-[12.5px] font-semibold text-ink-2;
+  }
+
+  .capacity-hourly input {
+    @apply font-normal;
+  }
+
   .quality-points {
     @apply m-0 flex list-decimal flex-col gap-1 pl-5 text-[13px] text-ink;
   }

@@ -2569,6 +2569,7 @@ const ANOMALY_KIND_LABELS = Object.freeze({
   blocage: "blocage",
   reserve_livraison: "réserve à la livraison",
   controle_qualite: "contrôle qualité",
+  temps_atelier: "temps passé à l'atelier",
   devis_expire: "devis expiré",
   remise_hors_plafond: "remise hors plafond",
   marge_sous_seuil: "marge sous le seuil",
@@ -3906,7 +3907,7 @@ capacityForm.addEventListener("submit", async (event) => {
     parallel: row.querySelector("[name='parallel']").value
   }]));
   try {
-    const response = await fetch("/api/workshop-capacity", { method: "PUT", headers: { "content-type": "application/json", ...(await authHeaders()) }, body: JSON.stringify({ steps }) });
+    const response = await fetch("/api/workshop-capacity", { method: "PUT", headers: { "content-type": "application/json", ...(await authHeaders()) }, body: JSON.stringify({ steps, hourlyCost: document.querySelector("#capacity-hourly").value }) });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
       throw new Error(payload.error ?? "Les durées n'ont pas été enregistrées.");
@@ -3943,8 +3944,10 @@ function renderCapacity({ settings, schedule, steps, canDecide }) {
       return `<tr><td>n° ${escapeHtml(entry.number)}</td><td>${escapeHtml(entry.client || "—")}</td><td class="num">${entry.promised ? formatIsoDay(entry.promised) : "—"}</td><td class="num">${entry.end ? formatIsoDay(entry.end) : "—"}</td><td><span class="tag ${tone}">${escapeHtml(label)}${entry.verdict === "intenable" ? ` · ${entry.lateBy} j de trop` : ""}</span>${entry.verdict === "inconnu" ? ` <small class="muted">durée manquante : ${escapeHtml(entry.missing.join(", "))}</small>` : ""}${entry.blocked ? ` <small class="muted">étape bloquée supposée relancée aujourd'hui</small>` : ""}</td></tr>`;
     }).join("")}</tbody></table></div>`;
   }
+  workshopView.capacitySteps = settings.steps ?? {};
   capacitySettings.hidden = !canDecide;
   if (canDecide && !capacitySettings.contains(document.activeElement)) {
+    document.querySelector("#capacity-hourly").value = settings.hourlyCost ?? "";
     capacityFields.innerHTML = Object.entries(steps).map(([id, label]) => {
       const value = settings.steps?.[id];
       return `<div class="capacity-row" data-step="${escapeHtml(id)}"><span>${escapeHtml(label)}</span><label><span class="input-unit"><input name="days" type="number" min="1" max="120" step="1" inputmode="numeric" value="${value?.days ?? ""}" aria-label="Jours ouvrables pour ${escapeHtml(label)}"><small>jours</small></span></label><label><span class="input-unit"><input name="parallel" type="number" min="1" max="20" step="1" inputmode="numeric" value="${value?.parallel ?? ""}" placeholder="1" aria-label="Commandes en même temps pour ${escapeHtml(label)}"><small>en même temps</small></span></label></div>`;
@@ -4129,6 +4132,13 @@ function renderOrders(orders) {
     article.querySelectorAll("[data-signed-download]").forEach((button) => {
       button.addEventListener("click", () => downloadSignedNote(number, button.dataset.signedDownload, button.dataset.signedName));
     });
+    article.querySelector("[data-time-form]")?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      await sendWorkshopTime(number, event.currentTarget);
+    });
+    article.querySelectorAll("[data-time-remove]").forEach((button) => {
+      button.addEventListener("click", () => removeWorkshopTime(number, button.dataset.timeRemove));
+    });
     const qualityControlForm = article.querySelector("[data-quality-form]");
     qualityControlForm?.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -4236,6 +4246,7 @@ function orderCard(order) {
         `)}
         ${designOffice(order)}
         ${manufacturingDossier(order)}
+        ${workshopTimePanel(order)}
         ${qualityControlPanel(order)}
         ${clientAccess(order)}
         ${deliveryReserves(order)}
@@ -4737,6 +4748,76 @@ function qualityControlPanel(order) {
       </div>
     </form>` : ""}
   `);
+}
+
+// The time spent on an order, step by step, as the team says it, beside
+// the durations the direction planned. A wrong line is withdrawn, saying why.
+function hoursLabel(hours) {
+  const whole = Math.floor(hours);
+  const minutes = Math.round((hours - whole) * 60);
+  return minutes === 0 ? `${whole} h` : whole === 0 ? `${minutes} min` : `${whole} h ${String(minutes).padStart(2, "0")}`;
+}
+
+function workshopTimePanel(order) {
+  const time = order.time ?? { total: 0, byStep: [], byPerson: [], entries: [] };
+  const planned = workshopView.capacitySteps ?? {};
+  const summary = `${icon("clock")}<span>Temps passé</span><small>${time.total > 0 ? `${hoursLabel(time.total)} au total` : "rien de noté"}</small>`;
+  const today = new Date().toISOString().slice(0, 10);
+  return orderPanel(order, "time", summary, `
+    ${time.byStep.length > 0 ? `<div class="answer-table"><table><thead><tr><th>Étape</th><th class="num">Temps noté</th><th class="num">Durée prévue</th></tr></thead><tbody>
+      ${time.byStep.map((entry) => `<tr><td>${escapeHtml(entry.label)}</td><td class="num">${hoursLabel(entry.hours)}</td><td class="num">${planned[entry.id]?.days ? `${planned[entry.id].days} j` : "—"}</td></tr>`).join("")}
+    </tbody></table></div>
+    <p class="muted text-[12.5px]">Par personne : ${time.byPerson.map((entry) => `${escapeHtml(entry.who)} ${hoursLabel(entry.hours)}`).join(" · ")}</p>
+    <ul class="order-journal">${time.entries.map((entry) => `<li><small>${escapeHtml(formatIsoDay(entry.day))}</small> ${escapeHtml(entry.who)} · ${escapeHtml(entry.stepLabel)} · <b>${hoursLabel(entry.hours)}</b>${entry.note ? ` — ${escapeHtml(entry.note)}` : ""} <button type="button" class="link-button" data-time-remove="${escapeHtml(entry.id)}">Retirer</button></li>`).join("")}</ul>` : `<p class="muted text-[12.5px]">Aucun temps noté. Notez-le ici, ou dites-le au Director : « Youssef a passé 3 h sur la découpe du ${escapeHtml(order.number)} hier ».</p>`}
+    <form class="reserve-form time-form" data-time-form>
+      <label>Étape
+        <select name="step" required>${order.steps.map((step) => `<option value="${escapeHtml(step.id)}" ${step.status === "en_cours" ? "selected" : ""}>${escapeHtml(step.label)}</option>`).join("")}</select>
+      </label>
+      <label>Qui
+        <input name="who" type="text" maxlength="80" required placeholder="Prénom">
+      </label>
+      <label>Durée
+        <input name="hours" type="text" maxlength="12" required placeholder="3 · 2,5 · 2h30 · 45 min">
+      </label>
+      <label>Jour
+        <input name="day" type="date" max="${today}" value="${today}" required>
+      </label>
+      <label>Précision (facultatif)
+        <input name="note" type="text" maxlength="300">
+      </label>
+      <button type="submit" class="secondary">${icon("plus")}Noter le temps</button>
+    </form>
+  `);
+}
+
+async function sendWorkshopTime(number, form) {
+  try {
+    await postJson(`/api/workshop/${encodeURIComponent(number)}/time`, {
+      step: form.elements.step.value,
+      who: form.elements.who.value.trim(),
+      hours: form.elements.hours.value.trim(),
+      day: form.elements.day.value,
+      note: form.elements.note.value.trim()
+    });
+    showToast(`Temps noté sur le BC n° ${number}.`);
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+  await refreshOrders();
+}
+
+async function removeWorkshopTime(number, id) {
+  const reason = globalThis.prompt?.("Pourquoi retirer ce temps ? (erreur de saisie, mauvaise commande…)") ?? "";
+  if (reason.trim().length < 3) {
+    return;
+  }
+  try {
+    await postJson(`/api/workshop/${encodeURIComponent(number)}/time/${encodeURIComponent(id)}/remove`, { reason: reason.trim() });
+    showToast("Temps retiré ; le journal le garde.");
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+  await refreshOrders();
 }
 
 async function sendQualityControl(number, form) {

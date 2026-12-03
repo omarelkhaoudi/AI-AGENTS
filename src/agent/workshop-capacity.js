@@ -21,6 +21,7 @@ export const DEFAULT_CAPACITY_PATH = join(DATA_DIR, "capacite-atelier.json");
 const DELIVERY_STEP = "livraison_installation";
 const MAX_DAYS = 120;
 const MAX_PARALLEL = 20;
+const MAX_HOURLY_COST = 2000;
 
 export class CapacityError extends Error {
   constructor(message, code) {
@@ -30,7 +31,7 @@ export class CapacityError extends Error {
   }
 }
 
-const EMPTY = { steps: {}, updatedAt: null, updatedBy: null };
+const EMPTY = { steps: {}, hourlyCost: null, updatedAt: null, updatedBy: null };
 
 export function createMemoryCapacityBook({ clock = () => new Date() } = {}) {
   return capacityBook(createMemoryJsonBook(EMPTY), clock);
@@ -78,6 +79,26 @@ function capacityBook(book, clock) {
           if (value === null) delete state.steps[stepId];
           else state.steps[stepId] = value;
         }
+        state.updatedAt = clock().toISOString();
+        state.updatedBy = text(by) || "direction";
+        return structuredClone(state);
+      });
+    },
+
+    // What an hour of the workshop costs the company, in DH, all charges
+    // included: the direction's figure, which turns the time noted on an
+    // order into its labour. "" removes it.
+    async setHourlyCost(value, { by = "direction" } = {}) {
+      let cost = null;
+      if (value !== null && value !== undefined && text(value) !== "") {
+        cost = Number(text(value).replace(",", "."));
+        if (!Number.isFinite(cost) || cost <= 0 || cost > MAX_HOURLY_COST) {
+          throw new CapacityError(`Coût horaire : un montant de 0 à ${MAX_HOURLY_COST} DH par heure est attendu (« ${text(value)} »).`, "CAPACITY_HOURLY_COST_INVALID");
+        }
+        cost = Math.round(cost * 100) / 100;
+      }
+      return book.change((state) => {
+        state.hourlyCost = cost;
         state.updatedAt = clock().toISOString();
         state.updatedBy = text(by) || "direction";
         return structuredClone(state);

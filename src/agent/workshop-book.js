@@ -408,6 +408,38 @@ function createWorkshopStore({ load, save, clock, photoFiles, cncFiles, signatur
       });
     },
 
+    // Time spent on a step of the order: who, how long, which day. A line is
+    // never rewritten; a wrong one is withdrawn, saying why, and stays in
+    // the journal.
+    async addTime(number, { step, who, hours, day = "", note = "", by = "direction" }) {
+      const entry = readTimeEntry({ step, who, hours, day, note }, clock().toISOString().slice(0, 10));
+      return mutate(number, (order, at) => {
+        order.timeEntries ??= [];
+        const line = { id: randomUUID(), ...entry, by, at, removed: false };
+        order.timeEntries.push(line);
+        order.journal.push({ at, by, text: `Temps noté : ${hoursText(line.hours)} de ${line.who} en ${stepLabel(line.step)} le ${frenchDay(line.day)}${line.note ? ` (${line.note})` : ""}.` });
+        return { ...line };
+      });
+    },
+
+    async removeTime(number, id, { reason = "", by = "direction" } = {}) {
+      if (text(reason).length < 3) {
+        throw new WorkshopError("Dire pourquoi ce temps est retiré (erreur de saisie, mauvaise commande…).", "WORKSHOP_TIME_REASON_MISSING");
+      }
+      return mutate(number, (order, at) => {
+        const line = (order.timeEntries ?? []).find((entry) => entry.id === id);
+        if (!line) {
+          throw new WorkshopError("Temps introuvable sur ce bon de commande.", "WORKSHOP_TIME_NOT_FOUND");
+        }
+        if (line.removed) {
+          throw new WorkshopError("Ce temps est déjà retiré.", "WORKSHOP_TIME_REMOVED");
+        }
+        Object.assign(line, { removed: true, removedAt: at, removedBy: by, removedReason: text(reason) });
+        order.journal.push({ at, by, text: `Temps retiré : ${hoursText(line.hours)} de ${line.who} en ${stepLabel(line.step)} le ${frenchDay(line.day)} — ${text(reason)}.` });
+        return { ...line };
+      });
+    },
+
     async readSignature(number, id) {
       const entry = ((await load())[String(number)]?.signatures ?? []).find((candidate) => candidate.id === id);
       if (!entry) {
@@ -855,6 +887,18 @@ export function createWorkshop({ store, documentService, clock = () => new Date(
       return Object.freeze({ reserve, order: await order(current.number) });
     },
 
+    async addTime(number, fields) {
+      const current = await issuedOrder(number);
+      const line = await store.addTime(current.number, fields);
+      return Object.freeze({ line, order: await order(current.number) });
+    },
+
+    async removeTime(number, id, fields) {
+      const current = await issuedOrder(number);
+      const line = await store.removeTime(current.number, id, fields);
+      return Object.freeze({ line, order: await order(current.number) });
+    },
+
     // A quality control of the order, against the grid of the day: every
     // point answered, and who checked. Conforme finishes the step, non
     // conforme blocks it with what is wrong; both through updateStep, so the
@@ -886,6 +930,70 @@ export function createWorkshop({ store, documentService, clock = () => new Date(
       const listed = view?.documents.find((entry) => entry.type === type && entry.number === String(number));
       return listed ? documentService.readIssuedPdf(type, listed.number) : null;
     }
+  });
+}
+
+// Time spent at the workshop: a line is one person, one step, one day.
+export const MAX_HOURS_PER_LINE = 16;
+const stepLabel = (id) => WORKSHOP_STEPS.find((step) => step.id === id)?.label ?? id;
+
+// « 1,5 », « 1h30 », « 2 h », « 45 min », or a number: hours, to the minute.
+export function readHours(value) {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? Math.round(value * 60) / 60 : null;
+  }
+  const said = text(value).toLowerCase().replace(/\s+/g, "");
+  let match = said.match(/^(\d+)h(\d{1,2})?(min)?$/);
+  if (match) {
+    return Number(match[1]) + (match[2] ? Number(match[2]) / 60 : 0);
+  }
+  match = said.match(/^(\d+)(min|mn)$/);
+  if (match) {
+    return Math.round((Number(match[1]) / 60) * 60) / 60;
+  }
+  match = said.match(/^(\d+(?:[.,]\d+)?)(h|heures?)?$/);
+  return match ? Math.round(Number(match[1].replace(",", ".")) * 60) / 60 : null;
+}
+
+export function hoursText(hours) {
+  const whole = Math.floor(hours);
+  const minutes = Math.round((hours - whole) * 60);
+  return minutes === 0 ? `${whole} h` : whole === 0 ? `${minutes} min` : `${whole} h ${String(minutes).padStart(2, "0")}`;
+}
+
+function readTimeEntry({ step, who, hours, day, note }, today) {
+  if (!WORKSHOP_STEP_IDS.includes(step)) {
+    throw new WorkshopError(`Étape inconnue : ${step}. Étapes : ${WORKSHOP_STEP_IDS.join(", ")}.`, "WORKSHOP_STEP_UNKNOWN");
+  }
+  const person = text(who).replace(/\s+/g, " ");
+  if (person.length < 2 || person.length > 80) {
+    throw new WorkshopError("Dire qui a travaillé (prénom).", "WORKSHOP_TIME_WHO_MISSING");
+  }
+  const spent = readHours(hours);
+  if (spent === null || spent <= 0 || spent > MAX_HOURS_PER_LINE) {
+    throw new WorkshopError(`Durée illisible : de 1 min à ${MAX_HOURS_PER_LINE} h pour une personne et un jour (« 2,5 », « 2h30 », « 45 min »).`, "WORKSHOP_TIME_HOURS_INVALID");
+  }
+  const when = text(day) ? isoDay(day) : today;
+  if (!when) {
+    throw new WorkshopError("Date illisible : écrire JJ/MM/AAAA.", "WORKSHOP_DATE_INVALID");
+  }
+  if (when > today) {
+    throw new WorkshopError("Un temps se note une fois passé : pas de date à venir.", "WORKSHOP_TIME_FUTURE");
+  }
+  return { step, who: person, hours: spent, day: when, note: text(note).slice(0, 300) };
+}
+
+// The time of an order, the lines withdrawn left out: by step of the route,
+// by person, and in all.
+function timeOf(record) {
+  const lines = (record.timeEntries ?? []).filter((entry) => !entry.removed);
+  const sum = (entries) => Math.round(entries.reduce((total, entry) => total + entry.hours, 0) * 100) / 100;
+  const people = [...new Set(lines.map((entry) => entry.who))];
+  return Object.freeze({
+    total: sum(lines),
+    byStep: Object.freeze(WORKSHOP_STEPS.map((step) => ({ id: step.id, label: step.label, hours: sum(lines.filter((entry) => entry.step === step.id)) })).filter((entry) => entry.hours > 0)),
+    byPerson: Object.freeze(people.map((who) => ({ who, hours: sum(lines.filter((entry) => entry.who === who)) })).sort((a, b) => b.hours - a.hours)),
+    entries: Object.freeze([...lines].sort((a, b) => (b.day === a.day ? b.at.localeCompare(a.at) : b.day.localeCompare(a.day))).map((entry) => Object.freeze({ id: entry.id, step: entry.step, stepLabel: stepLabel(entry.step), who: entry.who, hours: entry.hours, day: entry.day, note: entry.note, by: entry.by, at: entry.at })))
   });
 }
 
@@ -1050,6 +1158,8 @@ function workshopOrder(order, record = { steps: {}, journal: [] }, issued, day) 
     reserves: Object.freeze((record.reserves ?? []).map((reserve) => Object.freeze({ ...reserve }))),
     // The quality controls made with the grid, the latest last.
     qualityControls: structuredClone(record.qualityControls ?? []),
+    // The time spent on the order, step by step.
+    time: timeOf(record),
     journal: Object.freeze([...(record.journal ?? [])])
   });
 }

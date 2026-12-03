@@ -728,6 +728,32 @@ export function buildApi({
         return file ? { bytes: file.bytes } : null;
       }
     },
+    // A document validated on WhatsApp needs the code of the authenticator app
+    // of the direction's account linked to the number: the number alone never
+    // proves who validates (CDC section 4). A code is used once, here or at
+    // sign-in; a recovery code is not accepted on WhatsApp.
+    secondFactor: {
+      async check(number, code) {
+        const userId = whatsAppSettings.ownerAccounts?.[number];
+        const user = userId ? await repository.getUser(userId) : null;
+        if (!user || user.status !== "active" || !roleSatisfiesCapability(user.role, "view_confidential")) {
+          return "no_account";
+        }
+        const twoFactor = await repository.getTwoFactor(userId);
+        if (!twoFactor?.secret) {
+          return "not_enabled";
+        }
+        const step = verifyTotp(twoFactor.secret, code, { now: clock(), lastStep: twoFactor.lastStep });
+        if (step === null) {
+          await auditSecurityEvent(repository, { type: "whatsapp_code_refused", actorUserId: userId, resourceType: "whatsapp", resourceId: number });
+          return "wrong";
+        }
+        await repository.updateTwoFactor(userId, { lastStep: step });
+        await auditSecurityEvent(repository, { type: "whatsapp_code_accepted", actorUserId: userId, resourceType: "whatsapp", resourceId: number });
+        return "ok";
+      }
+    },
+    clock,
     log: (error) => app.log.error(error)
   });
   const syncAnomalies = async (orders) => (typeof agent.syncAnomalies === "function" ? agent.syncAnomalies(orders) : improvement.sync(orders));

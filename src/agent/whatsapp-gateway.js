@@ -65,15 +65,47 @@ const VALIDATE_WORD = new RegExp(`${BEFORE_WORD}valid(?:ée|é|ez|er|ons|e)${AFT
 const CANCEL_WORD = new RegExp(`${BEFORE_WORD}annul(?:ée|é|ez|er|e)${AFTER_WORD}`, "i");
 const SEND_WORD = new RegExp(`${BEFORE_WORD}envo(?:ie|yer|yez|ies)(?:\\s*-\\s*(?:le|les))?(?:\\s+(?:le|les|l'))?(?:\\s*messages?)?[\\s.!]*$`, "i");
 
+// « valide 172 482913 »: the document's number, then the six-digit code of the
+// direction's authenticator app. A lone number of six digits is the code: the
+// documents' numbers are shorter.
 export function decisionWord(text) {
   const said = String(text ?? "").trim();
   const validate = VALIDATE_WORD.exec(said);
   const cancel = validate ? null : CANCEL_WORD.exec(said);
   if (validate || cancel) {
-    return { action: validate ? "valider" : "annuler", number: /\d+/.exec((validate ?? cancel)[1] ?? "")?.[0] ?? null };
+    const numbers = ((validate ?? cancel)[1] ?? "").match(/\d+/g) ?? [];
+    const codeAt = validate ? numbers.findLastIndex((value) => /^\d{6}$/.test(value)) : -1;
+    const rest = numbers.filter((_, index) => index !== codeAt);
+    return { action: validate ? "valider" : "annuler", number: rest[0] ?? null, code: codeAt === -1 ? null : numbers[codeAt] };
   }
-  return SEND_WORD.test(said) ? { action: "envoyer", number: null } : null;
+  return SEND_WORD.test(said) ? { action: "envoyer", number: null, code: null } : null;
 }
+
+// « valide 172 K7QM-4XPA »: a recovery code, which only opens the cockpit.
+const RECOVERY_LIKE = /\b[A-Za-z0-9]{4}-[A-Za-z0-9]{4}\b/g;
+const VALIDATION_START = /^\W*(?:(?:ok|oui)\W+)?(?:je\s+)?valid/i;
+export function looksLikeRecoveryValidation(text) {
+  const said = String(text ?? "");
+  return VALIDATION_START.test(said) && [...said.matchAll(RECOVERY_LIKE)].some(([found]) => /[A-Za-z]/.test(found));
+}
+
+// What is kept of a message that carries a code: neither the code of the app
+// nor a recovery code is written in the inbox or given to the Director.
+export function withoutCode(text) {
+  if (typeof text !== "string") {
+    return text;
+  }
+  const word = decisionWord(text);
+  let kept = word?.code ? text.replace(new RegExp(`\\b${word.code}\\b`), "••••••") : text;
+  if (looksLikeRecoveryValidation(kept)) {
+    kept = kept.replace(RECOVERY_LIKE, (found) => (/[A-Za-z]/.test(found) ? "••••-••••" : found));
+  }
+  return kept;
+}
+
+// Wrong codes in a row before the number's validations wait, and for how long.
+export const MAX_WRONG_CODES = 5;
+export const WRONG_CODES_LOCK_MS = 15 * 60 * 1000;
 
 // A document found in the register is sent as a file when the search was
 // precise; a longer list is told, for the direction to name the one it wants.
@@ -101,7 +133,13 @@ function firstName(name) {
   return String(name ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
 }
 
-export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, workshop = null, recordFollowUp = null, tasks = null, transcriber = null, documents = null, log = () => {} }) {
+// secondFactor: check(number, code) says whether the code is the one of the
+// authenticator app of the account linked to this number (WHATSAPP_OWNER_NUMBERS
+// « number=account »): "ok", "wrong", "no_account" or "not_enabled". Without it,
+// no document is validated on WhatsApp: the number alone never proves who
+// validates (CDC section 4).
+export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, workshop = null, recordFollowUp = null, tasks = null, transcriber = null, documents = null, secondFactor = null, clock = () => new Date(), log = () => {} }) {
+  const wrongCodes = new Map();
   // One number's messages are handled in the order they came.
   const lanes = new Map();
   const inLane = (number, task) => {
@@ -273,7 +311,39 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     }
   }
 
-  // The direction's word on what waits for it: « valide », « valide 172 »,
+  // Why the code does not let these documents be generated, or null when it
+  // does. What waits stays waiting, for the code or for the cockpit.
+  async function refusedCode(number, code, chosen) {
+    const example = `« valide${chosen.length === 1 && chosen[0].number ? ` ${chosen[0].number}` : ""} 123456 »`;
+    if (!secondFactor) {
+      return "La validation des documents par WhatsApp n'est pas activée : validez-les dans le cockpit.";
+    }
+    const lock = wrongCodes.get(number);
+    if (lock?.until && lock.until > clock().getTime()) {
+      return "Trop de codes refusés : la validation par WhatsApp est bloquée 15 minutes. Validez dans le cockpit, ou réessayez plus tard.";
+    }
+    if (!code) {
+      return `Pour valider, ajoutez le code à 6 chiffres de votre application d'authentification : ${example}. Rien n'a été généré.`;
+    }
+    const outcome = await secondFactor.check(number, code);
+    if (outcome === "ok") {
+      wrongCodes.delete(number);
+      return null;
+    }
+    if (outcome === "no_account") {
+      return "Ce numéro n'est relié à aucun compte de la direction : validez dans le cockpit. Rien n'a été généré.";
+    }
+    if (outcome === "not_enabled") {
+      return "La double authentification n'est pas activée sur votre compte : activez-la dans le cockpit (Sécurité du compte), ou validez-y le document. Rien n'a été généré.";
+    }
+    const failures = (lock?.failures ?? 0) + 1;
+    wrongCodes.set(number, failures >= MAX_WRONG_CODES ? { failures: 0, until: clock().getTime() + WRONG_CODES_LOCK_MS } : { failures, until: null });
+    return failures >= MAX_WRONG_CODES
+      ? "Code refusé, pour la cinquième fois : la validation par WhatsApp est bloquée 15 minutes. Rien n'a été généré."
+      : `Code refusé (déjà utilisé, expiré ou faux) : renvoyez ${example} avec le code affiché maintenant. Rien n'a été généré.`;
+  }
+
+  // The direction's word on what waits for it: « valide 172 123456 »,
   // « envoie », « annule ». Null when the message is something else, or when
   // nothing waits: it then goes to the Director like any other.
   async function directionDecision(message) {
@@ -282,6 +352,9 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     }
     const word = decisionWord(message.text);
     if (!word) {
+      if (looksLikeRecoveryValidation(message.text) && (await inbox.pendingOf(message.from)).some((item) => item.kind === "document")) {
+        return { text: "Les codes de secours ne servent qu'à se connecter au cockpit. Pour valider ici, envoyez le code à 6 chiffres de votre application : « valide 123456 ». Rien n'a été généré." };
+      }
       return null;
     }
     const waitingItems = await inbox.pendingOf(message.from);
@@ -316,6 +389,10 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     const chosen = number ? waitingDocuments.filter((item) => item.number === number) : waitingDocuments;
     if (!documents || chosen.length === 0) {
       return waitingDocuments.length > 0 && number ? { text: `Aucun document n° ${number} n'attend votre validation. En attente : ${waitingDocuments.map((item) => item.label).join(", ")}.` } : null;
+    }
+    const refused = await refusedCode(message.from, word.code, chosen);
+    if (refused) {
+      return { text: refused };
     }
     const lines = [];
     const files = [];
@@ -380,7 +457,7 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     if (read.heard) {
       await inbox.transcribed(recorded.id, [read.heard, message.text].filter(Boolean).join("\n\n"));
     }
-    const typed = [read.heard ? `(Message vocal) ${read.heard}` : "", message.text].filter(Boolean).join("\n\n");
+    const typed = [read.heard ? `(Message vocal) ${read.heard}` : "", withoutCode(message.text)].filter(Boolean).join("\n\n");
     const hasContent = typed !== "" || read.photos || read.files;
     if (!hasContent) {
       return reply(message, read.problem ?? "Je n'ai rien trouvé à lire dans ce message.");
@@ -542,7 +619,7 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       sender,
       agent: team?.agent ?? (drafter ? "production" : taskPerson?.agent ?? null),
       type: message.type,
-      text: message.text,
+      text: owner ? withoutCode(message.text) : message.text,
       at: message.at
     });
     if (!recorded) {

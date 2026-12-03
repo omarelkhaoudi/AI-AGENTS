@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { HkidsDocumentService, InMemoryRepository } from "../src/index.js";
-import { decisionWord } from "../src/agent/whatsapp-gateway.js";
+import { decisionWord, withoutCode } from "../src/agent/whatsapp-gateway.js";
+import { createTotpSecret, currentStep, totpCode } from "../src/security/two-factor.js";
 import { loadWhatsAppCloudConfig } from "../src/integrations/whatsapp-cloud.js";
 import { buildAuthenticatedApi } from "../test-support/api-auth.js";
 
@@ -19,9 +20,20 @@ const ENV = Object.freeze({
   WHATSAPP_PHONE_NUMBER_ID: "1234567890",
   WHATSAPP_VERIFY_TOKEN: "test-verify",
   WHATSAPP_APP_SECRET: "test-secret",
-  WHATSAPP_OWNER_NUMBERS: "06 61 00 00 01"
+  WHATSAPP_OWNER_NUMBERS: "06 61 00 00 01=hiba"
 });
 const OWNER = "212661000001";
+const NOW = new Date("2026-11-14T10:00:00.000Z");
+const clock = () => NOW;
+// The direction's account linked to OWNER, with its authenticator app.
+async function directionAccount() {
+  const repository = new InMemoryRepository();
+  const secret = createTotpSecret();
+  await repository.upsertUser({ id: "hiba", name: "Hiba", role: "leader", status: "active" });
+  await repository.setUserPassword("hiba", "hash");
+  await repository.updateTwoFactor("hiba", { secret, enabledAt: NOW.toISOString() });
+  return { repository, code: (offset = 0) => totpCode(secret, currentStep(NOW) + offset) };
+}
 const QUOTE = {
   documentType: "quote", documentNumber: "172", date: "14/11/2026", object: "Lit cabane", client: { name: "Client Exemple", address: "Marrakech" },
   items: [{ designation: "Lit cabane 90x190", unit: "U", quantity: 1, unitPriceHt: 2500, amountHt: 2500 }],
@@ -61,10 +73,19 @@ function fakeMeta() {
 }
 
 test("the direction's words on what waits are told from messages for the Director", () => {
-  assert.deepEqual(decisionWord("Je valide le devis 172"), { action: "valider", number: "172" });
-  assert.deepEqual(decisionWord("oui, validé !"), { action: "valider", number: null });
-  assert.deepEqual(decisionWord("annule"), { action: "annuler", number: null });
-  assert.deepEqual(decisionWord("ok envoie le message"), { action: "envoyer", number: null });
+  assert.deepEqual(decisionWord("Je valide le devis 172"), { action: "valider", number: "172", code: null });
+  assert.deepEqual(decisionWord("oui, validé !"), { action: "valider", number: null, code: null });
+  assert.deepEqual(decisionWord("annule"), { action: "annuler", number: null, code: null });
+  assert.deepEqual(decisionWord("ok envoie le message"), { action: "envoyer", number: null, code: null });
+  // The code of the authenticator app, after the number or alone.
+  assert.deepEqual(decisionWord("valide 172 482913"), { action: "valider", number: "172", code: "482913" });
+  assert.deepEqual(decisionWord("valide le devis 172, 482 913"), { action: "valider", number: "172", code: null }, "a code typed in two parts is not one");
+  assert.deepEqual(decisionWord("valide 482913"), { action: "valider", number: null, code: "482913" });
+  assert.deepEqual(decisionWord("annule 172 482913"), { action: "annuler", number: "172", code: null }, "cancelling needs no code");
+  assert.equal(withoutCode("valide 172 482913"), "valide 172 ••••••");
+  assert.equal(withoutCode("bonjour 482913"), "bonjour 482913");
+  assert.equal(withoutCode("valide 172 K7QM-4XPA"), "valide 172 ••••-••••");
+  assert.equal(withoutCode("le BC 2026-0001 est prêt"), "le BC 2026-0001 est prêt");
   for (const said of ["valide le planning de demain", "envoie-moi le devis 170", "annule la commande de Mme Salma", "bonjour"]) {
     assert.equal(decisionWord(said), null, said);
   }
@@ -76,8 +97,10 @@ test("a quote prepared on WhatsApp comes as a preview PDF and is generated on «
   const documents = new HkidsDocumentService({ repository: new InMemoryRepository(), outputDir });
   const meta = fakeMeta();
   const chats = [];
+  const { repository, code } = await directionAccount();
   const { app } = await buildAuthenticatedApi({
-    repository: new InMemoryRepository(),
+    repository,
+    clock,
     documentService: documents,
     directorAgent: {
       isConfigured: () => true,
@@ -107,12 +130,16 @@ test("a quote prepared on WhatsApp comes as a preview PDF and is generated on «
   assert.equal(await documents.readIssued("quote", "172"), null, "nothing is generated before the direction's word");
 
   await post("valide", "wamid.in.2");
+  assert.match(meta.texts.at(-1), /ajoutez le code à 6 chiffres de votre application d'authentification : « valide 172 123456 »/);
+  assert.equal(await documents.readIssued("quote", "172"), null, "the number alone does not validate");
+
+  await post(`valide ${code()}`, "wamid.in.2b");
   assert.equal(chats.length, 1, "the word is a decision, not a message for the Director");
   assert.match(meta.texts.at(-1), /Devis n° 172 généré pour Client Exemple : 3 000 DH TTC\./);
   assert.match(meta.files.at(-1).filename, /^devis_HKIDS_172_/);
   assert.ok((await documents.readIssued("quote", "172")), "the quote is issued under its number");
 
-  await post("valide", "wamid.in.3");
+  await post(`valide ${code(1)}`, "wamid.in.3");
   assert.equal(chats.length, 2, "with nothing waiting, « valide » goes to the Director like any message");
 });
 

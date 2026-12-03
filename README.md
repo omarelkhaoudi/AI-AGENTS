@@ -392,7 +392,7 @@ message écrit au numéro de H-KIDS dépend de qui l'écrit :
 
 | Qui écrit | Ce qui se passe |
 | --- | --- |
-| La direction (`WHATSAPP_OWNER_NUMBERS`) | Le message va au **Director**, comme s'il était tapé dans le cockpit, et sa réponse part sur WhatsApp **avec ses fichiers** : un document retrouvé au registre (trois au plus), un PDF ou un fichier Excel qu'il a fait. Un document préparé (devis, bon de commande, facture…) arrive en **aperçu PDF** barré « APERÇU — NON VALIDÉ » ; la direction répond **« valide »** (ou « valide 172 ») pour le générer et reçoit le PDF définitif, **« annule »** pour l'abandonner. Un message préparé pour un client dont le numéro est connu part quand elle répond **« envoie »**. Rien n'est généré ni envoyé sans ce mot ; ce qui attend est gardé 48 heures. Les décisions sensibles (dépense à approuver, fichier CNC, règle, clôture) restent dans le cockpit. |
+| La direction (`WHATSAPP_OWNER_NUMBERS`) | Le message va au **Director**, comme s'il était tapé dans le cockpit, et sa réponse part sur WhatsApp **avec ses fichiers** : un document retrouvé au registre (trois au plus), un PDF ou un fichier Excel qu'il a fait. Un document préparé (devis, bon de commande, facture…) arrive en **aperçu PDF** barré « APERÇU — NON VALIDÉ » ; la direction répond **« valide » suivi du code à 6 chiffres de son application d'authentification** (« valide 123456 », ou « valide 172 123456 ») pour le générer et reçoit le PDF définitif, **« annule »** pour l'abandonner. Le numéro seul ne suffit jamais : il doit être relié à un compte de la direction qui a activé la double authentification (voir l'étape 2 ci-dessous), un code ne sert qu'une fois, un code de secours n'est pas accepté sur WhatsApp, et cinq codes faux bloquent la validation par WhatsApp pendant 15 minutes. Un message préparé pour un client dont le numéro est connu part quand elle répond **« envoie »**. Rien n'est généré ni envoyé sans ce mot ; ce qui attend est gardé 48 heures. Les décisions sensibles (dépense à approuver, fichier CNC, règle, clôture) restent dans le cockpit. |
 | Un responsable relié à un agent (vue Équipe) | C'est un **compte rendu** : il entre dans le fil d'équipe, que lisent le Director et l'agent concerné, et un accusé de réception part. Ce n'est jamais un ordre. |
 | Toute autre personne (client, fournisseur) | Le message attend dans la vue **WhatsApp** du cockpit. Personne ne répond automatiquement : une personne répond depuis le cockpit. |
 
@@ -417,7 +417,9 @@ Mise en route, une fois :
    `WHATSAPP_ACCESS_TOKEN` (jeton permanent d'un utilisateur système),
    `WHATSAPP_APP_SECRET` (Paramètres de l'application → Général),
    `WHATSAPP_VERIFY_TOKEN` (une longue chaîne au choix) et
-   `WHATSAPP_OWNER_NUMBERS`.
+   `WHATSAPP_OWNER_NUMBERS` : les numéros de la direction, chacun relié à
+   l'identifiant de son compte du cockpit (`"0661000001=hiba, 0661000002=hicham"`).
+   Un numéro sans compte parle au Director, mais ne valide aucun document.
 3. Le serveur doit être joignable en **HTTPS** depuis internet (voir `deploy/`).
    Dans Meta → WhatsApp → Configuration, donner comme URL de rappel (*Callback
    URL*) `https://<votre-domaine>/webhooks/whatsapp` (la vue WhatsApp du cockpit

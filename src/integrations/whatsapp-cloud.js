@@ -42,6 +42,18 @@ export class WhatsAppCloudError extends Error {
   }
 }
 
+// « 0661000001=hiba, 0661000002 »: [number, account or ""], numbers that
+// cannot be read left out.
+function ownerEntries(text) {
+  return text
+    .split(/[,;]/)
+    .map((entry) => {
+      const [number, account = ""] = entry.split("=");
+      return [normalizeWhatsAppNumber(number), account.trim()];
+    })
+    .filter(([number]) => Boolean(number));
+}
+
 // Read from .env. All four keys are needed: without the app secret the webhook
 // could not tell Meta's calls from anyone else's, so it stays closed.
 export function loadWhatsAppCloudConfig(env = process.env) {
@@ -58,11 +70,11 @@ export function loadWhatsAppCloudConfig(env = process.env) {
       ? Object.freeze({ name: value("WHATSAPP_TEMPLATE_NAME"), language: value("WHATSAPP_TEMPLATE_LANGUAGE") || "fr" })
       : null,
     // The direction's own numbers: a message from one of them is an order
-    // given to the Director, like a message typed in the cockpit.
-    ownerNumbers: value("WHATSAPP_OWNER_NUMBERS")
-      .split(/[,;]/)
-      .map((number) => normalizeWhatsAppNumber(number))
-      .filter(Boolean)
+    // given to the Director, like a message typed in the cockpit. Each may be
+    // linked to its cockpit account (« 0661000001=hiba »): the code of that
+    // account's authenticator app is then asked to validate a document.
+    ownerNumbers: ownerEntries(value("WHATSAPP_OWNER_NUMBERS")).map(([number]) => number),
+    ownerAccounts: Object.freeze(Object.fromEntries(ownerEntries(value("WHATSAPP_OWNER_NUMBERS")).filter(([, account]) => account)))
   };
   // Named as in .env, so the cockpit can say which line is missing.
   const missing = Object.entries(REQUIRED_KEYS).filter(([key]) => config[key] === "").map(([, name]) => name);

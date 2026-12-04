@@ -63,6 +63,10 @@ export function createPrincipal({ user, tokenId = null }) {
     // The company the person belongs to; null for an account made before
     // companies were named, which belongs to the one company of its server.
     companyId: typeof user.metadata?.companyId === "string" && user.metadata.companyId.trim() ? user.metadata.companyId.trim() : null,
+    // The person's role in the company, given by the portal at each entry
+    // (owner, admin, sales…): what the rights matrix reads (rights.js). Null
+    // for an account of the cockpit itself, held by its four levels only.
+    companyRole: typeof user.metadata?.companyRole === "string" && user.metadata.companyRole.trim() ? user.metadata.companyRole.trim() : null,
     // Created with a temporary password: the person chooses their own before
     // anything else.
     mustChangePassword: user.metadata?.mustChangePassword === true,

@@ -1075,10 +1075,15 @@ export function createDirectorAgent({
     // what waits for a validation is then validated there, by a word.
     // agent: a specialist the person writes to directly (CDC section 2),
     // instead of the Director; null or "director" for the Director.
-    async chat({ message, photos = [], files = [], conversationId = null, userId = null, confidential = true, channel = "cockpit", agent = null, author = "" } = {}) {
+    // rights: what the person's company role opens (security/rights.js); the
+    // agents then use only the tools of those modules. Null: everything.
+    async chat({ message, photos = [], files = [], conversationId = null, userId = null, confidential = true, channel = "cockpit", agent = null, author = "", rights = null } = {}) {
       const direct = agent && agent !== "director" ? String(agent) : null;
       if (direct && !SPECIALISTS[direct]) {
         throw new DirectorAgentError(`Agent inconnu : ${direct}.`, "AGENT_UNKNOWN");
+      }
+      if (rights && !rights.canUseAgent(direct ?? "director")) {
+        throw new DirectorAgentError(`Votre rôle ne donne pas accès à l'agent ${direct ? SPECIALISTS[direct].label : "Director"}.`, "AGENT_FORBIDDEN");
       }
       if (direct && ((Array.isArray(photos) && photos.length > 0) || (Array.isArray(files) && files.length > 0))) {
         throw new DirectorAgentError("Les photos et les documents s'envoient au Director, qui les transmet à l'agent concerné.", "AGENT_FILE_INVALID");
@@ -1119,6 +1124,7 @@ export function createDirectorAgent({
 
       const outcome = freshOutcome(conversationPhotos);
       const context = baseContext(outcome, userId, confidential !== false);
+      context.rights = rights;
       if (direct) {
         const reply = await directMessage(direct, typed, previous?.items ?? [], { context, author });
         items.push({ role: "assistant", content: reply });
@@ -1144,7 +1150,7 @@ export function createDirectorAgent({
           model,
           instructions: instructions(formatDate(clock()), briefing),
           input: items,
-          tools: TOOLS,
+          tools: rights ? TOOLS.filter((tool) => rights.allowsTool(tool.name)) : TOOLS,
           // The last round answers with what was gathered, instead of asking
           // for one more tool and leaving the direction with no answer.
           ...(round === MAX_TOOL_ROUNDS ? { tool_choice: "none" } : {})
@@ -1327,12 +1333,22 @@ function outputText(response) {
     .trim();
 }
 
+// A list of refused tools that also refuses what the person's rights do not
+// open: read with includes(), as the agents' toolset reads it.
+function personForbids(list, rights) {
+  return rights ? { includes: (name) => list.includes(name) || !rights.allowsTool(name) } : list;
+}
+
 async function runTool(call, context) {
   let args;
   try {
     args = JSON.parse(call.arguments || "{}");
   } catch {
     return { ok: false, erreur: "Arguments illisibles." };
+  }
+  // A tool outside the person's rights is never run, even if asked for.
+  if (context.rights && !context.rights.allowsTool(call.name)) {
+    return { ok: false, erreur: "Le rôle de la personne qui demande ne donne pas accès à cette information : je n'ai pas l'information." };
   }
   try {
     if (AUTOMATION_TOOL_NAMES.includes(call.name)) {
@@ -2469,6 +2485,10 @@ async function delegate(args, context) {
   if (!SPECIALISTS[args.agent]) {
     return { ok: false, erreur: "Agent inconnu." };
   }
+  // The person asking may not use this agent: it is not asked.
+  if (context.rights && !context.rights.canUseAgent(args.agent)) {
+    return { ok: false, erreur: `Le rôle de la personne qui demande ne donne pas accès à l'agent ${SPECIALISTS[args.agent].label} : je n'ai pas l'information.` };
+  }
   if (!context.team.toolRegistry || typeof context.team.executeTool !== "function") {
     return { ok: false, erreur: "L'équipe d'agents n'est pas disponible." };
   }
@@ -2499,7 +2519,9 @@ async function runAgent(agentId, mission, context) {
   const run = await runSpecialist({
     ...agentToolParams(agentId, context),
     mission,
-    forbiddenTools: settings?.forbiddenTools ?? [],
+    // The tools the direction refused this agent, and those of the modules the
+    // person asking may not open (the intersection of their rights).
+    forbiddenTools: personForbids(settings?.forbiddenTools ?? [], context.rights),
     heldTools: settings?.heldTools ?? [],
     holdCall: agentConfig ? async (tool, args) => {
       const action = await agentConfig.holdAction(agentId, { tool, args, mission, by: context.userId ?? "director" });

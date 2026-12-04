@@ -2018,6 +2018,30 @@
     @apply m-0 flex flex-col items-start gap-2 text-[12.5px] text-muted;
   }
 
+  .rights-form {
+    @apply flex flex-col gap-3 text-[12.5px];
+  }
+
+  .rights-form > label {
+    @apply flex max-w-xs flex-col gap-1 font-semibold text-ink-2;
+  }
+
+  .rights-form input[type="checkbox"] {
+    @apply size-4;
+  }
+
+  .rights-agents {
+    @apply m-0 grid gap-2 rounded-2xl border border-line px-4 pt-2 pb-3 sm:grid-cols-2 md:grid-cols-3;
+  }
+
+  .rights-agents legend {
+    @apply px-1 font-semibold text-ink;
+  }
+
+  .rights-agents label {
+    @apply flex items-center gap-2 text-ink;
+  }
+
   .company-legal-preview {
     @apply m-0 text-[12.5px] text-muted;
   }

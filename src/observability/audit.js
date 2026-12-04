@@ -40,6 +40,8 @@ export const AUDIT_EVENT_TYPES = Object.freeze([
   "portal_access_reopened",
   // The direction changed the company's sheet (names, identifiers, logo).
   "company_profile_changed",
+  // The owner changed what a role of the company may do (rights.js).
+  "rights_changed",
   "password_changed",
   "authorization_denied",
   "rate_limit_exceeded",

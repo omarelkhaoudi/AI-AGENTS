@@ -401,7 +401,34 @@ function forgetSession() {
   }
 }
 
-function showSession({ user, demo, portalUrl }) {
+// The views of the cockpit by the module of the rights they show
+// (security/rights.js). The Director's conversation is everyone's.
+const VIEW_MODULES = Object.freeze({
+  plans: "pilotage", approvals: "validations", cash: "finance", saas: "finance", whatsapp: "clients", orders: "atelier",
+  improvement: "pilotage", stock: "atelier", hr: "rh", clients: "clients", admin: "administratif", team: "parametres",
+  company: "parametres", documents: "ventes", quotes: "ventes", file: "ventes"
+});
+let sessionRights = null;
+
+// A person who came by the portal sees only the views their company role
+// opens; the server refuses the others anyway.
+function applyRights(rights) {
+  sessionRights = rights ?? null;
+  document.querySelectorAll("[data-view]").forEach((button) => {
+    const module = VIEW_MODULES[button.dataset.view];
+    if (module && button.dataset.rightsHidden !== undefined) {
+      button.hidden = false;
+      delete button.dataset.rightsHidden;
+    }
+    if (sessionRights && module && !(sessionRights.modules?.[module] ?? []).includes("consulter") && !button.hidden) {
+      button.hidden = true;
+      button.dataset.rightsHidden = "";
+    }
+  });
+}
+
+function showSession({ user, demo, portalUrl, rights }) {
+  applyRights(rights);
   const name = user?.name ?? "";
   document.querySelector("#session-name").textContent = name;
   document.querySelector("#session-avatar").textContent = initials(name);
@@ -603,7 +630,7 @@ async function enterFromPortal(token) {
   if (answer.payload.mustEnableTwoFactor) {
     await requireTwoFactor();
   }
-  return { user: answer.payload.user, demo: false, portalUrl: answer.payload.portalUrl };
+  return { user: answer.payload.user, demo: false, portalUrl: answer.payload.portalUrl, rights: answer.payload.rights ?? null };
 }
 
 // True when a session is open: one kept from an earlier visit that the server
@@ -650,7 +677,30 @@ async function ensureSession() {
 
 // A session that expires or is revoked while the page is open brings the
 // sign-in back, instead of every panel failing one after the other.
+// The data a person's role does not open is not even asked for: the answer
+// would be a refusal (the server checks it anyway, security/rights.js).
+const ROUTE_MODULES = Object.freeze([
+  ["/api/clients", "clients"], ["/api/whatsapp", "clients"], ["/api/documents", "ventes"], ["/api/commercial-files", "ventes"],
+  ["/api/commercial", "ventes"], ["/api/quotes", "ventes"], ["/api/email", "ventes"], ["/api/workshop-capacity", "atelier"],
+  ["/api/workshop-quality-grid", "atelier"], ["/api/workshop", "atelier"], ["/api/production", "atelier"], ["/api/stock", "atelier"],
+  ["/api/cash", "finance"], ["/api/budgets", "finance"], ["/api/accounting", "finance"], ["/api/saas", "finance"], ["/api/ai-usage", "finance"],
+  ["/api/hr", "rh"], ["/api/social", "marketing"], ["/api/admin", "administratif"], ["/api/plans", "pilotage"], ["/api/improvement", "pilotage"],
+  ["/api/reports", "pilotage"], ["/api/team", "pilotage"], ["/api/director", "pilotage"], ["/api/requests", "pilotage"],
+  ["/api/approvals", "validations"], ["/api/company", "parametres"], ["/api/agents", "parametres"], ["/api/automations", "parametres"], ["/api/rights", "parametres"]
+]);
+function closedToRole(input, init) {
+  if (!sessionRights || (init?.method && init.method.toUpperCase() !== "GET")) {
+    return false;
+  }
+  const path = new URL(typeof input === "string" ? input : input.url, location.origin).pathname;
+  const module = ROUTE_MODULES.find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`))?.[1];
+  return Boolean(module) && !(sessionRights.modules?.[module] ?? []).includes("consulter");
+}
+
 globalThis.fetch = async (input, init) => {
+  if (closedToRole(input, init)) {
+    return new Response(JSON.stringify({ error: "Votre rôle ne donne pas accès à ces informations.", details: { code: "RIGHTS_DENIED" } }), { status: 403, headers: { "content-type": "application/json" } });
+  }
   const response = await nativeFetch(input, init);
   const sentToken = Boolean(init?.headers?.authorization);
   if (response.status === 401 && sentToken && apiToken) {
@@ -1267,7 +1317,9 @@ function updateOverview(part) {
       hint: orders === null ? "chargement…" : toInvoice > 0 ? `${plural(toInvoice, "commande")} reste à facturer` : installed.length > 0 ? "facturées en totalité" : "aucune pour l'instant"
     }
   ];
-  overviewGrid.innerHTML = tiles.map((tile) => `
+  // A card opens its view: one the person's role does not open is not shown.
+  const open = (view) => !sessionRights || !VIEW_MODULES[view] || (sessionRights.modules?.[VIEW_MODULES[view]] ?? []).includes("consulter");
+  overviewGrid.innerHTML = tiles.filter((tile) => open(tile.view)).map((tile) => `
     <button type="button" class="overview-tile" data-tone="${tile.tone}" data-goto="${tile.view}" ${tile.filter ? `data-filter="${tile.filter}"` : ""} ${tile.value === null || tile.value === undefined ? `data-loading="true" aria-busy="true"` : ""}>
       <span class="overview-icon">${icon(tile.icon)}</span>
       <span class="overview-label">${escapeHtml(tile.label)}</span>
@@ -2255,6 +2307,86 @@ companyLogoRemove.addEventListener("click", async () => {
 });
 
 document.querySelector("#refresh-company").addEventListener("click", () => refreshCompany());
+
+// --- Droits des rôles --------------------------------------------------------
+// The owner and the administrators set, role by role, the modules, the
+// actions and the agents (security/rights.js). Others never see the panel.
+const rightsPanel = document.querySelector("#rights-panel");
+const rightsForm = document.querySelector("#rights-form");
+const rightsRole = document.querySelector("#rights-role");
+let rightsData = null;
+
+async function refreshRights() {
+  try {
+    const response = await fetch("/api/rights", { headers: await authHeaders() });
+    if (!response.ok) {
+      rightsPanel.hidden = true;
+      return;
+    }
+    rightsData = await response.json();
+    rightsPanel.hidden = false;
+    const chosen = rightsRole.value || rightsData.adjustable[0];
+    rightsRole.replaceChildren(...rightsData.adjustable.map((role) => new Option(rightsData.roles[role], role)));
+    rightsRole.value = rightsData.adjustable.includes(chosen) ? chosen : rightsData.adjustable[0];
+    renderRights();
+  } catch {
+    rightsPanel.hidden = true;
+  }
+}
+
+function renderRights() {
+  const role = rightsRole.value;
+  const current = rightsData.matrix[role];
+  const modules = Object.entries(rightsData.modules).filter(([id]) => id !== "parametres");
+  const actions = Object.entries(rightsData.actions);
+  document.querySelector("#rights-table").innerHTML = `<thead><tr><th>Module</th>${actions.map(([, label]) => `<th class="num">${escapeHtml(label)}</th>`).join("")}</tr></thead><tbody>${modules.map(([module, label]) => `<tr><td>${escapeHtml(label)}</td>${actions.map(([action, actionLabel]) => `<td class="num"><input type="checkbox" data-module="${module}" data-action="${action}" aria-label="${escapeHtml(`${label} : ${actionLabel}`)}" ${(current.modules[module] ?? []).includes(action) ? "checked" : ""}></td>`).join("")}</tr>`).join("")}</tbody>`;
+  document.querySelector("#rights-agents").innerHTML = Object.entries(rightsData.agents).map(([agent, label]) => `<label class="company-check"><input type="checkbox" data-agent="${agent}" ${current.agents.includes(agent) ? "checked" : ""} ${agent === "director" ? "disabled" : ""}> ${escapeHtml(label)}</label>`).join("");
+}
+
+rightsRole.addEventListener("change", () => renderRights());
+// Any action opens the module for reading too.
+rightsForm.addEventListener("change", (event) => {
+  const box = event.target;
+  if (box.dataset?.action && box.dataset.action !== "consulter" && box.checked) {
+    rightsForm.querySelector(`[data-module="${box.dataset.module}"][data-action="consulter"]`).checked = true;
+  }
+  if (box.dataset?.action === "consulter" && !box.checked) {
+    rightsForm.querySelectorAll(`[data-module="${box.dataset.module}"]`).forEach((other) => {
+      other.checked = false;
+    });
+  }
+});
+
+async function saveRights(roles, done) {
+  try {
+    const response = await fetch("/api/rights", { method: "PUT", headers: { "content-type": "application/json", ...(await authHeaders()) }, body: JSON.stringify({ roles }) });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(payload.error ?? "Les droits n'ont pas été enregistrés.");
+    }
+    rightsData = payload;
+    renderRights();
+    showToast(done);
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+}
+
+rightsForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const modules = {};
+  rightsForm.querySelectorAll("[data-module]:checked").forEach((box) => {
+    (modules[box.dataset.module] ??= []).push(box.dataset.action);
+  });
+  const agents = [...rightsForm.querySelectorAll("[data-agent]:checked")].map((box) => box.dataset.agent);
+  saveRights({ [rightsRole.value]: { modules, agents } }, `Droits du rôle « ${rightsData.roles[rightsRole.value]} » enregistrés : ils s'appliquent à la prochaine action de chacun.`);
+});
+
+document.querySelector("#rights-reset").addEventListener("click", () => {
+  if (globalThis.confirm?.(`Revenir aux droits par défaut pour « ${rightsData.roles[rightsRole.value]} » ?`)) {
+    saveRights({ [rightsRole.value]: null }, "Droits par défaut rétablis.");
+  }
+});
 
 // The cockpit starts again so that the plans saved apply; the page waits for
 // it, then reads the sheet anew.
@@ -6592,6 +6724,7 @@ function showView(name) {
   }
   if (view === "company") {
     refreshCompany();
+    refreshRights();
   }
   if (view === "stock") {
     refreshStock();

@@ -1,0 +1,304 @@
+import { join } from "node:path";
+import { DATA_DIR, createFileJsonBook, createMemoryJsonBook } from "../agent/json-book.js";
+
+// The rights of a company's people (cahier des charges plateforme, sections 7
+// and 9): for each role of the company, the modules it opens, what it may do
+// in each (consulter, modifier, supprimer, exporter, valider, envoyer) and the
+// agents it may talk to. Checked by the server on every route, whatever the
+// page shows; and an agent asked by a person uses only the tools of the
+// modules that person may open (the intersection of the person's rights and
+// the agent's).
+//
+// The roles are the company's, given by the portal (owner, admin, sales,
+// production, finance, marketing, viewer). The owner and the administrators
+// keep everything; the owner adjusts the others in the cockpit
+// (data/droits.json). An account made in the cockpit itself, without the
+// portal, keeps the four levels it always had.
+//
+// The salaries and the expenses marked confidential stay the direction's
+// whatever the matrix says (view_confidential).
+
+export const MODULES = Object.freeze({
+  clients: "Clients et messages",
+  ventes: "Devis, documents et ventes",
+  atelier: "Commandes, atelier et stock",
+  finance: "Caisse, budgets et comptabilité",
+  rh: "Équipe RH",
+  marketing: "Réseaux sociaux",
+  administratif: "Administratif",
+  pilotage: "Plans, tâches, anomalies et rapports",
+  validations: "Validations",
+  parametres: "Paramètres de l'entreprise et des agents"
+});
+
+export const ACTIONS = Object.freeze({
+  consulter: "Consulter",
+  modifier: "Créer et modifier",
+  supprimer: "Supprimer",
+  exporter: "Exporter",
+  valider: "Valider",
+  envoyer: "Envoyer"
+});
+
+export const COMPANY_ROLE_LABELS = Object.freeze({
+  owner: "Propriétaire",
+  admin: "Administrateur entreprise",
+  sales: "Commercial",
+  production: "Production",
+  finance: "Finance",
+  marketing: "Marketing",
+  viewer: "Consultation"
+});
+
+// The roles that hold everything, and those the owner adjusts.
+export const FULL_ROLES = Object.freeze(["owner", "admin"]);
+export const ADJUSTABLE_ROLES = Object.freeze(["sales", "production", "finance", "marketing", "viewer"]);
+
+const ALL_ACTIONS = Object.keys(ACTIONS);
+const READ = ["consulter"];
+
+export const AGENT_LABELS = Object.freeze({
+  director: "Director",
+  commercial: "Commercial",
+  finance: "Finance",
+  production: "Production",
+  dessinateur_2d3d: "Dessinateur 2D/3D",
+  dessinateur_methodes: "Dessinateur méthodes",
+  purchasing: "Achats",
+  hr: "RH",
+  marketing: "Marketing",
+  community_manager: "Community Manager",
+  after_sales: "SAV",
+  administration: "Administratif",
+  legal: "Juridique"
+});
+
+// The rights of each adjustable role until the owner changes them, after the
+// spec's example: a salesperson prepares quotes for clients with the
+// commercial agent, never sees the salaries nor changes the bank details.
+export const DEFAULT_RIGHTS = Object.freeze({
+  sales: {
+    modules: { clients: ["consulter", "modifier", "exporter", "envoyer"], ventes: ["consulter", "modifier", "exporter", "envoyer"], atelier: READ, marketing: READ, pilotage: READ },
+    agents: ["director", "commercial", "community_manager"]
+  },
+  production: {
+    modules: { atelier: ["consulter", "modifier", "supprimer", "exporter", "valider"], clients: READ, ventes: READ, pilotage: READ },
+    agents: ["director", "production", "dessinateur_2d3d", "dessinateur_methodes", "purchasing", "after_sales"]
+  },
+  finance: {
+    modules: { finance: ["consulter", "modifier", "supprimer", "exporter", "valider"], ventes: ["consulter", "modifier", "exporter", "envoyer"], clients: READ, atelier: READ, administratif: READ, pilotage: READ, validations: ["consulter", "valider"] },
+    agents: ["director", "finance", "administration"]
+  },
+  marketing: {
+    modules: { marketing: ["consulter", "modifier", "exporter", "envoyer"], clients: ["consulter", "modifier"], ventes: READ, pilotage: READ },
+    agents: ["director", "marketing", "community_manager"]
+  },
+  viewer: {
+    modules: { clients: READ, ventes: READ, atelier: READ, marketing: READ, administratif: READ, pilotage: READ },
+    agents: ["director"]
+  }
+});
+
+// Each route of the API, by its first segment, in its module. Not listed: the
+// sign-in, the client's public link and the conversation with the agents,
+// which carry their own checks.
+const ROUTE_MODULES = Object.freeze([
+  ["/api/clients", "clients"],
+  ["/api/whatsapp", "clients"],
+  ["/api/documents", "ventes"],
+  ["/api/commercial-files", "ventes"],
+  ["/api/commercial", "ventes"],
+  ["/api/quotes", "ventes"],
+  ["/api/email", "ventes"],
+  ["/api/workshop-capacity", "atelier"],
+  ["/api/workshop-quality-grid", "atelier"],
+  ["/api/workshop", "atelier"],
+  ["/api/production", "atelier"],
+  ["/api/stock", "atelier"],
+  ["/api/cash", "finance"],
+  ["/api/budgets", "finance"],
+  ["/api/accounting", "finance"],
+  ["/api/saas", "finance"],
+  ["/api/ai-usage", "finance"],
+  ["/api/hr", "rh"],
+  ["/api/social", "marketing"],
+  ["/api/admin", "administratif"],
+  ["/api/plans", "pilotage"],
+  ["/api/improvement", "pilotage"],
+  ["/api/reports", "pilotage"],
+  ["/api/team", "pilotage"],
+  ["/api/director", "pilotage"],
+  ["/api/requests", "pilotage"],
+  ["/api/approvals", "validations"],
+  ["/api/company", "parametres"],
+  ["/api/agents", "parametres"],
+  ["/api/automations", "parametres"],
+  ["/api/rights", "parametres"]
+]);
+
+// The module and the action of a request, or null for a route the matrix
+// does not govern.
+export function routeRight(method, url) {
+  const path = String(url ?? "").split("?")[0];
+  const entry = ROUTE_MODULES.find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`));
+  if (!entry) {
+    return null;
+  }
+  const verb = String(method ?? "GET").toUpperCase();
+  let action;
+  if (/\/export\b|\/pack\b|\.xlsx$|\.csv$|\.zip$/.test(path)) {
+    action = "exporter";
+  } else if (verb === "GET" || verb === "HEAD") {
+    action = "consulter";
+  } else if (/\/(decision|approve|reject)$/.test(path)) {
+    action = "valider";
+  } else if (/\/(send|sent)$/.test(path)) {
+    action = "envoyer";
+  } else if (verb === "DELETE") {
+    action = "supprimer";
+  } else {
+    action = "modifier";
+  }
+  return { module: entry[1], action };
+}
+
+// The tools of the agents, by module. A tool not listed is the Director's
+// coordination (plans, tasks, anomalies, delegation): « pilotage ».
+const TOOL_MODULES = Object.freeze({
+  clients: ["clients", "fiche_client", "fiche_prospect", "transmettre_prospect", "preparer_message_whatsapp"],
+  ventes: ["analyse_commerciale", "bilan_commercial", "objectif_commercial", "qualifier_devis", "enregistrer_relance", "suivre_dossier", "preparer_document", "consulter_document", "chercher_document", "joindre_pdf", "chercher_catalogue"],
+  atelier: ["avancer_commande", "carnet_atelier", "capacite_atelier", "fixer_capacite_atelier", "controle_qualite", "temps_atelier", "equipe_commande", "reserve_livraison", "publier_photo_suivi", "lien_suivi_client", "matiere_stock", "mouvement_stock", "registre_stock", "annuler_mouvement_stock", "dessiner_dxf", "preparer_gcode", "profil_atelier", "programme_pilote"],
+  finance: ["bilan_caisse", "enregistrer_mouvement_caisse", "annuler_mouvement_caisse", "joindre_justificatif", "budgets", "fixer_budget", "prevision_tresorerie", "rentabilite", "export_comptable", "couts_ia"],
+  rh: ["ajouter_salarie", "contrat_salarie", "corriger_rh", "decider_conge", "demander_conge", "equipe_rh", "formation", "noter_presence", "recrutement", "variables_paie"],
+  marketing: ["boite_reseaux", "preparer_publication", "preparer_reponse_reseaux", "statistiques_reseaux", "prospects_reseaux"],
+  administratif: ["contrat_entreprise", "courrier", "echeance", "fournisseur", "registre_administratif"],
+  parametres: ["automatisations", "creer_automatisation", "documents_reference"]
+});
+const MODULE_OF_TOOL = new Map(Object.entries(TOOL_MODULES).flatMap(([module, tools]) => tools.map((tool) => [tool, module])));
+
+// The tools that only read: the others need « modifier » on their module.
+const READING_TOOLS = new Set([
+  "clients", "analyse_commerciale", "bilan_commercial", "consulter_document", "chercher_document", "chercher_catalogue", "suivre_dossier",
+  "carnet_atelier", "capacite_atelier", "registre_stock", "profil_atelier", "bilan_caisse", "budgets", "prevision_tresorerie", "rentabilite", "couts_ia",
+  "equipe_rh", "boite_reseaux", "statistiques_reseaux", "prospects_reseaux", "registre_administratif", "automatisations",
+  "lister_plans", "lister_anomalies", "point_entreprise", "rapport_periodique", "mesurer_objectif", "verifier_coherence", "suivre_tache"
+]);
+
+export function toolModule(name) {
+  return MODULE_OF_TOOL.get(name) ?? "pilotage";
+}
+
+// The matrix as the cockpit holds it: the owner's changes over the defaults.
+function rightsOf(state, role) {
+  if (FULL_ROLES.includes(role)) {
+    return { modules: Object.fromEntries(Object.keys(MODULES).map((module) => [module, [...ALL_ACTIONS]])), agents: Object.keys(AGENT_LABELS) };
+  }
+  const base = DEFAULT_RIGHTS[role];
+  if (!base) {
+    return { modules: {}, agents: [] };
+  }
+  const own = state?.roles?.[role];
+  return {
+    modules: structuredClone(own?.modules ?? base.modules),
+    agents: [...(own?.agents ?? base.agents)]
+  };
+}
+
+// What one person may do: their company's role read against the matrix. A
+// person without a company role (an account of the cockpit itself) is not
+// held by it.
+export function rightsFor(state, companyRole) {
+  if (!companyRole) {
+    return null;
+  }
+  const rights = rightsOf(state, companyRole);
+  const can = (module, action = "consulter") => (rights.modules[module] ?? []).includes(action);
+  return Object.freeze({
+    role: companyRole,
+    modules: rights.modules,
+    agents: rights.agents,
+    can,
+    canUseAgent: (agent) => rights.agents.includes(agent === "director" || !agent ? "director" : agent),
+    allowsTool: (name) => {
+      const module = toolModule(name);
+      return can(module, "consulter") && (READING_TOOLS.has(name) || module === "pilotage" || can(module, "modifier"));
+    }
+  });
+}
+
+export class RightsError extends Error {
+  constructor(message, code = "RIGHTS_INVALID") {
+    super(message);
+    this.name = "RightsError";
+    this.code = code;
+  }
+}
+
+// One adjustable role as the owner sets it: the modules with their actions
+// (consulter comes with any other), the agents (the Director always).
+function readRole(role, input) {
+  const modules = {};
+  for (const [module, actions] of Object.entries(input?.modules ?? {})) {
+    if (!Object.hasOwn(MODULES, module)) {
+      throw new RightsError(`Module inconnu : ${module}.`);
+    }
+    const kept = [...new Set((Array.isArray(actions) ? actions : []).filter((action) => Object.hasOwn(ACTIONS, action)))];
+    if (kept.length > 0) {
+      modules[module] = ALL_ACTIONS.filter((action) => action === "consulter" || kept.includes(action));
+    }
+  }
+  if ("parametres" in modules) {
+    throw new RightsError(`Les paramètres de l'entreprise et des agents restent au propriétaire et aux administrateurs (${COMPANY_ROLE_LABELS[role]}).`, "RIGHTS_TOO_HIGH");
+  }
+  const agents = [...new Set(["director", ...(Array.isArray(input?.agents) ? input.agents : []).filter((agent) => Object.hasOwn(AGENT_LABELS, agent))])];
+  return { modules, agents };
+}
+
+export const DEFAULT_RIGHTS_PATH = join(DATA_DIR, "droits.json");
+const EMPTY = Object.freeze({ roles: {}, updatedAt: null, updatedBy: null });
+
+function rightsBook(book, clock) {
+  return Object.freeze({
+    async state() {
+      return book.load();
+    },
+
+    async matrix() {
+      const state = await book.load();
+      return Object.fromEntries(Object.keys(COMPANY_ROLE_LABELS).map((role) => [role, rightsOf(state, role)]));
+    },
+
+    // { role: { modules, agents } } for the roles given; a role set back to
+    // null takes the defaults again.
+    async set(roles, { by = "direction" } = {}) {
+      const changes = {};
+      for (const [role, value] of Object.entries(roles ?? {})) {
+        if (!ADJUSTABLE_ROLES.includes(role)) {
+          throw new RightsError(FULL_ROLES.includes(role) ? "Le propriétaire et les administrateurs gardent tous les droits." : `Rôle inconnu : ${role}.`, "RIGHTS_ROLE_LOCKED");
+        }
+        changes[role] = value === null ? null : readRole(role, value);
+      }
+      return book.change((state) => {
+        state.roles ??= {};
+        for (const [role, value] of Object.entries(changes)) {
+          if (value === null) {
+            delete state.roles[role];
+          } else {
+            state.roles[role] = value;
+          }
+        }
+        state.updatedAt = clock().toISOString();
+        state.updatedBy = String(by ?? "direction");
+        return structuredClone(state);
+      });
+    }
+  });
+}
+
+export function createMemoryRightsBook({ clock = () => new Date() } = {}) {
+  return rightsBook(createMemoryJsonBook(EMPTY), clock);
+}
+
+export function createFileRightsBook({ path = DEFAULT_RIGHTS_PATH, clock = () => new Date() } = {}) {
+  return rightsBook(createFileJsonBook(path, EMPTY), clock);
+}

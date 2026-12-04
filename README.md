@@ -909,6 +909,47 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
 - Pas encore réglables : la devise et la TVA (DH et 20 %), à ouvrir avec les
   pays du lancement.
 
+### Droits des rôles (module, action, agents)
+
+Chaque personne entrée par le portail a, dans le cockpit, le rôle que son
+entreprise lui a donné (cahier des charges plateforme, sections 7 et 9). Ce
+rôle décide de ce qu'elle ouvre, de ce qu'elle y fait et des agents qu'elle
+sollicite (`src/security/rights.js`, réglages dans `data/droits.json`).
+
+- **Modules** : clients et messages ; devis, documents et ventes ; commandes,
+  atelier et stock ; caisse, budgets et comptabilité ; équipe RH ; réseaux
+  sociaux ; administratif ; plans, tâches, anomalies et rapports ;
+  validations ; paramètres. **Actions** : consulter, créer et modifier,
+  supprimer, exporter, valider, envoyer.
+- **Par défaut**, d'après l'exemple du cahier :
+  - le commercial travaille sur les clients et les devis avec l'agent
+    commercial, lit l'atelier, ne voit ni la caisse ni la RH ;
+  - la production gère l'atelier, le stock et ses validations ;
+  - la finance gère la caisse, les budgets et les factures ;
+  - le marketing gère les réseaux ;
+  - la consultation lit sans rien changer.
+- **Le propriétaire et les administrateurs** gardent tous les droits et
+  règlent ceux des autres rôles dans **Entreprise → Droits des rôles** : une
+  case par module et par action, et les agents permis. Les paramètres de
+  l'entreprise et des agents leur restent. Chaque changement est au journal
+  d'audit (`rights_changed`) et s'applique à la requête suivante.
+- **Contrôle côté serveur** : chaque route de l'API est rattachée à un module
+  et à une action ; une requête hors des droits est refusée (403,
+  `RIGHTS_DENIED`) et notée au journal, même si la page avait montré le
+  bouton. La page cache de son côté les vues que le rôle n'ouvre pas.
+- **Agents (intersection)** : un agent sollicité par une personne n'utilise
+  que les outils des modules qu'elle peut ouvrir. Le Director ne voit pas les
+  autres outils, n'exécute pas un outil demandé hors droits, ne délègue pas à
+  un agent que le rôle ne permet pas, et l'agent délégué perd lui aussi ces
+  outils. Un commercial qui demande les salaires au Director reçoit « je n'ai
+  pas l'information ».
+- Les salaires et les dépenses confidentielles restent à la direction,
+  quelle que soit la matrice.
+- Un compte créé dans le cockpit lui-même (sans le portail) garde ses quatre
+  niveaux habituels : la matrice ne s'applique qu'aux rôles venus du portail.
+- Pas encore : le périmètre « ses propres dossiers » (un commercial qui ne
+  voit que ses clients et ses devis), prochaine étape.
+
 ### Portail : l'équipe d'une entreprise et les invitations
 
 Le portail (`npm run platform:start`) est l'endroit où chacun a son compte et

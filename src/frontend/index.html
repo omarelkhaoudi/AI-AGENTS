@@ -648,6 +648,23 @@
             <p class="muted text-[12.5px]" id="company-updated"></p>
             <button type="submit" id="company-save">Enregistrer la fiche</button>
           </form>
+          <section class="panel" id="rights-panel" aria-labelledby="rights-title" hidden>
+            <div class="panel-heading">
+              <div>
+                <h2 id="rights-title"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Droits des rôles</h2>
+                <p>Ce que chaque rôle de l'entreprise peut ouvrir et faire, et les agents qu'il peut solliciter. Le serveur l'applique partout, et un agent n'utilise que ce que la personne qui lui parle a le droit de voir. Le propriétaire et les administrateurs gardent tous les droits ; les salaires et les dépenses confidentielles restent à la direction.</p>
+              </div>
+            </div>
+            <form id="rights-form" class="rights-form">
+              <label>Rôle<select id="rights-role" name="role"></select></label>
+              <div class="answer-table"><table id="rights-table"></table></div>
+              <fieldset class="rights-agents"><legend>Agents qu'il peut solliciter</legend><div id="rights-agents"></div></fieldset>
+              <div class="flex flex-wrap gap-2">
+                <button type="submit">Enregistrer les droits de ce rôle</button>
+                <button type="button" class="secondary" id="rights-reset">Revenir aux droits par défaut</button>
+              </div>
+            </form>
+          </section>
         </section>
 
         <section class="view flex animate-rise flex-col gap-6" data-view-panel="clients" hidden aria-labelledby="clients-title">

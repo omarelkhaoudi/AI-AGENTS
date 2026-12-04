@@ -79,6 +79,7 @@ import { assertCapability, roleSatisfiesCapability } from "../security/authoriza
 import { DEFAULT_RATE_LIMITS, createSecurityConfig } from "../security/security-config.js";
 import { createApiTokenMaterial, hashApiTokenSecret } from "../security/api-token.js";
 import { burnPasswordCheck, hashPassword, verifyPassword } from "../security/password.js";
+import { COMPANY_ROLE_LABELS, RightsError, MODULES as RIGHT_MODULES, ACTIONS as RIGHT_ACTIONS, AGENT_LABELS as RIGHT_AGENTS, ADJUSTABLE_ROLES, createMemoryRightsBook, rightsFor, routeRight } from "../security/rights.js";
 import { COCKPIT_ROLE_OF, PortalTokenError, createUsedTicketBook, publicKeyFrom, verifyPortalNotice, verifyPortalTicket } from "../security/portal-token.js";
 import QRCode from "qrcode";
 import {
@@ -170,6 +171,8 @@ export function buildApi({
   clientBook = null,
   // The company's own sheet (data/entreprise.json for the server process).
   companySettingsBook = null,
+  // The rights of the company's roles (data/droits.json for the server process).
+  rightsBook = null,
   // Restarts this cockpit so that the plans of the sheet apply (the server
   // process gives it when something starts it again: Docker); null otherwise.
   restart = null,
@@ -457,6 +460,11 @@ export function buildApi({
   const admin = adminBook ?? createMemoryAdminBook({ clock });
   const clients = clientBook ?? createMemoryClientBook({ clock });
   const companySettings = companySettingsBook ?? createCompanySettingsBook({ clock, apply: applyCompanySettings });
+  const rights = rightsBook ?? createMemoryRightsBook({ clock });
+  // What one person may do, from their company's role; null for an account of
+  // the cockpit itself.
+  const rightsSummary = (allowed) => (allowed ? { role: allowed.role, roleLabel: COMPANY_ROLE_LABELS[allowed.role] ?? allowed.role, modules: allowed.modules, agents: allowed.agents } : null);
+  const rightsOfPrincipal = async (principal) => (principal?.companyRole ? rightsFor(await rights.state(), principal.companyRole) : null);
   const stock = stockBook ?? createMemoryStockBook({ clock });
   const budgets = budgetBook ?? createMemoryBudgetBook({ clock });
   const capacity = capacityBook ?? createMemoryCapacityBook({ clock });
@@ -1045,6 +1053,26 @@ export function buildApi({
           details: { code: error.code ?? "AUTHORIZATION_DENIED", capability }
         });
       }
+
+      // The company's rights matrix (rights.js): the module of the route and
+      // what the request does there, for a person who came by the portal.
+      const right = request.principal?.companyRole ? routeRight(request.method, request.url) : null;
+      if (right) {
+        const allowed = await rightsOfPrincipal(request.principal);
+        if (!allowed?.can(right.module, right.action)) {
+          await auditSecurityEvent(repository, {
+            type: "authorization_denied",
+            actorUserId: request.principal.userId,
+            resourceType: "endpoint",
+            resourceId: routeIdentifier(request),
+            metadata: { code: "RIGHTS_DENIED", module: right.module, action: right.action, role: request.principal.companyRole }
+          });
+          return reply.code(403).send({
+            error: `Votre rôle (${COMPANY_ROLE_LABELS[request.principal.companyRole] ?? request.principal.companyRole}) ne permet pas de ${RIGHT_ACTIONS[right.action].toLowerCase()} dans « ${RIGHT_MODULES[right.module]} ». Voyez avec le responsable de l'entreprise.`,
+            details: { code: "RIGHTS_DENIED", module: right.module, action: right.action }
+          });
+        }
+      }
     });
 
     if (securityConfig.demoModeEnabled) {
@@ -1180,10 +1208,10 @@ export function buildApi({
         if (user) {
           if (closedByPortal) {
             const { disabledBy: _closed, disabledAt: _when, ...metadata } = user.metadata ?? {};
-            user = await repository.upsertUser({ ...user, status: "active", role, metadata: { ...metadata, companyId, portalAccountId: claims.sub }, updatedAt: clock().toISOString() });
+            user = await repository.upsertUser({ ...user, status: "active", role, metadata: { ...metadata, companyId, portalAccountId: claims.sub, companyRole: claims.role }, updatedAt: clock().toISOString() });
             await auditSecurityEvent(repository, { type: "portal_access_reopened", actorUserId: user.id, resourceType: "user", resourceId: user.id });
-          } else if (user.role !== role || user.metadata?.portalAccountId !== claims.sub) {
-            user = await repository.upsertUser({ ...user, role, metadata: { ...user.metadata, companyId, portalAccountId: claims.sub }, updatedAt: clock().toISOString() });
+          } else if (user.role !== role || user.metadata?.portalAccountId !== claims.sub || user.metadata?.companyRole !== claims.role) {
+            user = await repository.upsertUser({ ...user, role, metadata: { ...user.metadata, companyId, portalAccountId: claims.sub, companyRole: claims.role }, updatedAt: clock().toISOString() });
           }
         } else {
           const userId = `portail-${claims.sub}`;
@@ -1194,7 +1222,7 @@ export function buildApi({
             name: typeof claims.name === "string" && claims.name.trim() !== "" ? claims.name.trim().slice(0, 120) : claims.email,
             role,
             status: "active",
-            metadata: { companyId, portalAccountId: claims.sub }
+            metadata: { companyId, portalAccountId: claims.sub, companyRole: claims.role }
           });
           // No password of its own: this mark never matches one, so the person
           // enters through the portal only, and is counted among the seats.
@@ -1212,7 +1240,7 @@ export function buildApi({
       const material = createApiTokenMaterial({ userId: user.id, name: "session", expiresAt });
       await repository.createApiToken(material.record);
       await auditSecurityEvent(repository, { type: "login_succeeded", actorUserId: user.id, resourceType: "endpoint", resourceId: "/api/auth/portal", metadata: { via: "portail" } });
-      return reply.code(200).send({ token: material.secret, expiresAt, user: { name: user.name, role: user.role }, mustChangePassword: false, mustEnableTwoFactor: twoFactorRequiredFor(user.role) && !found?.twoFactor?.secret, portalUrl });
+      return reply.code(200).send({ token: material.secret, expiresAt, user: { name: user.name, role: user.role }, mustChangePassword: false, mustEnableTwoFactor: twoFactorRequiredFor(user.role) && !found?.twoFactor?.secret, portalUrl, rights: rightsSummary(rightsFor(await rights.state(), claims.role)) });
     });
 
     // The portal closes a member's access here when it suspends or removes
@@ -3407,8 +3435,43 @@ export function buildApi({
       demo: securityConfig.demoModeEnabled,
       mustChangePassword: request.principal.mustChangePassword === true,
       mustEnableTwoFactor: await mustEnableTwoFactor(request.principal),
+      // What the person's company role opens: the page shows only that.
+      rights: rightsSummary(await rightsOfPrincipal(request.principal)),
       portalUrl
     }));
+
+    // --- The rights matrix (rights.js) -----------------------------------------
+    // The owner and the administrators read and adjust what each other role
+    // may do; their own roles keep everything.
+    const rightsView = async () => ({
+      matrix: await rights.matrix(),
+      roles: COMPANY_ROLE_LABELS,
+      adjustable: ADJUSTABLE_ROLES,
+      modules: RIGHT_MODULES,
+      actions: RIGHT_ACTIONS,
+      agents: RIGHT_AGENTS,
+      updatedAt: (await rights.state()).updatedAt ?? null
+    });
+    app.get("/api/rights", decisionRouteOptions(), async (_request, reply) => {
+      try {
+        return await rightsView();
+      } catch (error) {
+        return sendDomainError(reply, "Rights unavailable.", error);
+      }
+    });
+    app.put("/api/rights", decisionRouteOptions(), async (request, reply) => {
+      try {
+        const roles = request.body?.roles && typeof request.body.roles === "object" ? request.body.roles : {};
+        await rights.set(roles, { by: request.principal.userId ?? "direction" });
+        await auditSecurityEvent(repository, { type: "rights_changed", actorUserId: request.principal.userId, resourceType: "company", resourceId: companyId, metadata: { roles: Object.keys(roles) } });
+        return await rightsView();
+      } catch (error) {
+        if (error instanceof RightsError) {
+          return reply.code(400).send({ error: error.message, details: { code: error.code } });
+        }
+        return sendDomainError(reply, "Rights update failed.", error);
+      }
+    });
 
     // Two-step sign-in, turned on and off by each person for their own account.
     // Setting it up shows a QR code to scan; it is on only once a code from the
@@ -3541,13 +3604,15 @@ export function buildApi({
           conversationId: typeof request.body?.conversationId === "string" ? request.body.conversationId : null,
           userId: request.principal.userId,
           confidential: seesConfidential(request),
+          // The agents use only the tools of the modules this person opens.
+          rights: await rightsOfPrincipal(request.principal),
           // To one agent directly (CDC section 2), rather than the Director.
           agent: typeof request.body?.agent === "string" && request.body.agent !== "" ? request.body.agent : null,
           author: request.principal.name ?? ""
         }));
       } catch (error) {
         if (error instanceof DirectorAgentError) {
-          const statusCode = ["AGENT_MESSAGE_EMPTY", "AGENT_PHOTO_INVALID", "AGENT_FILE_INVALID", "AGENT_UNKNOWN"].includes(error.code) ? 400 : 503;
+          const statusCode = error.code === "AGENT_FORBIDDEN" ? 403 : ["AGENT_MESSAGE_EMPTY", "AGENT_PHOTO_INVALID", "AGENT_FILE_INVALID", "AGENT_UNKNOWN"].includes(error.code) ? 400 : 503;
           return reply.code(statusCode).send({ error: error.message, details: { code: error.code, ...error.details } });
         }
         return sendDomainError(reply, "Director agent failed.", error);

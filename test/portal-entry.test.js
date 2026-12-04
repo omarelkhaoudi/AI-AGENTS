@@ -49,7 +49,7 @@ test("a ticket opens a session, with the role the company gave in the portal", a
 
   const user = await repository.getUser("portail-compte-sara");
   assert.equal(user.email, "sara@exemple.ma");
-  assert.deepEqual(user.metadata, { companyId: "hkids", portalAccountId: "compte-sara" });
+  assert.deepEqual(user.metadata, { companyId: "hkids", portalAccountId: "compte-sara", companyRole: "sales" });
   assert.equal(repository.countSignInUsers(), 1, "the person takes a seat");
 });
 

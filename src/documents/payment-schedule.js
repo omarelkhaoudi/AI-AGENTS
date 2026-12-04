@@ -1,5 +1,5 @@
 import { roundMoney, percentOfMoney, sumMoney } from "./document-calculations.js";
-import { COMPANY } from "../company/company-profile.js";
+import { COMPANY, isPilotCompany } from "../company/company-profile.js";
 import { HKIDS_ACTIVE_PAYMENT_TERMS } from "./hkids-template.js";
 
 export class PaymentScheduleError extends Error {
@@ -70,14 +70,34 @@ const PILOT_PAYMENT_SCHEDULE_RULES = Object.freeze({
   })
 });
 
-// Another company's own plans (COMPANY_PAYMENT_PLANS) replace the pilot's
-// entirely: the first is its standard, the others its exceptions.
+// A company's own plans (COMPANY_PAYMENT_PLANS, or the sheet of its direction)
+// replace the pilot's: the first is its standard, the others its exceptions.
+// A plan the pilot already had keeps the pilot's id, so the documents that
+// name it are still understood.
 const COMPANY_PLANS = COMPANY.paymentPlans ?? null;
-export const PAYMENT_SCHEDULE_RULES = COMPANY_PLANS
-  ? Object.freeze(Object.fromEntries(COMPANY_PLANS.map((plan) => [plan.id, rule({ id: plan.id, label: plan.label, standard: plan.standard, parts: plan.parts })])))
+const samePlan = (left, right) => left.parts.length === right.parts.length
+  && left.parts.every((part, index) => Number(part.percent) === Number(right.parts[index].percent) && part.condition === right.parts[index].condition);
+const pilotOf = (plan) => (isPilotCompany() ? Object.values(PILOT_PAYMENT_SCHEDULE_RULES).find((pilot) => samePlan(pilot, plan)) : null);
+const ACTIVE_RULES = COMPANY_PLANS
+  ? Object.freeze(Object.fromEntries(COMPANY_PLANS.map((plan) => {
+    const id = pilotOf(plan)?.id ?? plan.id;
+    return [id, rule({ id, label: pilotOf(plan)?.label ?? plan.label, standard: plan.standard, parts: plan.parts })];
+  })))
   : PILOT_PAYMENT_SCHEDULE_RULES;
 
-export const STANDARD_PAYMENT_SCHEDULE_RULE_ID = COMPANY_PLANS ? COMPANY_PLANS[0].id : HKIDS_ACTIVE_PAYMENT_TERMS.id;
+// Plans the company no longer proposes: those it set before (its sheet keeps
+// them) and the pilot's own once replaced. A document already issued that
+// names one is still read and checked; the agents and the forms offer only
+// the active plans.
+const RETIRED_RULES = Object.freeze(Object.fromEntries([
+  ...(COMPANY.retiredPaymentPlans ?? []).map((plan) => rule({ id: plan.id, label: plan.label, standard: false, parts: plan.parts })),
+  ...(COMPANY_PLANS && isPilotCompany() ? Object.values(PILOT_PAYMENT_SCHEDULE_RULES) : [])
+].filter((entry) => !Object.hasOwn(ACTIVE_RULES, entry.id)).map((entry) => [entry.id, Object.freeze({ ...entry, standard: false, retired: true })])));
+
+export const ACTIVE_PAYMENT_SCHEDULE_RULES = ACTIVE_RULES;
+export const PAYMENT_SCHEDULE_RULES = Object.freeze({ ...RETIRED_RULES, ...ACTIVE_RULES });
+
+export const STANDARD_PAYMENT_SCHEDULE_RULE_ID = Object.keys(ACTIVE_RULES).find((id) => ACTIVE_RULES[id].standard) ?? HKIDS_ACTIVE_PAYMENT_TERMS.id;
 
 export function paymentScheduleRule(ruleId) {
   return PAYMENT_SCHEDULE_RULES[ruleId] ?? null;

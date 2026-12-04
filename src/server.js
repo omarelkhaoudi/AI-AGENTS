@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { buildApi } from "./api/server.js";
 import { loadFoundationConfig } from "./config.js";
 import { createN8nClientFromConfig } from "./integrations/n8n-runtime.js";
@@ -110,6 +111,9 @@ const adminBook = createFileAdminBook();
 // The clients' and prospects' sheets (data/clients.json).
 const clientBook = createFileClientBook();
 // The company's sheet, applied to the cockpit each time it is saved.
+// Inside its container, the cockpit is started again by Docker when it ends:
+// the direction applies the plans of its sheet so (POST /api/company/restart).
+const restartable = existsSync("/.dockerenv") || process.env.COCKPIT_CAN_RESTART === "true";
 const companySettingsBook = createCompanySettingsBook({ path: process.env.COMPANY_SETTINGS_PATH?.trim() || DEFAULT_SETTINGS_PATH, apply: applyCompanySettings });
 const stockBook = createFileStockBook();
 const budgetBook = createFileBudgetBook();
@@ -123,7 +127,7 @@ const subscriptionBook = createFileSubscriptionBook();
 // DocumentsH-KIDS Administratif unless HKIDS_ARCHIVE_DIR says where.
 const archiveDir = process.env.HKIDS_ARCHIVE_DIR?.trim() || DEFAULT_ARCHIVE_DIR;
 
-const app = buildApi({ repository, companyId: process.env.HKIDS_COMPANY_ID?.trim() || "hkids", config, toolRegistry, planStore, conversationStore, workshopStore, designProfileBook, aiUsageBook, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, companySettingsBook, stockBook, budgetBook, capacityBook, qualityGridBook, reportBook, subscriptionBook, autoAnalyseAnomalies, whatsAppStore, emailOutbox, socialStore, agentConfigStore, automationBook, archiveDir });
+const app = buildApi({ repository, companyId: process.env.HKIDS_COMPANY_ID?.trim() || "hkids", config, toolRegistry, planStore, conversationStore, workshopStore, designProfileBook, aiUsageBook, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, companySettingsBook, restart: restartable ? () => app.close().catch(() => {}).finally(() => process.exit(0)) : null, stockBook, budgetBook, capacityBook, qualityGridBook, reportBook, subscriptionBook, autoAnalyseAnomalies, whatsAppStore, emailOutbox, socialStore, agentConfigStore, automationBook, archiveDir });
 
 // Every half hour, the workshop book is read for steps that became late, and
 // the quotes for follow-ups that became due.

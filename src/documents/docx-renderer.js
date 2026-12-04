@@ -8,6 +8,7 @@ import {
   companyLogoPath,
   deliveryNoteReferences,
   documentTitleFor,
+  invoiceBankLine,
   referenceLabelFor
 } from "./hkids-template.js";
 import { SETTLEMENT_WORDING, amountInWordsSentence, formatMoney, invoiceDiscountLabel, invoiceShowsLineTaxes } from "./pdf-renderer.js";
@@ -130,6 +131,9 @@ function createDocumentXml(document) {
   const paymentLines = settlement
     ? [p(`${amountInWordsSentence(document)}.`), p(settlement.title, { bold: true }), p(`${settlement.method} : ${document.payment.method}`), noteLine]
     : [p("MENTIONS", { bold: true }), noteLine, p(`Moyen de paiement : ${document.payment.method}`), p(`Conditions de règlement : ${document.payment.terms}`)];
+  if (invoiceBankLine(document)) {
+    paymentLines.push(p(invoiceBankLine(document)));
+  }
   const body = [
     p(HKIDS_FIXED_IDENTITY.legalLine, { align: "center", size: 15 }),
     logo(),

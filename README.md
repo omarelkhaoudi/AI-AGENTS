@@ -887,8 +887,27 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
 - Le nom des fichiers de documents garde son étiquette d'origine (`HKIDS`
   pour le pilote) : un nouveau nom ne cache pas les documents déjà émis.
 - Chaque modification est au journal d'audit (`company_profile_changed`).
-- Pas encore réglables dans la fiche : les échéanciers de paiement, la devise,
-  la TVA et les coordonnées bancaires (prochaine étape).
+- **Échéanciers de paiement** (« Règles de vente ») : un par ligne, le premier
+  est le standard, chaque échéance avec ce qui la déclenche (à la commande,
+  avant livraison, à la livraison, après installation), 100 % au total, 8 au
+  plus. Ce sont ceux que les documents acceptent, que les bons de commande
+  proposent et que les agents citent.
+  - Ils s'appliquent **au prochain démarrage du cockpit** : la page le dit, et
+    sur le serveur la direction peut le redémarrer tout de suite (« Appliquer
+    maintenant », une dizaine de secondes, `POST /api/company/restart`).
+  - Un échéancier que H-KIDS avait déjà garde son identifiant
+    (`hkids-60-20-20-2026`…). Un échéancier retiré n'est plus proposé mais
+    reste connu : les documents déjà émis qui le portent restent lisibles et
+    corrigeables. Pour H-KIDS, le 50/50 des bons de commande en fait partie
+    s'il n'est pas réécrit dans la liste.
+- **Banque** : nom de la banque et RIB (24 chiffres), visibles et modifiables
+  par la direction seule, jamais envoyés aux autres comptes. « Imprimer le RIB
+  sur les factures » l'ajoute sous le moyen de paiement des factures (PDF et
+  Word) : « Virement : Banque — RIB 011 780 … ».
+- La validité des devis et la remise maximale restent dans **Règles
+  commerciales** (vue Amélioration).
+- Pas encore réglables : la devise et la TVA (DH et 20 %), à ouvrir avec les
+  pays du lancement.
 
 ### Portail : l'équipe d'une entreprise et les invitations
 

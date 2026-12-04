@@ -1,4 +1,5 @@
 import { composeLegalLine, parseLegalLine, readSettingsFileSync } from "./company-settings.js";
+import { PAYMENT_CONDITION_WORDS, parsePaymentPlans } from "./payment-plans.js";
 
 // The company a cockpit works for. Each company of the SaaS has its own
 // instance (deploy/tenants/). Its identity comes from that instance's
@@ -39,44 +40,14 @@ function list(value) {
   return value.split("|").map((part) => part.trim()).filter(Boolean);
 }
 
-// What may release an instalment, in the words printed on the documents.
-export const PAYMENT_CONDITION_WORDS = Object.freeze(["à la commande", "avant livraison", "à la livraison", "après installation"]);
+// The plans, as written in COMPANY_PAYMENT_PLANS or in the sheet
+// (payment-plans.js). A setting that cannot be read stops the cockpit at start,
+// with the reason, rather than printing an unagreed schedule on a document.
+export { PAYMENT_CONDITION_WORDS, parsePaymentPlans };
 
-const fold = (value) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
-
-// A company's own payment plans, from COMPANY_PAYMENT_PLANS: plans separated
-// by « | », instalments by « ; », the first plan being the standard one:
-//   « 50 % à la commande ; 50 % à la livraison | 100 % à la commande »
-// Each instalment says what releases it, in the words above, and a plan adds
-// up to 100 %. A setting that cannot be read stops the cockpit at start, with
-// the reason, rather than printing an unagreed schedule on a document.
-export function parsePaymentPlans(value) {
-  const plans = String(value ?? "").split("|").map((plan) => plan.trim()).filter(Boolean);
-  if (plans.length === 0) {
-    return null;
-  }
-  return Object.freeze(plans.map((plan, index) => {
-    const parts = plan.split(";").map((part) => part.trim()).filter(Boolean).map((part) => {
-      const match = /^(\d{1,3})\s*%\s*(.+?)\.?$/.exec(part);
-      const condition = match ? PAYMENT_CONDITION_WORDS.find((word) => fold(word) === fold(match[2])) : null;
-      if (!match || !condition) {
-        throw new Error(`COMPANY_PAYMENT_PLANS : « ${part} » n'est pas lisible. Écrire « 50 % à la commande », avec : ${PAYMENT_CONDITION_WORDS.join(", ")}.`);
-      }
-      return Object.freeze({ percent: Number(match[1]), condition });
-    });
-    const total = parts.reduce((sum, part) => sum + part.percent, 0);
-    if (total !== 100) {
-      throw new Error(`COMPANY_PAYMENT_PLANS : « ${plan} » fait ${total} % au lieu de 100 %.`);
-    }
-    const key = parts.map((part) => part.percent).join("/");
-    return Object.freeze({
-      id: `plan-${index + 1}-${key.replace(/\//g, "-")}`,
-      key,
-      label: `${parts.map((part) => `${part.percent} % ${part.condition}`).join(" ; ")}.`,
-      standard: index === 0,
-      parts: Object.freeze(parts)
-    });
-  }));
+// « Règles commerciales X à respecter… »: what the agents are told of the plans.
+function rulesText(name, plans) {
+  return `Règles commerciales ${name} à respecter dans toute proposition : ${plans ? `échéanciers approuvés uniquement — ${plans.map((plan) => `${plan.label.replace(/\.$/, "")}${plan.standard ? " (standard)" : ""}`).join(" ; ou ")}. Aucun autre échéancier` : "seuls les échéanciers de paiement acceptés par le cockpit sont proposés"} ; toute remise ou promotion est soumise à la validation de la direction.`;
 }
 
 export function loadCompanyProfile(env = process.env) {
@@ -101,7 +72,7 @@ export function loadCompanyProfile(env = process.env) {
     leaders: Object.freeze(list(read(env, "COMPANY_LEADERS"))),
     // Null: the pilot's plans (60/20/20 and its exceptions).
     paymentPlans: plans,
-    commercialRules: read(env, "COMPANY_RULES") || `Règles commerciales ${name} à respecter dans toute proposition : ${plans ? `échéanciers approuvés uniquement — ${plans.map((plan) => `${plan.label.replace(/\.$/, "")}${plan.standard ? " (standard)" : ""}`).join(" ; ou ")}. Aucun autre échéancier` : "seuls les échéanciers de paiement acceptés par le cockpit sont proposés"} ; toute remise ou promotion est soumise à la validation de la direction.`
+    commercialRules: read(env, "COMPANY_RULES") || rulesText(name, plans)
   });
 }
 
@@ -145,13 +116,46 @@ export function profileWithSettings(base, settings = {}) {
     tagline: given("tagline") ?? renamed(base.tagline),
     footerMention: given("footerMention") ?? renamed(base.footerMention),
     leaders: Object.freeze([...(given("leaders") ?? base.leaders)]),
-    commercialRules: renamed(base.commercialRules),
+    // The plans of the sheet (read when the cockpit starts, see
+    // applyCompanySettings), else the instance's; the instance's then stay
+    // known for the documents that named them.
+    ...plansOf(base, fields, settings, name, renamed),
+    bankName: given("bankName") ?? "",
+    rib: given("rib") ?? "",
+    printBankOnInvoices: given("printBankOnInvoices") === true,
     primaryColor: given("primaryColor") ?? null,
     logoFile: settings.logo?.file ?? null,
     // The sheet changed something: the agents' texts, written for the pilot,
     // are told the company's own words.
     customized: Object.keys(fields).length > 0,
     pilot: PILOT_INSTANCE
+  };
+}
+
+function plansOf(base, fields, settings, name, renamed) {
+  let sheetPlans = null;
+  try {
+    sheetPlans = typeof fields.paymentPlans === "string" ? parsePaymentPlans(fields.paymentPlans, { ids: "content", source: "Échéanciers de la fiche" }) : null;
+  } catch {
+    // Checked when saved: a sheet edited by hand that cannot be read keeps
+    // the instance's plans rather than stopping the cockpit.
+    sheetPlans = null;
+  }
+  const retired = [];
+  for (const text of settings.retiredPaymentPlans ?? []) {
+    try {
+      retired.push(...(parsePaymentPlans(text, { ids: "content", source: "Échéanciers retirés" }) ?? []));
+    } catch {
+      // An old line that no longer reads names no document of this cockpit.
+    }
+  }
+  if (sheetPlans && base.paymentPlans) {
+    retired.push(...base.paymentPlans);
+  }
+  return {
+    paymentPlans: sheetPlans ?? base.paymentPlans ?? null,
+    retiredPaymentPlans: Object.freeze(retired),
+    commercialRules: sheetPlans ? rulesText(name, sheetPlans) : renamed(base.commercialRules)
   };
 }
 
@@ -162,8 +166,20 @@ const SETTINGS_AT_START = readSettingsFileSync(SETTINGS_PATH);
 // saved changes its fields in place, so every reader sees the new ones.
 export const COMPANY = profileWithSettings(BASE, SETTINGS_AT_START);
 
+// The plans are read when the cockpit starts: the documents' rules, the
+// agents' tools and the orders' plans are made of them then. A sheet saved with
+// other plans says so (paymentPlansPending) until the next start.
+const PLANS_AT_START = Object.freeze({ paymentPlans: COMPANY.paymentPlans, retiredPaymentPlans: COMPANY.retiredPaymentPlans, commercialRules: COMPANY.commercialRules });
+const plansTextAtStart = typeof SETTINGS_AT_START.fields?.paymentPlans === "string" ? SETTINGS_AT_START.fields.paymentPlans : "";
+COMPANY.paymentPlansPending = false;
+
 export function applyCompanySettings(settings) {
   const next = profileWithSettings(BASE, settings);
+  const plansText = typeof settings.fields?.paymentPlans === "string" ? settings.fields.paymentPlans : "";
+  Object.assign(next, PLANS_AT_START, { paymentPlansPending: plansText !== plansTextAtStart });
+  if (next.commercialRules === PLANS_AT_START.commercialRules && next.customized) {
+    next.commercialRules = PLANS_AT_START.commercialRules.replaceAll(BASE.name, next.name);
+  }
   for (const key of Object.keys(COMPANY)) {
     if (!Object.hasOwn(next, key)) {
       delete COMPANY[key];

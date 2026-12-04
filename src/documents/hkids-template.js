@@ -24,6 +24,16 @@ export function companyLogoPath(env = process.env) {
   return isPilotCompany() ? HKIDS_LOGO_PATH : BLANK_LOGO_PATH;
 }
 
+// The bank details on an invoice, when the direction chose to print them
+// (its sheet): « Virement : Banque X — RIB 0117… », or "".
+export function invoiceBankLine(document) {
+  if (document?.documentType !== "invoice" || COMPANY.printBankOnInvoices !== true || !/^\d{24}$/.test(COMPANY.rib ?? "")) {
+    return "";
+  }
+  const rib = COMPANY.rib.replace(/^(\d{3})(\d{3})(\d{16})(\d{2})$/, "$1 $2 $3 $4");
+  return `Virement : ${COMPANY.bankName ? `${COMPANY.bankName} — ` : ""}RIB ${rib}`;
+}
+
 // A logo's bytes put in a PDF, as the format its own bytes say.
 export function embedLogo(pdf, bytes) {
   return bytes[0] === 0x89 && bytes[1] === 0x50 ? pdf.embedPng(bytes) : pdf.embedJpg(bytes);

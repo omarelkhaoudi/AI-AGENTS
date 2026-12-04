@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DATA_DIR } from "../agent/json-book.js";
+import { PaymentPlanError, parsePaymentPlans, writePaymentPlans } from "./payment-plans.js";
 
 // The company's own sheet, set by its direction in the cockpit (cahier des
 // charges plateforme, sections 4 to 6): its names, address, contacts, legal
@@ -20,7 +21,7 @@ export const DEFAULT_PRIMARY_COLOR = "#80a697";
 const LIMITS = Object.freeze({
   name: 160, shortName: 80, city: 80, email: 160, phone: 40, website: 120,
   ice: 15, if: 20, rc: 20, patente: 20, cnss: 20,
-  activity: 200, tagline: 200, footerMention: 400, leaders: 200
+  activity: 200, tagline: 200, footerMention: 400, leaders: 200, bankName: 80
 });
 const ADDRESS_LINES = 3;
 const ADDRESS_LINE = 120;
@@ -28,8 +29,11 @@ const ADDRESS_LINE = 120;
 // The editable fields, in the order of the screen.
 export const SETTING_FIELDS = Object.freeze([
   "name", "shortName", "addressLines", "city", "email", "phone", "website",
-  "ice", "if", "rc", "patente", "cnss", "activity", "tagline", "footerMention", "leaders", "primaryColor"
+  "ice", "if", "rc", "patente", "cnss", "activity", "tagline", "footerMention", "leaders", "primaryColor",
+  "paymentPlans", "bankName", "rib", "printBankOnInvoices"
 ]);
+// What only the direction reads: the bank details.
+export const CONFIDENTIAL_FIELDS = Object.freeze(["bankName", "rib", "printBankOnInvoices"]);
 
 export class CompanySettingsError extends Error {
   constructor(message, code, field = null) {
@@ -84,6 +88,28 @@ export function whiteContrast(hex) {
 
 // One field as typed, checked; "" clears it.
 function cleanField(field, value) {
+  if (field === "printBankOnInvoices") {
+    return value === true || value === "true" || value === "on";
+  }
+  if (field === "paymentPlans") {
+    const written = Array.isArray(value) ? value.join("\n") : String(value ?? "");
+    try {
+      const plans = parsePaymentPlans(written, { ids: "content", source: "Échéanciers" });
+      return plans ? writePaymentPlans(plans) : "";
+    } catch (error) {
+      if (error instanceof PaymentPlanError) {
+        throw new CompanySettingsError(error.message, "PAYMENT_PLAN_INVALID", field);
+      }
+      throw error;
+    }
+  }
+  if (field === "rib") {
+    const digits = String(value ?? "").replace(/[\s-]/g, "");
+    if (digits !== "" && !/^\d{24}$/.test(digits)) {
+      throw new CompanySettingsError("Le RIB compte 24 chiffres (banque, ville, compte, clé).", "RIB_INVALID", field);
+    }
+    return digits;
+  }
   if (field === "addressLines") {
     const lines = (Array.isArray(value) ? value : String(value ?? "").split("\n")).map(text).filter(Boolean);
     if (lines.length > ADDRESS_LINES || lines.some((line) => line.length > ADDRESS_LINE)) {
@@ -248,9 +274,13 @@ export function createCompanySettingsBook({ path = null, clock = () => new Date(
       const fields = readSettings(input);
       return exclusive(async () => {
         const state = await load();
+        // A plan replaced stays known: the documents that named it are still read.
+        if (Object.hasOwn(fields, "paymentPlans") && state.fields.paymentPlans && state.fields.paymentPlans !== fields.paymentPlans) {
+          state.retiredPaymentPlans = [...new Set([...(state.retiredPaymentPlans ?? []), state.fields.paymentPlans])];
+        }
         state.fields = { ...state.fields, ...fields };
         for (const [key, value] of Object.entries(state.fields)) {
-          if (value === "" || (Array.isArray(value) && value.length === 0)) {
+          if (value === "" || value === false || (Array.isArray(value) && value.length === 0)) {
             delete state.fields[key];
           }
         }

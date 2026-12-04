@@ -36,7 +36,8 @@ import { CONSISTENCY_DOMAINS, checkConsistency } from "../agent/consistency.js";
 import { PlanStoreError, createMemoryPlanStore } from "../agent/plan-store.js";
 import { ORDER_ROLE_IDS, WORKSHOP_STEPS, WorkshopError, createMemoryWorkshopStore, createWorkshop } from "../agent/workshop-book.js";
 import { COMPANY, FILE_TAG, applyCompanySettings, brandPage, missingForIssue } from "../company/company-profile.js";
-import { CompanySettingsError, MAX_LOGO_BYTES, SETTING_FIELDS, createCompanySettingsBook } from "../company/company-settings.js";
+import { CONFIDENTIAL_FIELDS, CompanySettingsError, MAX_LOGO_BYTES, SETTING_FIELDS, createCompanySettingsBook } from "../company/company-settings.js";
+import { ACTIVE_PAYMENT_SCHEDULE_RULES } from "../documents/payment-schedule.js";
 import { companyLogoPath } from "../documents/hkids-template.js";
 import { EXPORT_README, buildDataExport, exportFileName } from "../company/data-export.js";
 import { DATA_DIR } from "../agent/json-book.js";
@@ -169,6 +170,9 @@ export function buildApi({
   clientBook = null,
   // The company's own sheet (data/entreprise.json for the server process).
   companySettingsBook = null,
+  // Restarts this cockpit so that the plans of the sheet apply (the server
+  // process gives it when something starts it again: Docker); null otherwise.
+  restart = null,
   // The register of the materials in stock (data/stock.json for the server process).
   stockBook = null,
   // The direction's budgets and minimum cash (data/budgets.json for the server process).
@@ -2799,8 +2803,22 @@ export function buildApi({
     // issued keep what they printed.
     const companyView = async (request) => {
       const state = await companySettings.load();
+      const confidential = seesConfidential(request);
+      const value = (field) => {
+        if (field === "paymentPlans") {
+          // The plans saved, else those in force.
+          return state.fields?.paymentPlans ?? Object.values(ACTIVE_PAYMENT_SCHEDULE_RULES).map((rule) => rule.label.replace(/\.$/, "")).join("\n");
+        }
+        if (field === "rib" || field === "bankName" || field === "printBankOnInvoices") {
+          return state.fields?.[field] ?? (field === "printBankOnInvoices" ? false : "");
+        }
+        return field in (COMPANY.identifiers ?? {}) ? COMPANY.identifiers[field] : COMPANY[field] ?? "";
+      };
       return {
-        profile: Object.fromEntries(SETTING_FIELDS.map((field) => [field, field in (COMPANY.identifiers ?? {}) ? COMPANY.identifiers[field] : COMPANY[field] ?? ""])),
+        // The bank details are the direction's.
+        profile: Object.fromEntries(SETTING_FIELDS.filter((field) => confidential || !CONFIDENTIAL_FIELDS.includes(field)).map((field) => [field, value(field)])),
+        paymentPlansPending: COMPANY.paymentPlansPending === true,
+        canRestart: confidential && typeof restart === "function",
         legalLine: COMPANY.legalLine,
         saved: Object.keys(state.fields ?? {}),
         logo: state.logo ? { format: state.logo.format, width: state.logo.width, height: state.logo.height, uploadedAt: state.logo.uploadedAt } : null,
@@ -2853,6 +2871,18 @@ export function buildApi({
         return sendCompanySettingsError(reply, error, "Company logo upload failed.");
       }
     });
+    // The plans of the sheet apply when the cockpit starts again: Docker does
+    // it within seconds once this process ends, the answer sent first.
+    app.post("/api/company/restart", decisionRouteOptions(), async (request, reply) => {
+      if (typeof restart !== "function") {
+        return reply.code(409).send({ error: "Ce cockpit ne redémarre pas seul : les échéanciers s'appliqueront à son prochain démarrage.", details: { code: "RESTART_UNAVAILABLE" } });
+      }
+      await auditSecurityEvent(repository, { type: "company_profile_changed", actorUserId: request.principal.userId, resourceType: "company", resourceId: companyId, metadata: { fields: ["paymentPlans"], restart: true } });
+      reply.code(202).send({ ok: true });
+      setTimeout(() => restart(), 300);
+      return reply;
+    });
+
     app.delete("/api/company/logo", decisionRouteOptions(), async (request, reply) => {
       try {
         await companySettings.removeLogo();

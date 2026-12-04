@@ -633,6 +633,18 @@
                 <span class="company-color"><input type="color" id="company-color-picker" aria-label="Choisir la couleur"><input name="primaryColor" maxlength="7" placeholder="#80a697"></span>
               </label>
             </fieldset>
+            <fieldset>
+              <legend>Règles de vente</legend>
+              <label class="wide">Échéanciers de paiement <small>un par ligne, le premier est le standard ; chaque échéance avec ce qui la déclenche : à la commande, avant livraison, à la livraison, après installation. Exemple : 50 % à la commande ; 50 % à la livraison</small><textarea name="paymentPlans" rows="5" maxlength="1200"></textarea></label>
+              <p class="wide company-plans-note" id="company-plans-note"></p>
+              <p class="wide muted text-[12.5px]">La validité des devis et la remise maximale se règlent dans <b>Règles commerciales</b> (vue Amélioration).</p>
+            </fieldset>
+            <fieldset data-confidential>
+              <legend>Banque <small>visible de la direction seule</small></legend>
+              <label>Banque<input name="bankName" maxlength="80"></label>
+              <label>RIB <small>24 chiffres</small><input name="rib" maxlength="32" inputmode="numeric" autocomplete="off"></label>
+              <label class="wide company-check"><input type="checkbox" name="printBankOnInvoices"> Imprimer le RIB sur les factures</label>
+            </fieldset>
             <p class="muted text-[12.5px]" id="company-updated"></p>
             <button type="submit" id="company-save">Enregistrer la fiche</button>
           </form>

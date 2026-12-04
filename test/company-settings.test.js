@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { crc32, deflateSync } from "node:zlib";
 import { HkidsDocumentService, InMemoryRepository } from "../src/index.js";
 import { COMPANY, PILOT_COMPANY, applyCompanySettings, missingForIssue, profileWithSettings } from "../src/company/company-profile.js";
 import { composeLegalLine, createCompanySettingsBook, imageSize, parseLegalLine, readLogoUpload, readSettings } from "../src/company/company-settings.js";
-import { HKIDS_FIXED_IDENTITY, documentAccent } from "../src/documents/hkids-template.js";
+import { HKIDS_FIXED_IDENTITY, documentAccent, invoiceBankLine } from "../src/documents/hkids-template.js";
 import { renderHkidsDocx } from "../src/documents/docx-renderer.js";
 import { buildAuthenticatedApi } from "../test-support/api-auth.js";
 
@@ -208,4 +209,97 @@ test("a Word document carries a PNG logo at its own proportions", async () => {
     applyCompanySettings({ fields: {} });
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("the plans of the sheet are checked, a plan replaced stays known, and the bank details stay the direction's", async (t) => {
+  const code = (input) => {
+    try {
+      readSettings(input);
+      return null;
+    } catch (error) {
+      return error.code;
+    }
+  };
+  assert.equal(code({ paymentPlans: "50 % à la commande ; 40 % à la livraison" }), "PAYMENT_PLAN_INVALID", "90 % is no plan");
+  assert.equal(code({ paymentPlans: "50 % demain ; 50 % à la livraison" }), "PAYMENT_PLAN_INVALID");
+  assert.equal(code({ rib: "0117800000123" }), "RIB_INVALID");
+  assert.deepEqual(readSettings({ paymentPlans: "60 % À LA COMMANDE ; 40 % à la livraison.|100 % à la commande", rib: "011 780 0000123456789012 34", printBankOnInvoices: "on" }), {
+    paymentPlans: "60 % à la commande ; 40 % à la livraison\n100 % à la commande", rib: "011780000012345678901234", printBankOnInvoices: true
+  });
+
+  const path = join(await tempDir(t), "entreprise.json");
+  const book = createCompanySettingsBook({ path });
+  await book.update({ paymentPlans: "100 % à la commande" });
+  await book.update({ paymentPlans: "50 % à la commande ; 50 % à la livraison" });
+  const state = await book.load();
+  assert.deepEqual(state.retiredPaymentPlans, ["100 % à la commande"], "the plan replaced is kept for the documents that named it");
+
+  const profile = profileWithSettings({ ...PILOT_COMPANY, paymentPlans: null }, state);
+  assert.deepEqual(profile.paymentPlans.map((plan) => plan.key), ["50/50"]);
+  assert.match(profile.paymentPlans[0].id, /^plan-50-50-[0-9a-f]{6}$/, "an id from the plan itself, not its place");
+  assert.deepEqual(profile.retiredPaymentPlans.map((plan) => plan.key), ["100"]);
+  assert.match(profile.commercialRules, /échéanciers approuvés uniquement — 50 % à la commande ; 50 % à la livraison \(standard\)/);
+});
+
+test("saved plans wait for the next start; the bank line prints on invoices only when asked", async (t) => {
+  t.after(() => applyCompanySettings({ fields: {} }));
+  const before = COMPANY.paymentPlans;
+  applyCompanySettings({ fields: { paymentPlans: "100 % à la commande", rib: "011780000012345678901234", bankName: "Banque Exemple" } });
+  assert.equal(COMPANY.paymentPlans, before, "the plans in force stay those of the start");
+  assert.equal(COMPANY.paymentPlansPending, true);
+  assert.equal(invoiceBankLine({ documentType: "invoice" }), "", "not printed unless the direction asks");
+  applyCompanySettings({ fields: { rib: "011780000012345678901234", bankName: "Banque Exemple", printBankOnInvoices: true } });
+  assert.equal(COMPANY.paymentPlansPending, false);
+  assert.equal(invoiceBankLine({ documentType: "invoice" }), "Virement : Banque Exemple — RIB 011 780 0000123456789012 34");
+  assert.equal(invoiceBankLine({ documentType: "quote" }), "", "an invoice only");
+});
+
+test("the bank details are hidden from all but the direction, and the cockpit restarts only where it can", async (t) => {
+  t.after(() => applyCompanySettings({ fields: {} }));
+  const repository = new InMemoryRepository();
+  const documents = new HkidsDocumentService({ repository, outputDir: await tempDir(t) });
+  let restarted = 0;
+  const { app, inject } = await buildAuthenticatedApi({ repository, documentService: documents, restart: () => { restarted += 1; } });
+  t.after(() => app.close());
+  const operator = await buildAuthenticatedApi({ repository, documentService: documents, role: "operator", userId: "operateur" });
+  t.after(() => operator.app.close());
+
+  const saved = JSON.parse((await inject({ method: "PUT", url: "/api/company/profile", payload: { rib: "011780000012345678901234", paymentPlans: "60 % à la commande ; 20 % avant livraison ; 20 % après installation\n100 % à la commande" } })).body);
+  assert.equal(saved.profile.rib, "011780000012345678901234");
+  assert.equal(saved.paymentPlansPending, true);
+  assert.equal(saved.canRestart, true);
+  const seen = JSON.parse((await operator.inject({ method: "GET", url: "/api/company/profile" })).body);
+  assert.equal("rib" in seen.profile, false, "never sent to the others");
+  assert.equal("bankName" in seen.profile, false);
+  assert.equal(seen.canRestart, false);
+
+  assert.equal((await operator.inject({ method: "POST", url: "/api/company/restart", payload: {} })).statusCode, 403);
+  assert.equal((await inject({ method: "POST", url: "/api/company/restart", payload: {} })).statusCode, 202);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal(restarted, 1);
+  const without = await operator.app.inject({ method: "POST", url: "/api/company/restart", payload: {} });
+  assert.notEqual(without.statusCode, 202);
+});
+
+test("a cockpit started with the sheet's plans keeps the pilot's ids for the same plans and still reads the others", async (t) => {
+  const dir = await tempDir(t);
+  const path = join(dir, "entreprise.json");
+  await createCompanySettingsBook({ path }).update({ paymentPlans: "60 % à la commande ; 20 % avant livraison ; 20 % après installation\n50 % à la commande ; 50 % à la livraison" });
+  const script = `
+    const schedule = await import(${JSON.stringify(new URL("../src/documents/payment-schedule.js", import.meta.url).href)});
+    const orders = await import(${JSON.stringify(new URL("../src/documents/purchase-order.js", import.meta.url).href)});
+    console.log(JSON.stringify({
+      standard: schedule.STANDARD_PAYMENT_SCHEDULE_RULE_ID,
+      active: Object.keys(schedule.ACTIVE_PAYMENT_SCHEDULE_RULES),
+      retired: Object.values(schedule.PAYMENT_SCHEDULE_RULES).filter((rule) => rule.retired).map((rule) => rule.id),
+      oldOrderPlan: Boolean(orders.purchaseOrderPaymentPlan("hkids-po-50-50"))
+    }));`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { env: { ...process.env, COMPANY_SETTINGS_PATH: path, COMPANY_NAME: "" }, encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  const seen = JSON.parse(run.stdout.trim().split("\n").at(-1));
+  assert.equal(seen.standard, "hkids-60-20-20-2026", "the pilot's standard keeps its id");
+  assert.equal(seen.active.length, 2);
+  assert.match(seen.active[1], /^plan-50-50-/);
+  assert.deepEqual(seen.retired.sort(), ["hkids-100-exception", "hkids-40-40-20-exception", "hkids-50-30-20-exception"]);
+  assert.equal(seen.oldOrderPlan, true, "an order issued with the pilot's 50/50 is still read");
 });

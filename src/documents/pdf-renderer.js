@@ -8,6 +8,7 @@ import {
   companyLogoPath,
   documentAccent,
   embedLogo,
+  invoiceBankLine,
   deliveryNoteReferences,
   documentTitleFor,
   invoiceUpstreamReference,
@@ -520,7 +521,8 @@ function drawPaymentTerms(w, document) {
   const termLines = instalments.length > 0
     ? instalments.map((instalment) => `${instalment.percent} % ${instalment.due} : ${formatMoney(instalment.amount)}.`)
     : document.payment.terms ? w.wrap(document.payment.terms, R - L, 9) : [];
-  const extra = (document.payment.method ? 1 : 0) + (document.note ? 1 : 0);
+  const bank = invoiceBankLine(document);
+  const extra = (document.payment.method ? 1 : 0) + (document.note ? 1 : 0) + (bank ? 1 : 0);
   const step = w.compact ? 14 : 18;
   w.ensure(28 + (termLines.length + extra) * step);
   const settlement = SETTLEMENT_WORDING[document.documentType];
@@ -532,6 +534,10 @@ function drawPaymentTerms(w, document) {
   }
   if (document.payment.method) {
     w.text(`${settlement?.method ?? "Moyen de paiement"} : ${document.payment.method}`, L, w.y, { size: 9 });
+    w.y += step;
+  }
+  if (bank) {
+    w.text(bank, L, w.y, { size: 9 });
     w.y += step;
   }
   if (document.note) {

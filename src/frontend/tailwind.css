@@ -2002,6 +2002,22 @@
     @apply self-start;
   }
 
+  .company-settings legend small {
+    @apply font-normal text-muted;
+  }
+
+  .company-settings label.company-check {
+    @apply flex-row items-center gap-2 font-normal text-ink;
+  }
+
+  .company-check input {
+    @apply size-4 shrink-0;
+  }
+
+  .company-plans-note {
+    @apply m-0 flex flex-col items-start gap-2 text-[12.5px] text-muted;
+  }
+
   .company-legal-preview {
     @apply m-0 text-[12.5px] text-muted;
   }

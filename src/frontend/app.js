@@ -2149,13 +2149,32 @@ function renderCompany(data) {
   if (!companyForm.contains(document.activeElement)) {
     for (const [field, value] of Object.entries(data.profile)) {
       const input = companyForm.elements[field];
-      if (input) {
+      if (input?.type === "checkbox") {
+        input.checked = value === true;
+      } else if (input) {
         input.value = Array.isArray(value) ? value.join(field === "leaders" ? ", " : "\n") : value ?? "";
       }
     }
     companyColorPicker.value = /^#[0-9a-f]{6}$/i.test(data.profile.primaryColor ?? "") ? data.profile.primaryColor : "#80a697";
   }
   document.querySelector("#company-legal").textContent = data.legalLine || "—";
+  // The bank details are the direction's: hidden from the others.
+  companyForm.querySelector("[data-confidential]").hidden = !("rib" in data.profile);
+  const plansNote = document.querySelector("#company-plans-note");
+  plansNote.replaceChildren();
+  if (data.paymentPlansPending) {
+    plansNote.append("Nouveaux échéanciers enregistrés : ils s'appliquent au prochain démarrage du cockpit. ");
+    if (data.canRestart) {
+      const apply = document.createElement("button");
+      apply.type = "button";
+      apply.className = "secondary";
+      apply.textContent = "Appliquer maintenant (le cockpit redémarre, une dizaine de secondes)";
+      apply.addEventListener("click", restartCompany);
+      plansNote.append(apply);
+    }
+  } else {
+    plansNote.textContent = "Ces échéanciers sont ceux que les documents acceptent et que les agents proposent. Un échéancier retiré reste lisible sur les documents déjà émis.";
+  }
   document.querySelector("#company-updated").textContent = data.updatedAt
     ? `Modifiée le ${formatIsoDay(data.updatedAt.slice(0, 10))} à ${data.updatedAt.slice(11, 16)}${data.updatedBy ? ` par ${data.updatedBy}` : ""}.`
     : "Fiche jamais modifiée dans le cockpit : elle reprend les réglages de l'installation.";
@@ -2170,13 +2189,17 @@ function renderCompany(data) {
 
 companyForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const fields = Object.fromEntries(["name", "shortName", "activity", "addressLines", "city", "phone", "email", "website", "ice", "if", "rc", "patente", "cnss", "tagline", "footerMention", "leaders", "primaryColor"]
+  const fields = Object.fromEntries(["name", "shortName", "activity", "addressLines", "city", "phone", "email", "website", "ice", "if", "rc", "patente", "cnss", "tagline", "footerMention", "leaders", "primaryColor", "paymentPlans", "bankName", "rib"]
+    .filter((field) => field in (companyShown ?? {}))
     .map((field) => [field, companyForm.elements[field].value.trim()]));
+  if ("printBankOnInvoices" in (companyShown ?? {})) {
+    fields.printBankOnInvoices = companyForm.elements.printBankOnInvoices.checked;
+  }
   fields.addressLines = fields.addressLines.split("\n").map((line) => line.trim()).filter(Boolean);
   fields.leaders = fields.leaders.split(",").map((name) => name.trim()).filter(Boolean);
   // Only what was changed: a mention left as it was keeps following the name.
   const shown = companyShown ?? {};
-  const changed = Object.fromEntries(Object.entries(fields).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(Array.isArray(shown[field]) ? shown[field] : String(shown[field] ?? "").trim())));
+  const changed = Object.fromEntries(Object.entries(fields).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(Array.isArray(shown[field]) || typeof shown[field] === "boolean" ? shown[field] : String(shown[field] ?? "").trim())));
   if (Object.keys(changed).length === 0) {
     showToast("Rien n'a changé dans la fiche.");
     return;
@@ -2232,6 +2255,30 @@ companyLogoRemove.addEventListener("click", async () => {
 });
 
 document.querySelector("#refresh-company").addEventListener("click", () => refreshCompany());
+
+// The cockpit starts again so that the plans saved apply; the page waits for
+// it, then reads the sheet anew.
+async function restartCompany() {
+  if (!globalThis.confirm?.("Redémarrer le cockpit pour appliquer les échéanciers ? Il est indisponible une dizaine de secondes ; un aperçu de document en cours devra être refait.")) {
+    return;
+  }
+  try {
+    await companyRequest("POST", "/api/company/restart", {});
+    showToast("Redémarrage du cockpit…");
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      const ready = await fetch("/health").then((response) => response.ok, () => false);
+      if (ready && attempt > 1) {
+        await refreshCompany();
+        showToast("Cockpit redémarré : les nouveaux échéanciers s'appliquent.");
+        return;
+      }
+    }
+    showToast("Le cockpit tarde à revenir : rechargez la page dans un instant.", "warn");
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+}
 
 async function refreshClients() {
   try {

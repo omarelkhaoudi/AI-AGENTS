@@ -947,8 +947,26 @@ sollicite (`src/security/rights.js`, réglages dans `data/droits.json`).
   quelle que soit la matrice.
 - Un compte créé dans le cockpit lui-même (sans le portail) garde ses quatre
   niveaux habituels : la matrice ne s'applique qu'aux rôles venus du portail.
-- Pas encore : le périmètre « ses propres dossiers » (un commercial qui ne
-  voit que ses clients et ses devis), prochaine étape.
+- **Périmètre** (`src/security/ownership.js`) : chaque rôle voit « toute
+  l'entreprise » ou « ses propres dossiers » ; par défaut, le commercial voit
+  ses propres dossiers, les autres rôles toute l'entreprise. Sont à une
+  personne :
+  - la fiche client dont « suivi par » la nomme, ou qu'elle a ouverte (une
+    fiche ouverte par elle porte son nom) ;
+  - le devis attribué à son nom ;
+  - le document ou la commande de l'un de ses devis ou de l'un de ses clients.
+
+  Elle est reconnue par son nom complet, son prénom ou le début de son e-mail.
+  Le reste n'existe pas pour elle (404) :
+  - sur les routes : fiches, registre des documents et son Excel, PDF et
+    téléchargements, carnet d'atelier et commandes, bilan et suivi des devis ;
+  - dans les agents : les sources qu'ils lisent sont restreintes à ses
+    dossiers, et les bilans de toute l'entreprise (ventes, marges, point
+    entreprise) ne leur sont pas proposés.
+
+  Un document émis à partir du devis d'un autre vendeur est refusé. Les
+  messageries WhatsApp et e-mail, qui ne se trient pas par vendeur, restent
+  fermées sous ce périmètre.
 
 ### Portail : l'équipe d'une entreprise et les invitations
 

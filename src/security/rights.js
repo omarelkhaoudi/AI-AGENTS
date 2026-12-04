@@ -40,6 +40,13 @@ export const ACTIONS = Object.freeze({
   envoyer: "Envoyer"
 });
 
+// What a role sees of the clients, quotes, documents and orders: those of the
+// whole company, or only its own (ownership.js).
+export const SCOPES = Object.freeze({
+  entreprise: "Toute l'entreprise",
+  propres: "Ses propres dossiers"
+});
+
 export const COMPANY_ROLE_LABELS = Object.freeze({
   owner: "Propriétaire",
   admin: "Administrateur entreprise",
@@ -79,7 +86,8 @@ export const AGENT_LABELS = Object.freeze({
 export const DEFAULT_RIGHTS = Object.freeze({
   sales: {
     modules: { clients: ["consulter", "modifier", "exporter", "envoyer"], ventes: ["consulter", "modifier", "exporter", "envoyer"], atelier: READ, marketing: READ, pilotage: READ },
-    agents: ["director", "commercial", "community_manager"]
+    agents: ["director", "commercial", "community_manager"],
+    scope: "propres"
   },
   production: {
     modules: { atelier: ["consulter", "modifier", "supprimer", "exporter", "valider"], clients: READ, ventes: READ, pilotage: READ },
@@ -184,6 +192,16 @@ const READING_TOOLS = new Set([
   "lister_plans", "lister_anomalies", "point_entreprise", "rapport_periodique", "mesurer_objectif", "verifier_coherence", "suivre_tache"
 ]);
 
+// Under « ses propres dossiers », the agents keep only the tools that read
+// a person's own records (filtered by ownership.js); the reports of the whole
+// company's sales, margins and figures are not theirs to read.
+const SCOPED_TOOLS = new Set([
+  "clients", "fiche_client", "fiche_prospect", "transmettre_prospect", "preparer_message_whatsapp",
+  "chercher_document", "consulter_document", "preparer_document", "enregistrer_relance", "chercher_catalogue", "joindre_pdf",
+  "carnet_atelier"
+]);
+const COMPANY_FIGURES = new Set(["point_entreprise", "rapport_periodique", "mesurer_objectif", "verifier_coherence"]);
+
 export function toolModule(name) {
   return MODULE_OF_TOOL.get(name) ?? "pilotage";
 }
@@ -191,7 +209,7 @@ export function toolModule(name) {
 // The matrix as the cockpit holds it: the owner's changes over the defaults.
 function rightsOf(state, role) {
   if (FULL_ROLES.includes(role)) {
-    return { modules: Object.fromEntries(Object.keys(MODULES).map((module) => [module, [...ALL_ACTIONS]])), agents: Object.keys(AGENT_LABELS) };
+    return { modules: Object.fromEntries(Object.keys(MODULES).map((module) => [module, [...ALL_ACTIONS]])), agents: Object.keys(AGENT_LABELS), scope: "entreprise" };
   }
   const base = DEFAULT_RIGHTS[role];
   if (!base) {
@@ -200,7 +218,8 @@ function rightsOf(state, role) {
   const own = state?.roles?.[role];
   return {
     modules: structuredClone(own?.modules ?? base.modules),
-    agents: [...(own?.agents ?? base.agents)]
+    agents: [...(own?.agents ?? base.agents)],
+    scope: own?.scope ?? base.scope ?? "entreprise"
   };
 }
 
@@ -217,10 +236,16 @@ export function rightsFor(state, companyRole) {
     role: companyRole,
     modules: rights.modules,
     agents: rights.agents,
+    scope: rights.scope,
+    // Held to its own clients, quotes, documents and orders.
+    ownOnly: rights.scope === "propres",
     can,
     canUseAgent: (agent) => rights.agents.includes(agent === "director" || !agent ? "director" : agent),
     allowsTool: (name) => {
       const module = toolModule(name);
+      if (rights.scope === "propres" && (COMPANY_FIGURES.has(name) || (["clients", "ventes", "atelier"].includes(module) && !SCOPED_TOOLS.has(name)))) {
+        return false;
+      }
       return can(module, "consulter") && (READING_TOOLS.has(name) || module === "pilotage" || can(module, "modifier"));
     }
   });
@@ -251,7 +276,10 @@ function readRole(role, input) {
     throw new RightsError(`Les paramètres de l'entreprise et des agents restent au propriétaire et aux administrateurs (${COMPANY_ROLE_LABELS[role]}).`, "RIGHTS_TOO_HIGH");
   }
   const agents = [...new Set(["director", ...(Array.isArray(input?.agents) ? input.agents : []).filter((agent) => Object.hasOwn(AGENT_LABELS, agent))])];
-  return { modules, agents };
+  if (input?.scope !== undefined && !Object.hasOwn(SCOPES, input.scope)) {
+    throw new RightsError(`Périmètre inconnu : ${input.scope}.`);
+  }
+  return { modules, agents, scope: input?.scope ?? DEFAULT_RIGHTS[role].scope ?? "entreprise" };
 }
 
 export const DEFAULT_RIGHTS_PATH = join(DATA_DIR, "droits.json");

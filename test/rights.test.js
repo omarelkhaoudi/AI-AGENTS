@@ -154,7 +154,8 @@ test("an agent asked by a salesperson uses only what the salesperson may see, an
 
   const offered = calls[0].tools.map((tool) => tool.name);
   assert.ok(offered.includes("clients"));
-  assert.ok(offered.includes("bilan_commercial"));
+  assert.ok(offered.includes("carnet_atelier"), "their own orders, read");
+  assert.ok(!offered.includes("bilan_commercial"), "the whole company's sales are not theirs to read");
   for (const hidden of ["bilan_caisse", "variables_paie", "equipe_rh", "rentabilite"]) {
     assert.ok(!offered.includes(hidden), `${hidden} is not offered`);
   }

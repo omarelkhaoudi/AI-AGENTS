@@ -2337,6 +2337,8 @@ async function refreshRights() {
 function renderRights() {
   const role = rightsRole.value;
   const current = rightsData.matrix[role];
+  const scope = document.querySelector("#rights-scope");
+  scope.replaceChildren(...Object.entries(rightsData.scopes ?? {}).map(([id, label]) => new Option(label, id, false, id === current.scope)));
   const modules = Object.entries(rightsData.modules).filter(([id]) => id !== "parametres");
   const actions = Object.entries(rightsData.actions);
   document.querySelector("#rights-table").innerHTML = `<thead><tr><th>Module</th>${actions.map(([, label]) => `<th class="num">${escapeHtml(label)}</th>`).join("")}</tr></thead><tbody>${modules.map(([module, label]) => `<tr><td>${escapeHtml(label)}</td>${actions.map(([action, actionLabel]) => `<td class="num"><input type="checkbox" data-module="${module}" data-action="${action}" aria-label="${escapeHtml(`${label} : ${actionLabel}`)}" ${(current.modules[module] ?? []).includes(action) ? "checked" : ""}></td>`).join("")}</tr>`).join("")}</tbody>`;
@@ -2379,7 +2381,7 @@ rightsForm.addEventListener("submit", (event) => {
     (modules[box.dataset.module] ??= []).push(box.dataset.action);
   });
   const agents = [...rightsForm.querySelectorAll("[data-agent]:checked")].map((box) => box.dataset.agent);
-  saveRights({ [rightsRole.value]: { modules, agents } }, `Droits du rôle « ${rightsData.roles[rightsRole.value]} » enregistrés : ils s'appliquent à la prochaine action de chacun.`);
+  saveRights({ [rightsRole.value]: { modules, agents, scope: document.querySelector("#rights-scope").value } }, `Droits du rôle « ${rightsData.roles[rightsRole.value]} » enregistrés : ils s'appliquent à la prochaine action de chacun.`);
 });
 
 document.querySelector("#rights-reset").addEventListener("click", () => {

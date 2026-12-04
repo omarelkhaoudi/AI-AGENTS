@@ -79,7 +79,8 @@ import { assertCapability, roleSatisfiesCapability } from "../security/authoriza
 import { DEFAULT_RATE_LIMITS, createSecurityConfig } from "../security/security-config.js";
 import { createApiTokenMaterial, hashApiTokenSecret } from "../security/api-token.js";
 import { burnPasswordCheck, hashPassword, verifyPassword } from "../security/password.js";
-import { COMPANY_ROLE_LABELS, RightsError, MODULES as RIGHT_MODULES, ACTIONS as RIGHT_ACTIONS, AGENT_LABELS as RIGHT_AGENTS, ADJUSTABLE_ROLES, createMemoryRightsBook, rightsFor, routeRight } from "../security/rights.js";
+import { createOwnership } from "../security/ownership.js";
+import { COMPANY_ROLE_LABELS, SCOPES as RIGHT_SCOPES, RightsError, MODULES as RIGHT_MODULES, ACTIONS as RIGHT_ACTIONS, AGENT_LABELS as RIGHT_AGENTS, ADJUSTABLE_ROLES, createMemoryRightsBook, rightsFor, routeRight } from "../security/rights.js";
 import { COCKPIT_ROLE_OF, PortalTokenError, createUsedTicketBook, publicKeyFrom, verifyPortalNotice, verifyPortalTicket } from "../security/portal-token.js";
 import QRCode from "qrcode";
 import {
@@ -463,7 +464,51 @@ export function buildApi({
   const rights = rightsBook ?? createMemoryRightsBook({ clock });
   // What one person may do, from their company's role; null for an account of
   // the cockpit itself.
-  const rightsSummary = (allowed) => (allowed ? { role: allowed.role, roleLabel: COMPANY_ROLE_LABELS[allowed.role] ?? allowed.role, modules: allowed.modules, agents: allowed.agents } : null);
+  const rightsSummary = (allowed) => (allowed ? { role: allowed.role, roleLabel: COMPANY_ROLE_LABELS[allowed.role] ?? allowed.role, modules: allowed.modules, agents: allowed.agents, scope: allowed.scope } : null);
+  // What one person held to « ses propres dossiers » owns (ownership.js);
+  // null for a person who sees the whole company.
+  const ownershipFor = async (principal) => {
+    const allowed = principal?.companyRole ? rightsFor(await rights.state(), principal.companyRole) : null;
+    if (!allowed?.ownOnly) {
+      return null;
+    }
+    const [list, state] = await Promise.all([clients.list(), followUps.state()]);
+    return createOwnership({ principal, clients: list, salesState: state });
+  };
+// The routes a person held to their own records reaches only for those: an
+  // order by its number, a document issued on someone else's quote. The
+  // inboxes (WhatsApp, e-mail) cannot be sorted by seller: they stay closed.
+  const outOfScope = async (request) => {
+    const pattern = request.routeOptions?.url ?? "";
+    if (pattern.startsWith("/api/whatsapp") || pattern === "/api/email" || pattern.startsWith("/api/email/")) {
+      return { status: 403, code: "NOT_IN_SCOPE", error: "Les messageries de l'entreprise ne se lisent pas avec « ses propres dossiers ». Voyez avec le responsable." };
+    }
+    const own = await ownershipFor(request.principal);
+    if (!own) {
+      return null;
+    }
+    if (pattern.startsWith("/api/workshop/:number")) {
+      const order = await workshop.order(request.params.number).catch(() => null);
+      return order && !own.ownOrder(order) ? { status: 404, code: "NOT_IN_SCOPE", error: "Commande introuvable." } : null;
+    }
+    if (pattern === "/api/documents/preview" || pattern === "/api/documents/generate") {
+      const body = request.body ?? {};
+      const quote = body.quoteReference ?? body.quoteNumber ?? null;
+      if (quote && !own.ownQuote(quote) && !own.ownClientName(body.client?.name)) {
+        return { status: 404, code: "NOT_IN_SCOPE", error: `Le devis n° ${quote} n'est pas dans vos dossiers.` };
+      }
+      if (body.replaceExisting === true && !own.ownDocument({ type: body.documentType, number: body.documentNumber, client: body.client?.name, quoteReference: quote })) {
+        return { status: 404, code: "NOT_IN_SCOPE", error: "Ce document n'est pas dans vos dossiers." };
+      }
+    }
+    if (pattern === "/api/commercial/quotes/:number/sent" || pattern === "/api/commercial/quotes/:number/follow-ups") {
+      const issued = (await hkidsDocuments.listIssued()).find((entry) => entry.type === "quote" && String(entry.number) === String(request.params.number));
+      return issued && !own.ownDocument(issued) ? { status: 404, code: "NOT_IN_SCOPE", error: "Devis introuvable." } : null;
+    }
+    return null;
+  };
+  // A record outside the person's own is answered as if it did not exist.
+  const notYours = (reply, what = "Introuvable.") => reply.code(404).send({ error: what, details: { code: "NOT_IN_SCOPE" } });
   const rightsOfPrincipal = async (principal) => (principal?.companyRole ? rightsFor(await rights.state(), principal.companyRole) : null);
   const stock = stockBook ?? createMemoryStockBook({ clock });
   const budgets = budgetBook ?? createMemoryBudgetBook({ clock });
@@ -1072,6 +1117,15 @@ export function buildApi({
             details: { code: "RIGHTS_DENIED", module: right.module, action: right.action }
           });
         }
+        // « Ses propres dossiers » (ownership.js): what is not the person's is
+        // answered as if it did not exist.
+        if (allowed.ownOnly) {
+          const refusal = await outOfScope(request);
+          if (refusal) {
+            await auditSecurityEvent(repository, { type: "authorization_denied", actorUserId: request.principal.userId, resourceType: "endpoint", resourceId: routeIdentifier(request), metadata: { code: "NOT_IN_SCOPE" } });
+            return reply.code(refusal.status).send({ error: refusal.error, details: { code: refusal.code } });
+          }
+        }
       }
     });
 
@@ -1656,8 +1710,10 @@ export function buildApi({
 
     app.get("/api/workshop", readRouteOptions(), async (request, reply) => {
       try {
-        const orders = await workshop.book();
-        await syncAnomalies(orders);
+        const allOrders = await workshop.book();
+        await syncAnomalies(allOrders);
+        const own = await ownershipFor(request.principal);
+        const orders = own ? allOrders.filter((order) => own.ownOrder(order)) : allOrders;
         return { orders, qualityGrid: { ...(await qualityGrid.grid()), canDecide: seesConfidential(request) } };
       } catch (error) {
         return sendDomainError(reply, "Workshop book unavailable.", error);
@@ -2105,14 +2161,18 @@ export function buildApi({
       const from = isoDay(typeof request.query?.from === "string" ? request.query.from : "") ?? `${month}-01`;
       const to = isoDay(typeof request.query?.to === "string" ? request.query.to : "") ?? `${month}-${String(last).padStart(2, "0")}`;
       try {
-        const [issued, state, orders] = await Promise.all([hkidsDocuments.listIssued(), followUps.state(), workshop.book()]);
-        await syncAnomalies(orders);
+        const [allIssued, state, allOrders] = await Promise.all([hkidsDocuments.listIssued(), followUps.state(), workshop.book()]);
+        await syncAnomalies(allOrders);
+        // A person held to their own records reads their own sales only.
+        const own = await ownershipFor(request.principal);
+        const issued = own ? allIssued.filter((entry) => own.ownDocument(entry)) : allIssued;
+        const orders = own ? allOrders.filter((order) => own.ownOrder(order)) : allOrders;
         const [rules, records] = await Promise.all([followUps.rules(), improvement.state()]);
         return {
           report: salesReport(issued, state, { from, to, today, days: followUps.days, workshopOrders: orders }),
           quotes: await quoteStages(issued, state),
           // The commercial alerts still open; they are followed in Amélioration.
-          alerts: records.anomalies.filter((anomaly) => anomaly.source === "commercial" && (anomaly.task ? anomaly.task.status !== "cloturee" : anomaly.status !== "levee")).reverse(),
+          alerts: own ? [] : records.anomalies.filter((anomaly) => anomaly.source === "commercial" && (anomaly.task ? anomaly.task.status !== "cloturee" : anomaly.status !== "levee")).reverse(),
           rules,
           ruleLimits: COMMERCIAL_RULE_LIMITS
         };
@@ -2134,7 +2194,12 @@ export function buildApi({
         return reply.code(400).send({ error: "Le début de la période est après sa fin.", details: { code: "PERIOD_INVALID" } });
       }
       try {
-        const [issued, state, entries, prospects] = await Promise.all([hkidsDocuments.listIssued(), followUps.state(), cashRecords.entries(), social.prospects({ limit: 5000 }).catch(() => [])]);
+        const [allIssued, state, allEntries, allProspects] = await Promise.all([hkidsDocuments.listIssued(), followUps.state(), cashRecords.entries(), social.prospects({ limit: 5000 }).catch(() => [])]);
+        const own = await ownershipFor(request.principal);
+        const issued = own ? allIssued.filter((entry) => own.ownDocument(entry)) : allIssued;
+        const ownNumbers = new Set(issued.map((entry) => `${entry.type}:${entry.number}`));
+        const entries = own ? allEntries.filter((entry) => own.ownQuote(entry.quoteNumber) || ownNumbers.has(`purchase_order:${entry.orderNumber}`)) : allEntries;
+        const prospects = own ? [] : allProspects;
         return {
           report: commercialReport({ issued, followUps: state, entries, prospects, from, to, today, days: followUps.days }),
           axes: REPORT_AXES,
@@ -2727,7 +2792,8 @@ export function buildApi({
 
     app.get("/api/clients", readRouteOptions(), async (request) => {
       const view = await clientViews();
-      const found = searchClients(await clients.list(), typeof request.query?.q === "string" ? request.query.q : "");
+      const own = await ownershipFor(request.principal);
+      const found = searchClients(await clients.list(), typeof request.query?.q === "string" ? request.query.q : "").filter((client) => !own || own.ownClient(client));
       return {
         clients: found.map((client) => {
           const { history, quotes, orders, invoices, ...summary } = view(client);
@@ -2740,7 +2806,12 @@ export function buildApi({
 
     app.get("/api/clients/:reference", readRouteOptions(), async (request, reply) => {
       try {
-        return { client: (await clientViews())(await clients.get(request.params.reference)) };
+        const client = await clients.get(request.params.reference);
+        const own = await ownershipFor(request.principal);
+        if (own && !own.ownClient(client)) {
+          return notYours(reply, "Fiche introuvable.");
+        }
+        return { client: (await clientViews())(client) };
       } catch (error) {
         return clientError(reply, error);
       }
@@ -2749,7 +2820,12 @@ export function buildApi({
     app.post("/api/clients", writeRouteOptions(), async (request, reply) => {
       try {
         const by = request.principal.userId ?? "direction";
-        const client = await clients.add({ ...clientFields(request.body), by });
+        const fields = clientFields(request.body);
+        // A sheet opened by a person held to their own clients is theirs.
+        if (await ownershipFor(request.principal) && !fields.seller) {
+          fields.seller = request.principal.name ?? "";
+        }
+        const client = await clients.add({ ...fields, by });
         await teamFeed.log({ agent: "commercial", kind: "client", text: `Fiche C-${String(client.number).padStart(3, "0")} ouverte : ${client.name}.`, ref: `client:${client.number}`, by });
         return reply.code(201).send({ client: (await clientViews())(client) });
       } catch (error) {
@@ -2759,6 +2835,10 @@ export function buildApi({
 
     app.patch("/api/clients/:reference", writeRouteOptions(), async (request, reply) => {
       try {
+        const own = await ownershipFor(request.principal);
+        if (own && !own.ownClient(await clients.get(request.params.reference))) {
+          return notYours(reply, "Fiche introuvable.");
+        }
         const client = await clients.update(request.params.reference, { ...clientFields(request.body), by: request.principal.userId ?? "direction" });
         return { client: (await clientViews())(client) };
       } catch (error) {
@@ -2768,6 +2848,10 @@ export function buildApi({
 
     app.post("/api/clients/:reference/notes", writeRouteOptions(), async (request, reply) => {
       try {
+        const own = await ownershipFor(request.principal);
+        if (own && !own.ownClient(await clients.get(request.params.reference))) {
+          return notYours(reply, "Fiche introuvable.");
+        }
         const client = await clients.note(request.params.reference, typeof request.body?.note === "string" ? request.body.note : "", { by: request.principal.userId ?? "direction" });
         return reply.code(201).send({ client: (await clientViews())(client) });
       } catch (error) {
@@ -3450,6 +3534,7 @@ export function buildApi({
       modules: RIGHT_MODULES,
       actions: RIGHT_ACTIONS,
       agents: RIGHT_AGENTS,
+      scopes: RIGHT_SCOPES,
       updatedAt: (await rights.state()).updatedAt ?? null
     });
     app.get("/api/rights", decisionRouteOptions(), async (_request, reply) => {
@@ -3606,6 +3691,8 @@ export function buildApi({
           confidential: seesConfidential(request),
           // The agents use only the tools of the modules this person opens.
           rights: await rightsOfPrincipal(request.principal),
+          // « Ses propres dossiers »: the agents read the person's own records only.
+          ownership: await ownershipFor(request.principal),
           // To one agent directly (CDC section 2), rather than the Director.
           agent: typeof request.body?.agent === "string" && request.body.agent !== "" ? request.body.agent : null,
           author: request.principal.name ?? ""
@@ -3801,14 +3888,16 @@ export function buildApi({
     // or dates; each with the file of its client's folder.
     app.get("/api/documents/register", readRouteOptions(), async (request, reply) => {
       const query = request.query ?? {};
-      const documents = await withQuoteStages(await archive.search({ client: query.client ?? "", number: query.number ?? "", type: query.type ?? "", from: query.from ?? "", to: query.to ?? "" }));
+      const own = await ownershipFor(request.principal);
+      const documents = (await withQuoteStages(await archive.search({ client: query.client ?? "", number: query.number ?? "", type: query.type ?? "", from: query.from ?? "", to: query.to ?? "" }))).filter((entry) => !own || own.ownDocument(entry));
       return reply.send({ dir: archive.dir, documents: documents.map((entry) => ({ ...entry, frenchDate: frenchDate(entry.date) })) });
     });
 
     // The register as searched, in Excel: the figures are those of the documents.
     app.get("/api/documents/register.xlsx", readRouteOptions(), async (request, reply) => {
       const query = request.query ?? {};
-      const documents = await withQuoteStages(await archive.search({ client: query.client ?? "", number: query.number ?? "", type: query.type ?? "", from: query.from ?? "", to: query.to ?? "" }));
+      const own = await ownershipFor(request.principal);
+      const documents = (await withQuoteStages(await archive.search({ client: query.client ?? "", number: query.number ?? "", type: query.type ?? "", from: query.from ?? "", to: query.to ?? "" }))).filter((entry) => !own || own.ownDocument(entry));
       const bytes = await renderXlsx({
         title: "Registre des documents H-KIDS",
         sheetName: "Registre",
@@ -3830,7 +3919,8 @@ export function buildApi({
 
     app.get("/api/documents/register/:stem/pdf", readRouteOptions(), async (request, reply) => {
       const found = await archive.pdf(String(request.params.stem));
-      if (!found) {
+      const own = found ? await ownershipFor(request.principal) : null;
+      if (!found || (own && !own.ownDocument(found.entry))) {
         return reply.code(404).send({ error: "Ce document n'est pas dans le registre, ou son PDF manque." });
       }
       return reply
@@ -3842,6 +3932,14 @@ export function buildApi({
     app.get("/api/documents/:id/download", readRouteOptions(), async (request, reply) => {
       try {
         const download = await hkidsDocuments.download(request.params.id);
+        const own = await ownershipFor(request.principal);
+        if (own && download.metadata.uploadedById !== request.principal.userId) {
+          const meta = download.metadata.metadata ?? {};
+          const issued = (await hkidsDocuments.listIssued()).find((entry) => entry.type === meta.documentType && String(entry.number) === String(meta.documentNumber));
+          if (!issued || !own.ownDocument(issued)) {
+            return notYours(reply, "Document introuvable.");
+          }
+        }
         const name = download.metadata.name ?? "document";
         return reply
           .type(download.metadata.mimeType ?? "application/octet-stream")

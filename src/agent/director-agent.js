@@ -27,7 +27,7 @@ import { AUTOMATION_TOOL_NAMES, CREATE_AUTOMATION_TOOL, LIST_AUTOMATIONS_TOOL, r
 import { createMemoryHrBook } from "./hr-book.js";
 import { createMemoryAdminBook } from "./admin-book.js";
 import { ADMIN_TOOLS, ADMIN_TOOL_NAMES, adminTools, runAdminTool } from "./admin-tools.js";
-import { createMemoryClientBook } from "./client-book.js";
+import { createMemoryClientBook, ClientBookError } from "./client-book.js";
 import { CLIENT_TOOLS, CLIENT_TOOL_NAMES, clientTools, runClientTool } from "./client-tools.js";
 import { QUALITY_RESULTS, createMemoryQualityGridBook } from "./quality-control.js";
 import { DIRECTOR_HR_TOOLS, HR_TOOL_NAMES, hrTools, runHrTool } from "./hr-tools.js";
@@ -1077,7 +1077,9 @@ export function createDirectorAgent({
     // instead of the Director; null or "director" for the Director.
     // rights: what the person's company role opens (security/rights.js); the
     // agents then use only the tools of those modules. Null: everything.
-    async chat({ message, photos = [], files = [], conversationId = null, userId = null, confidential = true, channel = "cockpit", agent = null, author = "", rights = null } = {}) {
+    // ownership: for a person held to « ses propres dossiers », what is theirs
+    // (security/ownership.js); the agents then read only that.
+    async chat({ message, photos = [], files = [], conversationId = null, userId = null, confidential = true, channel = "cockpit", agent = null, author = "", rights = null, ownership = null } = {}) {
       const direct = agent && agent !== "director" ? String(agent) : null;
       if (direct && !SPECIALISTS[direct]) {
         throw new DirectorAgentError(`Agent inconnu : ${direct}.`, "AGENT_UNKNOWN");
@@ -1125,6 +1127,9 @@ export function createDirectorAgent({
       const outcome = freshOutcome(conversationPhotos);
       const context = baseContext(outcome, userId, confidential !== false);
       context.rights = rights;
+      if (ownership) {
+        scopeContext(context, ownership);
+      }
       if (direct) {
         const reply = await directMessage(direct, typed, previous?.items ?? [], { context, author });
         items.push({ role: "assistant", content: reply });
@@ -1333,6 +1338,78 @@ function outputText(response) {
     .trim();
 }
 
+// « Ses propres dossiers »: the sources the agents read are narrowed to the
+// person's own records, so that no tool, however it asks, reaches another's
+// clients, quotes, documents or orders.
+function scopeContext(context, own) {
+  const all = context.workshop;
+  context.workshop = Object.freeze({
+    ...all,
+    order: async (number) => {
+      const order = await all.order(number);
+      return order && own.ownOrder(order) ? order : null;
+    },
+    book: async () => (await all.book()).filter((order) => own.ownOrder(order))
+  });
+  const documents = context.documentService;
+  const issuedOwn = async (type, number) => {
+    const entry = (await documents.listIssued()).find((other) => other.type === type && String(other.number) === String(number));
+    return Boolean(entry) && own.ownDocument(entry);
+  };
+  context.documentService = new Proxy(documents, {
+    get(target, key) {
+      if (key === "listIssued") {
+        return async () => (await target.listIssued()).filter((entry) => own.ownDocument(entry));
+      }
+      if (key === "readIssued" || key === "readIssuedPdf") {
+        return async (type, number, ...rest) => ((await issuedOwn(type, number)) ? target[key](type, number, ...rest) : null);
+      }
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    }
+  });
+  const archive = context.archive;
+  context.archive = new Proxy(archive, {
+    get(target, key) {
+      if (key === "search") {
+        return async (query) => (await target.search(query)).filter((entry) => own.ownDocument(entry));
+      }
+      if (key === "pdf") {
+        return async (stem) => {
+          const found = await target.pdf(stem);
+          return found && own.ownDocument(found.entry) ? found : null;
+        };
+      }
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    }
+  });
+  const sheets = context.books?.clients;
+  if (sheets) {
+    const mine = async (who) => {
+      const client = await sheets.get(who);
+      if (!own.ownClient(client)) {
+        throw new ClientBookError("Aucune fiche ne correspond dans vos dossiers : je n'ai pas l'information.", "CLIENT_NOT_FOUND");
+      }
+      return client;
+    };
+    context.books = Object.freeze({
+      ...context.books,
+      clients: Object.freeze({
+        ...sheets,
+        list: async (...args) => (await sheets.list(...args)).filter((client) => own.ownClient(client)),
+        get: mine,
+        update: async (who, fields) => sheets.update((await mine(who)).number, fields),
+        note: async (who, ...rest) => sheets.note((await mine(who)).number, ...rest),
+        remove: async (who, ...rest) => sheets.remove((await mine(who)).number, ...rest),
+        // A sheet opened by the person is theirs.
+        add: async (fields) => sheets.add({ ...fields, seller: fields.seller || [...own.keys][0] || "" })
+      })
+    });
+  }
+  context.ownership = own;
+}
+
 // A list of refused tools that also refuses what the person's rights do not
 // open: read with includes(), as the agents' toolset reads it.
 function personForbids(list, rights) {
@@ -1492,8 +1569,12 @@ async function runTool(call, context) {
 
 // Builds the document exactly as the documents panel would send it, then asks
 // the document service for the same preview a person would get.
-async function prepareDocument(args, { documentService, clock, outcome, books }, preparedBy = null) {
+async function prepareDocument(args, { documentService, clock, outcome, books, ownership = null }, preparedBy = null) {
   const documentType = DOCUMENT_TYPES[args.type];
+  // A person held to their own records works on their own quotes only.
+  if (ownership && text(args.reference_devis) && !ownership.ownQuote(text(args.reference_devis)) && !ownership.ownClientName(text(args.client_nom))) {
+    return { ok: false, erreur: `Le devis n° ${text(args.reference_devis)} n'est pas dans les dossiers de la personne qui demande : je n'ai pas l'information.` };
+  }
   if (!documentType) {
     return { ok: false, erreur: "Type de document inconnu." };
   }

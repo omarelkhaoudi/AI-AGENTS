@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { PDFDocument, rgb } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
-import { companyLogoPath } from "./hkids-template.js";
+import { companyLogoPath, documentAccent, embedLogo as embedLogoBytes } from "./hkids-template.js";
 import { resolveDocumentFontPath } from "./pdf-renderer.js";
 import { createQuotePresentation } from "./quote-presentation.js";
 
@@ -27,7 +27,8 @@ const MARGIN = 40;
 const INK = rgb(0.09, 0.13, 0.16);
 const MUTED = rgb(0.4, 0.44, 0.48);
 const RULE = rgb(0.78, 0.8, 0.83);
-const HEADER_FILL = rgb(0.5, 0.65, 0.59);
+// The company's main colour, read when the quote is drawn.
+const headerFill = () => rgb(...documentAccent());
 
 // Column widths, left to right, summing to the printable width.
 const COLUMN_WIDTHS = Object.freeze([196, 34, 40, 78, 68, 99]);
@@ -36,7 +37,7 @@ const BOTTOM_LIMIT = 96;
 
 async function embedLogo(pdf) {
   try {
-    return await pdf.embedJpg(await readFile(companyLogoPath()));
+    return await embedLogoBytes(pdf, await readFile(companyLogoPath()));
   } catch {
     // A missing logo is not a reason to refuse a quote. Everything else on the
     // page is still true.
@@ -141,7 +142,7 @@ export async function renderQuotePdf(quote, {
   // --- lines ----------------------------------------------------------------
   function drawTableHeader() {
     ensure(ROW_HEIGHT + 4);
-    page.drawRectangle({ x: MARGIN, y: y - 4, width: printable, height: ROW_HEIGHT, color: HEADER_FILL });
+    page.drawRectangle({ x: MARGIN, y: y - 4, width: printable, height: ROW_HEIGHT, color: headerFill() });
     let x = MARGIN;
     view.columns.forEach((label, index) => {
       drawCell(page, label, {

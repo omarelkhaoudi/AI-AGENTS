@@ -6,6 +6,8 @@ import { DELIVERY_NOTE_PROFILES, HKIDS_DOCUMENT_TYPES } from "./document-schema.
 import {
   HKIDS_FIXED_IDENTITY,
   companyLogoPath,
+  documentAccent,
+  embedLogo,
   deliveryNoteReferences,
   documentTitleFor,
   invoiceUpstreamReference,
@@ -118,8 +120,9 @@ const CONTENT_BOTTOM = 770;
 // The tighter layout also lets the content run a little closer to the footer.
 const COMPACT_CONTENT_BOTTOM = 780;
 
+// green: the company's main colour (its sheet), read when a document is drawn.
 const COLORS = Object.freeze({
-  green: rgb(0x80 / 255, 0xa6 / 255, 0x97 / 255),
+  get green() { return rgb(...documentAccent()); },
   ink: rgb(0x17 / 255, 0x21 / 255, 0x29 / 255),
   gray: rgb(0x66 / 255, 0x71 / 255, 0x7a / 255),
   line: rgb(0xcc / 255, 0xd3 / 255, 0xd8 / 255),
@@ -231,7 +234,7 @@ async function drawDocument(document, files, { compact }) {
   pdf.setAuthor(HKIDS_FIXED_IDENTITY.shortName);
   const font = await pdf.embedFont(files.font, { subset: true });
   const bold = await pdf.embedFont(files.bold, { subset: true });
-  const logo = await pdf.embedJpg(files.logo);
+  const logo = await embedLogo(pdf, files.logo);
   const writer = createWriter(pdf, document, { font, bold, logo, compact });
 
   drawFirstPageHeader(writer, document);

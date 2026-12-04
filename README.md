@@ -857,6 +857,39 @@ Deux réglages du `.env` la complètent, et n'apparaissent qu'une fois remplis :
   arrêtée, un export de moins de 7 jours existe et lui a été remis, et
   l'identifiant est retapé. Voir `docs/DEPLOIEMENT-ORACLE.md`.
 
+### Paramètres de l'entreprise (la fiche)
+
+La vue **Entreprise** du cockpit (menu « Plus » sur téléphone) tient la fiche
+de l'entreprise, dans `data/entreprise.json` (cahier des charges plateforme,
+sections 3 à 6). La direction seule la modifie ; les autres la lisent.
+
+- **Ce qu'elle contient** : raison sociale, nom commercial, activité,
+  adresse (3 lignes), ville, téléphone, e-mail, site, identifiants (ICE à 15
+  chiffres, IF, RC, patente, CNSS), ligne au-dessus des signatures, mention de
+  pied de page, prénoms de la direction, couleur principale.
+- **Le logo** : PNG ou JPEG, 1 Mo au plus, 80 × 40 pixels au moins ; le vrai
+  type est vérifié, pas le nom du fichier. Il est gardé à côté de la fiche
+  (`data/entreprise-logo.png` ou `.jpg`) et imprimé à ses proportions.
+- **Ce qui la suit** : les prochains devis, bons de commande, factures, bons
+  de livraison, avoirs et reçus (PDF et Word), les notes PDF, les consignes des
+  agents et les pages du cockpit. Ils la lisent à jour, sans redémarrer. Les
+  documents déjà émis ne changent pas.
+- **Un champ vide** reprend la valeur de l'installation (`COMPANY_*`, celle de
+  H-KIDS pour le pilote). Tant que la fiche n'a jamais été enregistrée, tout
+  reste exactement comme avant. Seuls les champs modifiés sont enregistrés :
+  une mention laissée telle quelle suit le nouveau nom.
+- **La couleur** colore les bandeaux des documents. Une teinte trop claire pour
+  le texte blanc est refusée.
+- **Émission bloquée** : aucun document n'est émis tant que la fiche n'a pas de
+  raison sociale, d'adresse, d'ICE et d'e-mail ou de téléphone. L'aperçu le
+  dit (`companyMissing`) et l'émission est refusée
+  (`COMPANY_PROFILE_INCOMPLETE`) ; rien n'est inventé à leur place.
+- Le nom des fichiers de documents garde son étiquette d'origine (`HKIDS`
+  pour le pilote) : un nouveau nom ne cache pas les documents déjà émis.
+- Chaque modification est au journal d'audit (`company_profile_changed`).
+- Pas encore réglables dans la fiche : les échéanciers de paiement, la devise,
+  la TVA et les coordonnées bancaires (prochaine étape).
+
 ### Portail : l'équipe d'une entreprise et les invitations
 
 Le portail (`npm run platform:start`) est l'endroit où chacun a son compte et

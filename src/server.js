@@ -16,6 +16,8 @@ import { createFileClientBook } from "./agent/client-book.js";
 import { createFileStockBook } from "./agent/stock-book.js";
 import { createFileBudgetBook } from "./agent/budget-book.js";
 import { createFileCapacityBook } from "./agent/workshop-capacity.js";
+import { DEFAULT_SETTINGS_PATH, createCompanySettingsBook } from "./company/company-settings.js";
+import { applyCompanySettings } from "./company/company-profile.js";
 import { createFileQualityGridBook } from "./agent/quality-control.js";
 import { createFileReportBook } from "./agent/periodic-reports.js";
 import { createFileSubscriptionBook } from "./agent/subscription-book.js";
@@ -107,6 +109,8 @@ const hrBook = createFileHrBook();
 const adminBook = createFileAdminBook();
 // The clients' and prospects' sheets (data/clients.json).
 const clientBook = createFileClientBook();
+// The company's sheet, applied to the cockpit each time it is saved.
+const companySettingsBook = createCompanySettingsBook({ path: process.env.COMPANY_SETTINGS_PATH?.trim() || DEFAULT_SETTINGS_PATH, apply: applyCompanySettings });
 const stockBook = createFileStockBook();
 const budgetBook = createFileBudgetBook();
 const reportBook = createFileReportBook();
@@ -119,7 +123,7 @@ const subscriptionBook = createFileSubscriptionBook();
 // DocumentsH-KIDS Administratif unless HKIDS_ARCHIVE_DIR says where.
 const archiveDir = process.env.HKIDS_ARCHIVE_DIR?.trim() || DEFAULT_ARCHIVE_DIR;
 
-const app = buildApi({ repository, companyId: process.env.HKIDS_COMPANY_ID?.trim() || "hkids", config, toolRegistry, planStore, conversationStore, workshopStore, designProfileBook, aiUsageBook, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, stockBook, budgetBook, capacityBook, qualityGridBook, reportBook, subscriptionBook, autoAnalyseAnomalies, whatsAppStore, emailOutbox, socialStore, agentConfigStore, automationBook, archiveDir });
+const app = buildApi({ repository, companyId: process.env.HKIDS_COMPANY_ID?.trim() || "hkids", config, toolRegistry, planStore, conversationStore, workshopStore, designProfileBook, aiUsageBook, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, companySettingsBook, stockBook, budgetBook, capacityBook, qualityGridBook, reportBook, subscriptionBook, autoAnalyseAnomalies, whatsAppStore, emailOutbox, socialStore, agentConfigStore, automationBook, archiveDir });
 
 // Every half hour, the workshop book is read for steps that became late, and
 // the quotes for follow-ups that became due.

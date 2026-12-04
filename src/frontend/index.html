@@ -128,6 +128,10 @@
             <button type="button" class="nav-item max-md:hidden" data-view="team">
               <svg class="i" aria-hidden="true"><use href="#i-users"/></svg><span class="nav-label">Équipe IA</span>
             </button>
+            <button type="button" class="nav-item max-md:hidden" data-view="company">
+              <svg class="i" aria-hidden="true"><use href="#i-layout"/></svg><span class="nav-label">Entreprise</span>
+              <span class="nav-badge" id="company-count" hidden>0</span>
+            </button>
             <p class="nav-caption mx-3 mt-5 mb-1.5 text-[10.5px] font-semibold tracking-[0.14em] text-muted uppercase max-md:hidden">Saisie manuelle</p>
             <button type="button" class="nav-item max-md:hidden" data-view="documents">
               <svg class="i" aria-hidden="true"><use href="#i-file"/></svg><span class="nav-label">Documents</span>
@@ -155,6 +159,7 @@
             <button type="button" class="sheet-item" data-view="clients"><svg class="i" aria-hidden="true"><use href="#i-users"/></svg>Clients</button>
             <button type="button" class="sheet-item" data-view="admin"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Administratif</button>
             <button type="button" class="sheet-item" data-view="team"><svg class="i" aria-hidden="true"><use href="#i-users"/></svg>Équipe IA</button>
+            <button type="button" class="sheet-item" data-view="company"><svg class="i" aria-hidden="true"><use href="#i-layout"/></svg>Entreprise</button>
             <button type="button" class="sheet-item" data-view="documents"><svg class="i" aria-hidden="true"><use href="#i-file"/></svg>Documents</button>
             <button type="button" class="sheet-item" data-view="quotes"><svg class="i" aria-hidden="true"><use href="#i-receipt"/></svg>Devis</button>
             <button type="button" class="sheet-item" data-view="file"><svg class="i" aria-hidden="true"><use href="#i-package"/></svg>Dossier</button>
@@ -570,6 +575,67 @@
           </details>
           <div id="improvement-stats" class="stat-tiles stat-tiles-4" role="group" aria-label="Filtrer"></div>
           <div id="improvement-list" class="plans-list"></div>
+        </section>
+
+        <!-- Paramètres de l'entreprise -->
+        <section class="view flex animate-rise flex-col gap-6" data-view-panel="company" hidden aria-labelledby="company-title">
+          <header class="view-head">
+            <h2 id="company-title" class="visually-hidden">Paramètres de l'entreprise</h2>
+            <p>La fiche de l'entreprise : ce que chaque nouveau devis, bon de commande, facture et bon de livraison imprime, et ce que les agents savent d'elle. Les documents déjà émis ne changent pas. Seule la direction la modifie.</p>
+            <button type="button" class="secondary" id="refresh-company"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Rafraîchir</button>
+          </header>
+          <div id="company-missing" aria-live="polite"></div>
+          <section class="panel company-logo-panel" aria-labelledby="company-logo-title">
+            <div class="panel-heading">
+              <div>
+                <h2 id="company-logo-title"><svg class="i" aria-hidden="true"><use href="#i-image"/></svg>Logo</h2>
+                <p>Le logo imprimé en haut des documents. PNG ou JPEG, 1 Mo au plus, 80 × 40 pixels au moins. Sans logo importé, les documents gardent celui de l'installation.</p>
+              </div>
+            </div>
+            <div class="company-logo">
+              <img id="company-logo-img" alt="Logo imprimé sur les documents">
+              <div class="company-logo-actions" id="company-logo-actions">
+                <label class="button secondary">Importer un logo<input type="file" id="company-logo-input" accept="image/png,image/jpeg" hidden></label>
+                <button type="button" class="secondary" id="company-logo-remove" hidden>Retirer le logo importé</button>
+              </div>
+            </div>
+          </section>
+          <form id="company-form" class="company-settings">
+            <fieldset>
+              <legend>Identité</legend>
+              <label>Raison sociale<input name="name" required maxlength="160"></label>
+              <label>Nom commercial<input name="shortName" maxlength="80"></label>
+              <label class="wide">Activité <small>ce que les agents disent de l'entreprise</small><input name="activity" maxlength="200"></label>
+            </fieldset>
+            <fieldset>
+              <legend>Coordonnées</legend>
+              <label class="wide">Adresse <small>une ligne par ligne imprimée, 3 au plus</small><textarea name="addressLines" rows="3" maxlength="400"></textarea></label>
+              <label>Ville<input name="city" maxlength="80"></label>
+              <label>Téléphone<input name="phone" maxlength="40" inputmode="tel"></label>
+              <label>E-mail<input name="email" type="email" maxlength="160"></label>
+              <label>Site<input name="website" maxlength="120" placeholder="www.exemple.ma"></label>
+            </fieldset>
+            <fieldset>
+              <legend>Identifiants (Maroc)</legend>
+              <label>ICE <small>15 chiffres</small><input name="ice" maxlength="15" inputmode="numeric" pattern="[0-9]{15}"></label>
+              <label>IF<input name="if" maxlength="20" inputmode="numeric"></label>
+              <label>RC<input name="rc" maxlength="20"></label>
+              <label>Patente<input name="patente" maxlength="20" inputmode="numeric"></label>
+              <label>CNSS<input name="cnss" maxlength="20" inputmode="numeric"></label>
+              <p class="wide company-legal-preview">Ligne imprimée sous le nom : <span id="company-legal"></span></p>
+            </fieldset>
+            <fieldset>
+              <legend>Documents</legend>
+              <label class="wide">Ligne au-dessus des signatures<input name="tagline" maxlength="200"></label>
+              <label class="wide">Mention en pied de page<textarea name="footerMention" rows="2" maxlength="400"></textarea></label>
+              <label class="wide">Direction <small>prénoms séparés par des virgules ; le premier signe les messages préparés</small><input name="leaders" maxlength="200"></label>
+              <label>Couleur principale <small>bandeaux des documents</small>
+                <span class="company-color"><input type="color" id="company-color-picker" aria-label="Choisir la couleur"><input name="primaryColor" maxlength="7" placeholder="#80a697"></span>
+              </label>
+            </fieldset>
+            <p class="muted text-[12.5px]" id="company-updated"></p>
+            <button type="submit" id="company-save">Enregistrer la fiche</button>
+          </form>
         </section>
 
         <section class="view flex animate-rise flex-col gap-6" data-view-panel="clients" hidden aria-labelledby="clients-title">

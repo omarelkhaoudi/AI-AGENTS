@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { FILE_TAG, isPilotCompany } from "../company/company-profile.js";
+import { FILE_TAG, isPilotCompany, missingForIssue } from "../company/company-profile.js";
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
@@ -59,16 +59,20 @@ export class HkidsDocumentService {
     const previewHash = hashPayload({ document: stripRuntimeFields(document), templateChecksum: template.checksum, replaceExisting });
     const previewToken = randomUUID();
     this.#previewTokens.set(previewToken, previewHash);
+    const missing = missingForIssue();
     return Object.freeze({
       status: "ready_for_confirmation",
       template: publicTemplateInfo(template),
       document,
       notices: dossierNotices(document, chain),
+      // What the company's sheet still lacks: the preview shows, the issue waits.
+      ...(missing.length > 0 ? { companyMissing: missing } : {}),
       previewToken
     });
   }
 
   async generate(input = {}, { createdById = null, replaceExisting = false } = {}) {
+    assertCompanyComplete();
     const { document, template, pdf, docx } = await this.#oneAtATime(() => this.#issue(input, { createdById, replaceExisting }));
 
     // Whoever follows the documents (the automations) hears of it; their
@@ -102,6 +106,7 @@ export class HkidsDocumentService {
   // write() runs alone, once the document's number and its sale were checked as
   // for a document issued here. Without a number there is nothing to check yet.
   async issueExclusively(document, write) {
+    assertCompanyComplete();
     return this.#oneAtATime(async () => {
       if (String(document.documentNumber ?? "").trim() !== "") {
         await this.#assertNumberFree(document);
@@ -575,6 +580,15 @@ const ISSUED_BY_HAND = Object.freeze(isPilotCompany() ? { [HKIDS_DOCUMENT_TYPES.
 function safeFileStem(document) {
   const prefix = FILE_PREFIXES[document.documentType] ?? "document";
   return `${prefix}_${FILE_TAG}_${document.documentNumber}_${document.date}`.replace(/[^a-zA-Z0-9_-]+/g, "_");
+}
+
+// A document carries the company's identity: none is issued while its sheet
+// lacks what a document must say (cahier des charges plateforme, section 3).
+function assertCompanyComplete() {
+  const missing = missingForIssue();
+  if (missing.length > 0) {
+    throw new DocumentGenerationError(`Document non émis : la fiche de l'entreprise est incomplète (${missing.join(", ")}). Complétez-la dans Paramètres de l'entreprise.`, "COMPANY_PROFILE_INCOMPLETE", { missing });
+  }
 }
 
 export function normalizeDocumentError(error) {

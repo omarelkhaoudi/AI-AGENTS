@@ -2088,6 +2088,151 @@ clientsDetail.addEventListener("submit", async (event) => {
   }
 });
 
+// --- Paramètres de l'entreprise ---------------------------------------------
+// The company's sheet: what the next documents print and the agents know.
+// The direction changes it; the others read it.
+const companyForm = document.querySelector("#company-form");
+const companyMissing = document.querySelector("#company-missing");
+const companyLogoImg = document.querySelector("#company-logo-img");
+const companyLogoInput = document.querySelector("#company-logo-input");
+const companyLogoRemove = document.querySelector("#company-logo-remove");
+const companyColorPicker = document.querySelector("#company-color-picker");
+let companyLogoUrl = null;
+// The sheet as last shown, to send only what the direction changed.
+let companyShown = null;
+
+async function companyRequest(method, url, body) {
+  const response = await fetch(url, {
+    method,
+    headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...(await authHeaders()) },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload.error ?? "La fiche de l'entreprise n'a pas pu être enregistrée.");
+  }
+  return payload;
+}
+
+async function refreshCompany() {
+  try {
+    renderCompany(await companyRequest("GET", "/api/company/profile"));
+  } catch (error) {
+    companyMissing.innerHTML = card("Fiche indisponible", escapeHtml(error.message), "warning");
+  }
+}
+
+async function showCompanyLogo() {
+  try {
+    const response = await fetch("/api/company/logo", { headers: await authHeaders() });
+    if (!response.ok) {
+      throw new Error();
+    }
+    if (companyLogoUrl) {
+      URL.revokeObjectURL(companyLogoUrl);
+    }
+    companyLogoUrl = URL.createObjectURL(await response.blob());
+    companyLogoImg.src = companyLogoUrl;
+  } catch {
+    companyLogoImg.removeAttribute("src");
+  }
+}
+
+function renderCompany(data) {
+  const badge = document.querySelector("#company-count");
+  badge.textContent = String(data.missing.length);
+  badge.hidden = data.missing.length === 0;
+  companyMissing.innerHTML = data.missing.length > 0
+    ? card("Fiche incomplète : aucun document ne peut être émis", `Il manque : <b>${data.missing.map(escapeHtml).join(", ")}</b>. Rien n'est inventé à leur place : complétez la fiche ci-dessous.`, "warning")
+    : "";
+  companyShown = data.profile;
+  if (!companyForm.contains(document.activeElement)) {
+    for (const [field, value] of Object.entries(data.profile)) {
+      const input = companyForm.elements[field];
+      if (input) {
+        input.value = Array.isArray(value) ? value.join(field === "leaders" ? ", " : "\n") : value ?? "";
+      }
+    }
+    companyColorPicker.value = /^#[0-9a-f]{6}$/i.test(data.profile.primaryColor ?? "") ? data.profile.primaryColor : "#80a697";
+  }
+  document.querySelector("#company-legal").textContent = data.legalLine || "—";
+  document.querySelector("#company-updated").textContent = data.updatedAt
+    ? `Modifiée le ${formatIsoDay(data.updatedAt.slice(0, 10))} à ${data.updatedAt.slice(11, 16)}${data.updatedBy ? ` par ${data.updatedBy}` : ""}.`
+    : "Fiche jamais modifiée dans le cockpit : elle reprend les réglages de l'installation.";
+  for (const element of companyForm.elements) {
+    element.disabled = !data.canDecide;
+  }
+  document.querySelector("#company-save").hidden = !data.canDecide;
+  document.querySelector("#company-logo-actions").hidden = !data.canDecide;
+  companyLogoRemove.hidden = !data.logo;
+  showCompanyLogo();
+}
+
+companyForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const fields = Object.fromEntries(["name", "shortName", "activity", "addressLines", "city", "phone", "email", "website", "ice", "if", "rc", "patente", "cnss", "tagline", "footerMention", "leaders", "primaryColor"]
+    .map((field) => [field, companyForm.elements[field].value.trim()]));
+  fields.addressLines = fields.addressLines.split("\n").map((line) => line.trim()).filter(Boolean);
+  fields.leaders = fields.leaders.split(",").map((name) => name.trim()).filter(Boolean);
+  // Only what was changed: a mention left as it was keeps following the name.
+  const shown = companyShown ?? {};
+  const changed = Object.fromEntries(Object.entries(fields).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(Array.isArray(shown[field]) ? shown[field] : String(shown[field] ?? "").trim())));
+  if (Object.keys(changed).length === 0) {
+    showToast("Rien n'a changé dans la fiche.");
+    return;
+  }
+  try {
+    document.activeElement?.blur?.();
+    const data = await companyRequest("PUT", "/api/company/profile", changed);
+    renderCompany(data);
+    showToast(data.missing.length > 0 ? `Fiche enregistrée. Il manque encore : ${data.missing.join(", ")}.` : "Fiche enregistrée : les prochains documents la reprennent.", data.missing.length > 0 ? "warn" : undefined);
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+});
+
+companyColorPicker.addEventListener("input", () => {
+  companyForm.elements.primaryColor.value = companyColorPicker.value;
+});
+
+companyLogoInput.addEventListener("change", async () => {
+  const file = companyLogoInput.files?.[0];
+  companyLogoInput.value = "";
+  if (!file) {
+    return;
+  }
+  if (file.size > 1024 * 1024) {
+    showToast("Le logo dépasse 1 Mo : réduisez-le avant de l'envoyer.", "warn");
+    return;
+  }
+  const image = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("Le fichier n'a pas pu être lu."));
+    reader.readAsDataURL(file);
+  });
+  try {
+    renderCompany(await companyRequest("POST", "/api/company/logo", { image }));
+    showToast("Logo importé : les prochains documents l'impriment.");
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+});
+
+companyLogoRemove.addEventListener("click", async () => {
+  if (!globalThis.confirm?.("Retirer le logo importé ? Les prochains documents reprendront celui de l'installation.")) {
+    return;
+  }
+  try {
+    renderCompany(await companyRequest("DELETE", "/api/company/logo"));
+    showToast("Logo importé retiré.");
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+});
+
+document.querySelector("#refresh-company").addEventListener("click", () => refreshCompany());
+
 async function refreshClients() {
   try {
     const query = new FormData(clientsSearch).get("q") ?? "";
@@ -6340,6 +6485,7 @@ const COCKPIT_VIEWS = Object.freeze({
   hr: "Équipe RH",
   admin: "Administratif",
   clients: "Clients et prospects",
+  company: "Paramètres de l'entreprise",
   stock: "Stock des matières",
   saas: "Abonnements"
 });
@@ -6347,7 +6493,7 @@ const COCKPIT_VIEWS = Object.freeze({
 // On a phone the tab bar keeps the four views of every day; the others open
 // from « Plus », which stays lit while one of them is shown. The cash of the
 // day is on the briefing's first card.
-const SHEET_VIEWS = Object.freeze(["cash", "saas", "whatsapp", "improvement", "stock", "hr", "clients", "admin", "team", "documents", "quotes", "file"]);
+const SHEET_VIEWS = Object.freeze(["cash", "saas", "whatsapp", "improvement", "stock", "hr", "clients", "admin", "team", "company", "documents", "quotes", "file"]);
 const moreButton = document.querySelector("#more-button");
 const moreSheet = document.querySelector("#more-sheet");
 
@@ -6396,6 +6542,9 @@ function showView(name) {
   }
   if (view === "clients") {
     refreshClients();
+  }
+  if (view === "company") {
+    refreshCompany();
   }
   if (view === "stock") {
     refreshStock();

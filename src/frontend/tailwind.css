@@ -1968,6 +1968,72 @@
     @apply flex cursor-pointer items-center gap-1.5 font-semibold text-brand;
   }
 
+  /* The company's sheet: one block per part, two columns on a wide screen. */
+  .company-settings {
+    @apply flex flex-col gap-4;
+  }
+
+  .company-settings fieldset {
+    @apply m-0 grid gap-3 rounded-2xl border border-line bg-surface px-4 pt-2 pb-4 md:grid-cols-2;
+  }
+
+  .company-settings legend {
+    @apply px-1 text-[13px] font-semibold text-ink;
+  }
+
+  .company-settings label {
+    @apply flex flex-col gap-1 text-[12.5px] font-semibold text-ink-2;
+  }
+
+  .company-settings label small {
+    @apply font-normal text-muted;
+  }
+
+  .company-settings input,
+  .company-settings textarea {
+    @apply font-normal;
+  }
+
+  .company-settings .wide {
+    @apply md:col-span-2;
+  }
+
+  .company-settings button[type="submit"] {
+    @apply self-start;
+  }
+
+  .company-legal-preview {
+    @apply m-0 text-[12.5px] text-muted;
+  }
+
+  .company-legal-preview span {
+    @apply break-words text-ink;
+  }
+
+  .company-color {
+    @apply flex items-center gap-2;
+  }
+
+  .company-color input[type="color"] {
+    @apply h-9 w-12 shrink-0 cursor-pointer p-0.5;
+  }
+
+  .company-logo {
+    @apply flex flex-wrap items-center gap-4;
+  }
+
+  .company-logo img {
+    @apply max-h-24 max-w-[220px] rounded-xl border border-line bg-white object-contain p-2;
+  }
+
+  .company-logo-actions {
+    @apply flex flex-wrap gap-2;
+  }
+
+  .company-logo-actions label.button {
+    @apply inline-flex cursor-pointer items-center rounded-xl border border-line px-3.5 py-2 text-[13px] font-semibold text-ink;
+  }
+
   .mail-send form {
     @apply mt-3 flex flex-col gap-2;
   }

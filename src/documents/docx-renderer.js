@@ -1,5 +1,7 @@
 import { readFile } from "node:fs/promises";
 import yazl from "yazl";
+import { COMPANY } from "../company/company-profile.js";
+import { imageSize } from "../company/company-settings.js";
 import { DELIVERY_NOTE_PROFILES, HKIDS_DOCUMENT_TYPES } from "./document-schema.js";
 import {
   HKIDS_FIXED_IDENTITY,
@@ -11,9 +13,21 @@ import {
 import { SETTLEMENT_WORDING, amountInWordsSentence, formatMoney, invoiceDiscountLabel, invoiceShowsLineTaxes } from "./pdf-renderer.js";
 import { createQuotePresentation } from "./quote-presentation.js";
 
+// The logo's part in the package and its height (EMU), set for each render.
+const LOGO_WIDTH = 1944000;
+const LOGO_HEIGHT = 1260000;
+let logoPart = { name: "hkids-logo.jpg", cy: LOGO_HEIGHT };
+
 export async function renderHkidsDocx(document) {
   const zip = new yazl.ZipFile();
   const logoBytes = await extractLogoBytes();
+  // The company's logo, PNG or JPEG, at its own proportions (the pilot's is
+  // drawn as it always was).
+  const size = logoBytes ? imageSize(logoBytes) : null;
+  logoPart = {
+    name: `hkids-logo.${size?.format === "png" ? "png" : "jpg"}`,
+    cy: size && size.width > 0 && (COMPANY.logoFile || !COMPANY.pilot) ? Math.round(LOGO_WIDTH * size.height / size.width) : LOGO_HEIGHT
+  };
   const documentXml = createDocumentXml(document);
 
   zip.addBuffer(Buffer.from(contentTypes()), "[Content_Types].xml");
@@ -22,7 +36,7 @@ export async function renderHkidsDocx(document) {
   zip.addBuffer(Buffer.from(stylesXml()), "word/styles.xml");
   zip.addBuffer(Buffer.from(documentXml), "word/document.xml");
   if (logoBytes) {
-    zip.addBuffer(logoBytes, "word/media/hkids-logo.jpg");
+    zip.addBuffer(logoBytes, `word/media/${logoPart.name}`);
   }
   zip.end();
 
@@ -324,7 +338,7 @@ function tc(value, { bold = false, shade = null, white = false, align = "left" }
 }
 
 function logo() {
-  return `<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="1944000" cy="1260000"/><wp:docPr id="1" name="Hkids logo"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="hkids-logo.jpg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdLogo"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1944000" cy="1260000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+  return `<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${LOGO_WIDTH}" cy="${logoPart.cy}"/><wp:docPr id="1" name="Hkids logo"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="${logoPart.name}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdLogo"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${LOGO_WIDTH}" cy="${logoPart.cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
 }
 
 // An override that is set to an empty string is not an override. `??` alone let
@@ -335,7 +349,7 @@ async function extractLogoBytes() {
 }
 
 function contentTypes() {
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`;
 }
 
 function rootRels() {
@@ -343,7 +357,7 @@ function rootRels() {
 }
 
 function documentRels() {
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdLogo" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/hkids-logo.jpg"/></Relationships>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdLogo" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${logoPart.name}"/></Relationships>`;
 }
 
 function stylesXml() {

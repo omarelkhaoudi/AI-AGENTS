@@ -1,7 +1,7 @@
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HKIDS_DOCUMENT_TYPE_LABELS, HKIDS_DOCUMENT_TYPES } from "./document-schema.js";
-import { COMPANY, PILOT_COMPANY, PRIVACY_MENTION } from "../company/company-profile.js";
+import { COMPANY, isPilotCompany, privacyMention } from "../company/company-profile.js";
 
 const PROJECT_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
@@ -10,14 +10,30 @@ export const HKIDS_LOGO_PATH = join(PROJECT_ROOT, "assets", "documents", "hkids-
 // never prints H-KIDS'.
 export const BLANK_LOGO_PATH = join(PROJECT_ROOT, "assets", "documents", "sans-logo.jpg");
 
-// The logo printed on the documents: HKIDS_LOGO_PATH when set (a JPEG; left
-// blank, it is not an override), else the pilot's own or the blank one.
+// The logo printed on the documents: the one the direction imported in the
+// cockpit (PNG or JPEG), else HKIDS_LOGO_PATH when set (a JPEG; left blank, it
+// is not an override), else the pilot's own or the blank one.
 export function companyLogoPath(env = process.env) {
+  if (COMPANY.logoFile) {
+    return COMPANY.logoFile;
+  }
   const configured = typeof env.HKIDS_LOGO_PATH === "string" ? env.HKIDS_LOGO_PATH.trim() : "";
   if (configured !== "") {
     return configured;
   }
-  return COMPANY === PILOT_COMPANY ? HKIDS_LOGO_PATH : BLANK_LOGO_PATH;
+  return isPilotCompany() ? HKIDS_LOGO_PATH : BLANK_LOGO_PATH;
+}
+
+// A logo's bytes put in a PDF, as the format its own bytes say.
+export function embedLogo(pdf, bytes) {
+  return bytes[0] === 0x89 && bytes[1] === 0x50 ? pdf.embedPng(bytes) : pdf.embedJpg(bytes);
+}
+
+// The main colour of the documents' bands, as red, green and blue from 0 to 1:
+// the company's own, or the green they always had.
+export function documentAccent() {
+  const hex = /^#[0-9a-f]{6}$/i.test(COMPANY.primaryColor ?? "") ? COMPANY.primaryColor : "#80a697";
+  return [1, 3, 5].map((index) => Number.parseInt(hex.slice(index, index + 2), 16) / 255);
 }
 
 // The identity printed on every document: the company of this instance
@@ -28,21 +44,22 @@ export function companyLogoPath(env = process.env) {
 // Documents used to be painted over PDF templates the company supplied. The
 // company adopted the design of its purchase orders for every document, which
 // is drawn in pdf-renderer.js, so there is no template to configure any more.
+// Read when a document is drawn: the sheet the direction saved last.
 export const HKIDS_FIXED_IDENTITY = Object.freeze({
-  companyName: COMPANY.name,
-  addressLines: COMPANY.addressLines,
-  email: COMPANY.email,
-  phone: COMPANY.phone,
-  legalLine: COMPANY.legalLine,
-  footerMention: COMPANY.footerMention,
-  privacyMention: PRIVACY_MENTION,
+  get companyName() { return COMPANY.name; },
+  get addressLines() { return COMPANY.addressLines; },
+  get email() { return COMPANY.email; },
+  get phone() { return COMPANY.phone; },
+  get legalLine() { return COMPANY.legalLine; },
+  get footerMention() { return COMPANY.footerMention; },
+  get privacyMention() { return privacyMention(COMPANY); },
   // The e-mail and phone lines, only those the company gave: never an empty
   // « Tél : ».
-  contactLines: Object.freeze([COMPANY.email ? `E-mail : ${COMPANY.email}` : "", COMPANY.phone ? `Tél : ${COMPANY.phone}` : ""].filter(Boolean)),
+  get contactLines() { return Object.freeze([COMPANY.email ? `E-mail : ${COMPANY.email}` : "", COMPANY.phone ? `Tél : ${COMPANY.phone}` : ""].filter(Boolean)); },
   // « Pour H KIDS », « Livré par H KIDS » above the company's signature.
-  signatureName: COMPANY.name,
-  shortName: COMPANY.shortName,
-  tagline: COMPANY.tagline,
+  get signatureName() { return COMPANY.name; },
+  get shortName() { return COMPANY.shortName; },
+  get tagline() { return COMPANY.tagline; },
   deliveryNoteColumns: Object.freeze(["Désignation", "Qté", "Prix unitaire HT", "Montant HT"]),
   invoiceColumns: Object.freeze(["Désignation", "Qté", "Unité", "PU HT", "TVA", "PU TTC", "Total HT", "Total TTC"]),
   columns: Object.freeze(["Désignation", "Qté", "Prix unitaire HT", "Montant HT"])

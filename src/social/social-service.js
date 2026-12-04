@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { MAX_CAPTION_LENGTH, MAX_COMMENT_REPLY_LENGTH, MAX_MESSAGE_LENGTH, SOCIAL_PLATFORMS, parseMetaWebhook } from "../integrations/meta-social.js";
-import { PRIVACY_MENTION } from "../company/company-profile.js";
+import { privacyMention } from "../company/company-profile.js";
 import { instantOfLocalSlot, localSlotOf } from "./publication-calendar.js";
 import { createPublication, markPublicationFailed, markPublicationPublished, prepareAndSubmitPublication, schedulePublication } from "./publication-service.js";
 
@@ -29,7 +29,7 @@ export function isSocialReplyApproval(approval) {
   return typeof approval?.metadata?.socialReplyId === "string" && approval.metadata.socialReplyId.length > 0;
 }
 
-export function createSocialService({ inbox, client = null, config = { configured: false, missing: [] }, repository, teamBook = null, clock = () => new Date(), privacyNotice = PRIVACY_MENTION }) {
+export function createSocialService({ inbox, client = null, config = { configured: false, missing: [] }, repository, teamBook = null, clock = () => new Date(), privacyNotice = privacyMention() }) {
   let publishing = null;
 
   // Law 09-08: a person who writes in private is told once, in the first

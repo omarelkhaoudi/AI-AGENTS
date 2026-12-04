@@ -38,6 +38,8 @@ export const AUDIT_EVENT_TYPES = Object.freeze([
   // opened again by a ticket once the portal lets them back in.
   "portal_access_revoked",
   "portal_access_reopened",
+  // The direction changed the company's sheet (names, identifiers, logo).
+  "company_profile_changed",
   "password_changed",
   "authorization_denied",
   "rate_limit_exceeded",

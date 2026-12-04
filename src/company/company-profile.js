@@ -1,10 +1,14 @@
+import { composeLegalLine, parseLegalLine, readSettingsFileSync } from "./company-settings.js";
+
 // The company a cockpit works for. Each company of the SaaS has its own
-// instance (deploy/tenants/), so its identity is read once, from that
-// instance's settings: the name and legal mentions printed on its documents,
-// what the agents are told it does, the people who run it.
+// instance (deploy/tenants/). Its identity comes from that instance's
+// settings (COMPANY_*), then from the sheet its direction keeps in the cockpit
+// (company-settings.js, data/entreprise.json), which wins: the name and legal
+// mentions printed on its documents, what the agents are told it does, the
+// people who run it. A sheet saved applies at once (applyCompanySettings).
 //
 // Every value defaults to H-KIDS, the pilot company: an instance with no
-// COMPANY_* setting behaves exactly as before.
+// COMPANY_* setting and no sheet behaves exactly as before.
 
 export const PILOT_COMPANY = Object.freeze({
   name: "H KIDS",
@@ -105,12 +109,84 @@ function tagline(shortName, activity) {
   return activity ? `${shortName} – ${activity.charAt(0).toUpperCase()}${activity.slice(1)}.` : "";
 }
 
-export const COMPANY = loadCompanyProfile();
+// What the instance's settings say, before the sheet.
+const BASE = loadCompanyProfile();
+// The pilot's instance: H-KIDS, whatever its sheet later says of its name.
+export const PILOT_INSTANCE = BASE === PILOT_COMPANY;
+const IDENTIFIERS = Object.freeze(["ice", "if", "rc", "patente", "cnss", "website"]);
+
+// The profile the sheet makes of the instance's: each field the sheet gives
+// replaces the instance's; the mentions that carried the old name carry the
+// new one.
+export function profileWithSettings(base, settings = {}) {
+  const fields = settings.fields ?? {};
+  const given = (key) => (Object.hasOwn(fields, key) ? fields[key] : undefined);
+  const name = given("name") ?? base.name;
+  const shortName = given("shortName") ?? base.shortName;
+  const identifiers = { ...parseLegalLine(base.legalLine) };
+  for (const key of IDENTIFIERS) {
+    if (given(key) !== undefined) {
+      identifiers[key] = given(key);
+    }
+  }
+  const renamed = (value) => (typeof value === "string" ? value.replaceAll(base.name, name).replaceAll(base.shortName, shortName) : value);
+  return {
+    ...base,
+    name,
+    shortName,
+    addressLines: Object.freeze([...(given("addressLines") ?? base.addressLines)]),
+    city: given("city") ?? base.city,
+    email: given("email") ?? base.email,
+    phone: given("phone") ?? base.phone,
+    website: identifiers.website,
+    identifiers: Object.freeze({ ...identifiers }),
+    legalLine: IDENTIFIERS.some((key) => given(key) !== undefined) ? composeLegalLine(identifiers) : base.legalLine,
+    activity: given("activity") ?? base.activity,
+    tagline: given("tagline") ?? renamed(base.tagline),
+    footerMention: given("footerMention") ?? renamed(base.footerMention),
+    leaders: Object.freeze([...(given("leaders") ?? base.leaders)]),
+    commercialRules: renamed(base.commercialRules),
+    primaryColor: given("primaryColor") ?? null,
+    logoFile: settings.logo?.file ?? null,
+    // The sheet changed something: the agents' texts, written for the pilot,
+    // are told the company's own words.
+    customized: Object.keys(fields).length > 0,
+    pilot: PILOT_INSTANCE
+  };
+}
+
+const SETTINGS_PATH = typeof process.env.COMPANY_SETTINGS_PATH === "string" && process.env.COMPANY_SETTINGS_PATH.trim() !== "" ? process.env.COMPANY_SETTINGS_PATH.trim() : undefined;
+const SETTINGS_AT_START = readSettingsFileSync(SETTINGS_PATH);
+
+// The company of this cockpit, the same object for its whole life: a sheet
+// saved changes its fields in place, so every reader sees the new ones.
+export const COMPANY = profileWithSettings(BASE, SETTINGS_AT_START);
+
+export function applyCompanySettings(settings) {
+  const next = profileWithSettings(BASE, settings);
+  for (const key of Object.keys(COMPANY)) {
+    if (!Object.hasOwn(next, key)) {
+      delete COMPANY[key];
+    }
+  }
+  Object.assign(COMPANY, next);
+  return COMPANY;
+}
+
+// What the instance's settings say, for the sheet first opened.
+export function baseProfile() {
+  return BASE;
+}
 
 // H-KIDS, the pilot, carries what it did before the cockpit (the numbers it
 // issued by hand); another company starts with nothing of it.
 export function isPilotCompany(company = COMPANY) {
-  return company === PILOT_COMPANY;
+  return company === PILOT_COMPANY || (company === COMPANY && PILOT_INSTANCE);
+}
+
+// The pilot as it always was: its agents' texts are written for it.
+function asPilot(company) {
+  return company === PILOT_COMPANY || (company.pilot === true && company.customized !== true);
 }
 
 // The notice the law 09-08 asks for wherever personal data is collected: who
@@ -131,14 +207,35 @@ export const PRIVACY_MENTION = privacyMention();
 // The pilot keeps HKIDS, so every file it already issued is still found;
 // another company gets its short name, in capitals and letters only.
 export function companyFileTag(company = COMPANY) {
-  if (company === PILOT_COMPANY) {
+  if (company === PILOT_COMPANY || (company === COMPANY && PILOT_INSTANCE)) {
     return "HKIDS";
   }
   const tag = company.shortName.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, "").slice(0, 16);
   return tag || "DOC";
 }
 
-export const FILE_TAG = companyFileTag();
+// Fixed for the life of the company (kept in its sheet the first time it is
+// saved): a new name never hides the files already issued.
+export const FILE_TAG = SETTINGS_AT_START.fileTag || companyFileTag(BASE);
+
+// What a document must say of its company and the sheet does not: nothing is
+// made up in its place (cahier des charges plateforme, sections 3 and 4).
+export function missingForIssue(company = COMPANY) {
+  const missing = [];
+  if (!company.name) {
+    missing.push("raison sociale");
+  }
+  if (!company.addressLines?.length) {
+    missing.push("adresse");
+  }
+  if (!/^\d{15}$/.test(company.identifiers?.ice ?? parseLegalLine(company.legalLine).ice)) {
+    missing.push("ICE");
+  }
+  if (!company.email && !company.phone) {
+    missing.push("e-mail ou téléphone");
+  }
+  return missing;
+}
 
 // « la direction (Hiba, Omar) », or « la direction » when no name is given.
 export function directionLabel(company = COMPANY) {
@@ -154,7 +251,7 @@ export function senderName(company = COMPANY) {
 // company's instance has them told about itself: its name, what it does, who
 // runs it and its commercial rules. Applied to every call to the model.
 export function brandText(text, company = COMPANY) {
-  if (company === PILOT_COMPANY || typeof text !== "string") {
+  if (asPilot(company) || typeof text !== "string") {
     return text;
   }
   const where = company.city ? ` (${company.city})` : "";
@@ -186,7 +283,7 @@ function brandPlans(text, company) {
 }
 
 export function brandPayload(payload, company = COMPANY) {
-  if (company === PILOT_COMPANY) {
+  if (asPilot(company)) {
     return payload;
   }
   return {
@@ -199,7 +296,7 @@ export function brandPayload(payload, company = COMPANY) {
 // The cockpit pages carry the pilot's name; another company's instance serves
 // them with its own.
 export function brandPage(text, company = COMPANY) {
-  if (company === PILOT_COMPANY) {
+  if (asPilot(company)) {
     return text;
   }
   return text

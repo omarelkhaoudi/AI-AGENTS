@@ -35,7 +35,9 @@ import { createMvpToolRegistry } from "../tools/mvp-tools.js";
 import { CONSISTENCY_DOMAINS, checkConsistency } from "../agent/consistency.js";
 import { PlanStoreError, createMemoryPlanStore } from "../agent/plan-store.js";
 import { ORDER_ROLE_IDS, WORKSHOP_STEPS, WorkshopError, createMemoryWorkshopStore, createWorkshop } from "../agent/workshop-book.js";
-import { COMPANY, brandPage } from "../company/company-profile.js";
+import { COMPANY, FILE_TAG, applyCompanySettings, brandPage, missingForIssue } from "../company/company-profile.js";
+import { CompanySettingsError, MAX_LOGO_BYTES, SETTING_FIELDS, createCompanySettingsBook } from "../company/company-settings.js";
+import { companyLogoPath } from "../documents/hkids-template.js";
 import { EXPORT_README, buildDataExport, exportFileName } from "../company/data-export.js";
 import { DATA_DIR } from "../agent/json-book.js";
 import { assertSeatAvailable, planFromEnv } from "../company/plans.js";
@@ -165,6 +167,8 @@ export function buildApi({
   adminBook = null,
   // The clients' and prospects' sheets (data/clients.json for the server process).
   clientBook = null,
+  // The company's own sheet (data/entreprise.json for the server process).
+  companySettingsBook = null,
   // The register of the materials in stock (data/stock.json for the server process).
   stockBook = null,
   // The direction's budgets and minimum cash (data/budgets.json for the server process).
@@ -448,6 +452,7 @@ export function buildApi({
   const hr = hrBook ?? createMemoryHrBook({ clock });
   const admin = adminBook ?? createMemoryAdminBook({ clock });
   const clients = clientBook ?? createMemoryClientBook({ clock });
+  const companySettings = companySettingsBook ?? createCompanySettingsBook({ clock, apply: applyCompanySettings });
   const stock = stockBook ?? createMemoryStockBook({ clock });
   const budgets = budgetBook ?? createMemoryBudgetBook({ clock });
   const capacity = capacityBook ?? createMemoryCapacityBook({ clock });
@@ -2785,6 +2790,76 @@ export function buildApi({
         return { mail: closed };
       } catch (error) {
         return sendAdminError(reply, error);
+      }
+    });
+
+    // --- The company's sheet (company-settings.js) -----------------------------
+    // Everyone signed in reads it; the direction changes it, and the next
+    // documents, the agents and the pages use it at once. Documents already
+    // issued keep what they printed.
+    const companyView = async (request) => {
+      const state = await companySettings.load();
+      return {
+        profile: Object.fromEntries(SETTING_FIELDS.map((field) => [field, field in (COMPANY.identifiers ?? {}) ? COMPANY.identifiers[field] : COMPANY[field] ?? ""])),
+        legalLine: COMPANY.legalLine,
+        saved: Object.keys(state.fields ?? {}),
+        logo: state.logo ? { format: state.logo.format, width: state.logo.width, height: state.logo.height, uploadedAt: state.logo.uploadedAt } : null,
+        missing: missingForIssue(),
+        updatedAt: state.updatedAt,
+        updatedBy: state.updatedBy,
+        canDecide: seesConfidential(request)
+      };
+    };
+    const sendCompanySettingsError = (reply, error, fallback) => (error instanceof CompanySettingsError
+      ? reply.code(400).send({ error: error.message, details: { code: error.code, field: error.field } })
+      : sendDomainError(reply, fallback, error));
+    app.get("/api/company/profile", readRouteOptions(), async (request, reply) => {
+      try {
+        return await companyView(request);
+      } catch (error) {
+        return sendDomainError(reply, "Company profile unavailable.", error);
+      }
+    });
+    app.put("/api/company/profile", decisionRouteOptions(), async (request, reply) => {
+      const by = request.principal.userId ?? "direction";
+      try {
+        const body = request.body && typeof request.body === "object" ? request.body : {};
+        await companySettings.update(body, { by, fileTag: FILE_TAG });
+        await auditSecurityEvent(repository, { type: "company_profile_changed", actorUserId: request.principal.userId, resourceType: "company", resourceId: companyId, metadata: { fields: Object.keys(body).filter((field) => SETTING_FIELDS.includes(field)) } });
+        await teamFeed.log({ agent: "administration", kind: "equipe", text: "Fiche de l'entreprise modifiée par la direction (cockpit) : les prochains documents la reprennent.", by });
+        return await companyView(request);
+      } catch (error) {
+        return sendCompanySettingsError(reply, error, "Company profile update failed.");
+      }
+    });
+    // The logo the documents print: the one imported, else the instance's.
+    app.get("/api/company/logo", readRouteOptions(), async (_request, reply) => {
+      try {
+        const uploaded = await companySettings.logo();
+        const bytes = uploaded?.bytes ?? await readFile(companyLogoPath());
+        const png = bytes[0] === 0x89 && bytes[1] === 0x50;
+        return reply.type(png ? "image/png" : "image/jpeg").header("Cache-Control", "private, no-store").header("X-Content-Type-Options", "nosniff").send(bytes);
+      } catch (error) {
+        return sendDomainError(reply, "Company logo unavailable.", error);
+      }
+    });
+    app.post("/api/company/logo", { ...decisionRouteOptions(), bodyLimit: Math.max(securityConfig.bodyLimitBytes, Math.ceil(MAX_LOGO_BYTES * 1.4) + 4096) }, async (request, reply) => {
+      const by = request.principal.userId ?? "direction";
+      try {
+        await companySettings.setLogo(request.body?.image, { by });
+        await auditSecurityEvent(repository, { type: "company_profile_changed", actorUserId: request.principal.userId, resourceType: "company", resourceId: companyId, metadata: { fields: ["logo"] } });
+        return reply.code(201).send(await companyView(request));
+      } catch (error) {
+        return sendCompanySettingsError(reply, error, "Company logo upload failed.");
+      }
+    });
+    app.delete("/api/company/logo", decisionRouteOptions(), async (request, reply) => {
+      try {
+        await companySettings.removeLogo();
+        await auditSecurityEvent(repository, { type: "company_profile_changed", actorUserId: request.principal.userId, resourceType: "company", resourceId: companyId, metadata: { fields: ["logo"] } });
+        return await companyView(request);
+      } catch (error) {
+        return sendDomainError(reply, "Company logo removal failed.", error);
       }
     });
 

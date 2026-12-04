@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { PDFDocument, rgb } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
-import { HKIDS_FIXED_IDENTITY } from "./hkids-template.js";
+import { HKIDS_FIXED_IDENTITY, embedLogo } from "./hkids-template.js";
 import { logoPath, resolveDocumentFontPath } from "./pdf-renderer.js";
 
 // A PDF the Director hands to the direction in the conversation: a work sheet,
@@ -29,7 +29,7 @@ export async function renderNotePdf({ title, content, date = new Date(), fontPat
   pdf.setAuthor(HKIDS_FIXED_IDENTITY.shortName);
   const font = await pdf.embedFont(await readFile(await resolveDocumentFontPath("regular", fontPath)), { subset: true });
   const bold = await pdf.embedFont(await readFile(await resolveDocumentFontPath("bold", boldFontPath)), { subset: true });
-  const logo = await pdf.embedJpg(await readFile(logoPath()));
+  const logo = await embedLogo(pdf, await readFile(logoPath()));
   const writer = createWriter(pdf, { font, bold, logo, title, date });
   writer.title(title);
   for (const block of parseBlocks(String(content ?? "").slice(0, MAX_CHARS))) {

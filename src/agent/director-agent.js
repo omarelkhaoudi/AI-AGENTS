@@ -22,7 +22,7 @@ import { createMemoryTeamBook } from "./team-book.js";
 import { createMemoryFollowUpBook } from "./sales-book.js";
 import { socialTools } from "./social-tools.js";
 import { configTools } from "./config-tools.js";
-import { COMPANY, brandPayload } from "../company/company-profile.js";
+import { COMPANY, brandPayload, isPilotCompany } from "../company/company-profile.js";
 import { AUTOMATION_TOOL_NAMES, CREATE_AUTOMATION_TOOL, LIST_AUTOMATIONS_TOOL, runAutomationTool } from "./automation-tools.js";
 import { createMemoryHrBook } from "./hr-book.js";
 import { createMemoryAdminBook } from "./admin-book.js";
@@ -117,10 +117,13 @@ const DOCUMENT_TYPES = Object.freeze({
 // company has its own (COMPANY_PAYMENT_PLANS), the first being its standard.
 const PAYMENT_RULES = COMPANY.paymentPlans
   ? Object.freeze(Object.fromEntries(COMPANY.paymentPlans.map((plan, index, all) => [all.findIndex((other) => other.key === plan.key) === index ? plan.key : `${plan.key} (${index + 1})`, plan.id])))
-  : Object.freeze({
-    "60/20/20": "hkids-60-20-20-2026",
-    "50/50": "hkids-po-50-50"
-  });
+  : isPilotCompany()
+    ? Object.freeze({
+      "60/20/20": "hkids-60-20-20-2026",
+      "50/50": "hkids-po-50-50"
+    })
+    // Another company without plans of its own has none to offer.
+    : Object.freeze({});
 const STANDARD_PLAN = Object.keys(PAYMENT_RULES)[0];
 
 const PLAN_TOOL = Object.freeze({
@@ -305,7 +308,7 @@ const DOCUMENT_TOOL = Object.freeze({
           }
         },
         caracteristiques: { type: "array", items: { type: "string" }, description: "Finitions, coloris, dimensions… (bon de commande surtout). Liste vide si aucune." },
-        conditions_paiement: { type: "string", enum: Object.keys(PAYMENT_RULES), description: COMPANY.paymentPlans ? `${STANDARD_PLAN} par défaut. ${COMPANY.paymentPlans.map((plan) => `${plan.key} = ${plan.label}`).join(" ")}` : "60/20/20 par défaut ; 50/50 seulement pour un bon de commande." },
+        conditions_paiement: { type: "string", enum: Object.keys(PAYMENT_RULES).length > 0 ? Object.keys(PAYMENT_RULES) : ["aucun échéancier fixé"], description: COMPANY.paymentPlans ? `${STANDARD_PLAN} par défaut. ${COMPANY.paymentPlans.map((plan) => `${plan.key} = ${plan.label}`).join(" ")}` : "60/20/20 par défaut ; 50/50 seulement pour un bon de commande." },
         reference_devis: { type: "string", description: "Numéro du devis lié (bon de commande fait à partir d'un devis, facture, bon de livraison). Chaîne vide si aucun." },
         reference_bl: { type: "string", description: "Numéro du bon de livraison lié (facture). Chaîne vide si aucun." },
         reference_facture: { type: "string", description: "Numéro de la facture liée : obligatoire pour un avoir (la facture qu'il corrige), possible pour un reçu de paiement. Chaîne vide sinon." },
@@ -1594,6 +1597,9 @@ async function prepareDocument(args, { documentService, clock, outcome, books, o
   if (receipt && !text(args.reference_facture) && !text(args.reference_devis)) {
     return { ok: false, erreur: "Un reçu dit ce qu'il règle : donner reference_devis (ou reference_facture). S'il manque, demande-le à la direction." };
   }
+  if (Object.keys(PAYMENT_RULES).length === 0) {
+    return { ok: false, erreur: "Aucun échéancier de paiement n'est fixé pour l'entreprise : la direction les règle dans Entreprise, Règles de vente. Aucun document n'est préparé avant." };
+  }
   const termsRule = PAYMENT_RULES[args.conditions_paiement] ?? PAYMENT_RULES[STANDARD_PLAN];
   if (!COMPANY.paymentPlans && termsRule === PAYMENT_RULES["50/50"] && !purchaseOrder) {
     return { ok: false, erreur: "Le 50/50 n'est possible que sur un bon de commande. Utiliser 60/20/20." };
@@ -1735,7 +1741,7 @@ export async function exportExcel(args, { archive, outcome, clock = () => new Da
   if (columns.length === 0) {
     return { ok: false, erreur: "Donner au moins une colonne." };
   }
-  const title = text(args.titre) || "Tableau H-KIDS";
+  const title = text(args.titre) || `Tableau ${COMPANY.shortName}`;
   const bytes = await renderXlsx({ title, columns, rows, total: args.total === true, sheetName: title });
   const name = xlsxFileName(title, clock());
   let saved = null;
@@ -1802,7 +1808,7 @@ function frenchOf(iso) {
 }
 
 export async function attachPdf(args, { archive, outcome, clock = () => new Date() }) {
-  const title = text(args.titre) || "Document H-KIDS";
+  const title = text(args.titre) || `Document ${COMPANY.shortName}`;
   const content = typeof args.contenu === "string" ? args.contenu.trim() : "";
   if (content === "") {
     return { ok: false, erreur: "Donner le contenu du document." };
@@ -2898,7 +2904,7 @@ function recordMessage(args, agent, outcome) {
 async function lookUpCatalogue(args, { loadCatalogue }) {
   const { available, catalogue } = await loadCatalogue();
   if (!available || catalogue.length === 0) {
-    return { ok: false, erreur: "Le catalogue H-KIDS n'est pas encore renseigné : demander le prix à l'utilisatrice." };
+    return { ok: false, erreur: "Le catalogue de l'entreprise n'est pas encore renseigné : demander le prix à la direction." };
   }
   const matches = searchCatalogue(catalogue, text(args.recherche));
   if (matches.length === 0) {

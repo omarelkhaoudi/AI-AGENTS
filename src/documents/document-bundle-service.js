@@ -519,7 +519,7 @@ export function validateDocumentBundle(bundle) {
       issues.push(Object.freeze({
         field: `deliverables.${entry.kind}.audience`,
         code: "DELIVERABLE_AUDIENCE_UNCONFIRMED",
-        message: `${entry.label} : destinataire à confirmer par H-KIDS (traité comme ${entry.audience} en attendant).`
+        message: `${entry.label} : destinataire à confirmer par l'entreprise (traité comme ${entry.audience} en attendant).`
       }));
     }
   }

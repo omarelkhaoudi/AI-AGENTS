@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { COMPANY } from "../company/company-profile.js";
 
 // Two-step sign-in for the hosted cockpit: after the password, a six-digit code
 // from an authenticator app on the phone (Google Authenticator, Microsoft
@@ -13,7 +14,8 @@ const STEP_SECONDS = 30;
 const DIGITS = 6;
 const DRIFT_STEPS = 1;
 export const RECOVERY_CODE_COUNT = 10;
-const ISSUER = "H-KIDS Cockpit";
+// The name the authenticator app shows: the company's cockpit.
+const issuer = () => `${COMPANY.shortName} Cockpit`;
 const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
 // 20 random bytes, the length RFC 4226 recommends, written in base32 as the
@@ -24,8 +26,8 @@ export function createTotpSecret() {
 
 // The address the app reads from the QR code.
 export function otpauthUri(secret, accountName) {
-  const label = encodeURIComponent(`${ISSUER}:${accountName}`);
-  return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(ISSUER)}&algorithm=SHA1&digits=${DIGITS}&period=${STEP_SECONDS}`;
+  const label = encodeURIComponent(`${issuer()}:${accountName}`);
+  return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer())}&algorithm=SHA1&digits=${DIGITS}&period=${STEP_SECONDS}`;
 }
 
 export function totpCode(secret, step) {

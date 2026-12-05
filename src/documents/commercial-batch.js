@@ -52,7 +52,7 @@ export const BATCH_NUMBER_RANGES = Object.freeze({
 export const BATCH_TVA_RATE = 0.2;
 
 export const BATCH_MISSING_REASONS = Object.freeze({
-  LINE_DESIGNATION: "Désignation d'article absente du test officiel H-KIDS : à fournir avant émission.",
+  LINE_DESIGNATION: "Désignation d'article absente du test officiel : à fournir avant émission.",
   LINES_UNAVAILABLE: "Dossier non constructible en l'état : ses lignes ne sont pas disponibles."
 });
 

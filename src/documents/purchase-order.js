@@ -35,7 +35,7 @@ export const HKIDS_PURCHASE_ORDER_PAYMENT_PLANS = Object.freeze([
 // (COMPANY_PAYMENT_PLANS), and those only.
 export const PURCHASE_ORDER_PAYMENT_PLANS = COMPANY.paymentPlans
   ? Object.freeze(COMPANY.paymentPlans.map((plan) => Object.freeze({ id: plan.id, label: plan.label, parts: Object.freeze(plan.parts.map((part) => Object.freeze({ percent: part.percent, due: part.condition }))) })))
-  : HKIDS_PURCHASE_ORDER_PAYMENT_PLANS;
+  : isPilotCompany() ? HKIDS_PURCHASE_ORDER_PAYMENT_PLANS : Object.freeze([]);
 
 // The plans no longer proposed (set before in the sheet, or the pilot's own
 // once replaced): an order already issued that names one is still read.

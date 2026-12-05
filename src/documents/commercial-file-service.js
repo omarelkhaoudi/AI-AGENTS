@@ -42,7 +42,7 @@ export class CommercialFileError extends Error {
 // Why a deliverable cannot be produced, said in the words a user reads.
 export const RENDERING_UNAVAILABLE_REASONS = Object.freeze({
   NO_RENDERER: "Ce livrable est modélisé mais n'a pas encore de rendu.",
-  TEMPLATE_REQUIRED: "Le gabarit officiel H-KIDS est nécessaire et n'est pas configuré."
+  TEMPLATE_REQUIRED: "Le gabarit officiel de l'entreprise est nécessaire et n'est pas configuré."
 });
 
 // Why a numbered deliverable is refused, in the same words: it would take the

@@ -24,6 +24,6 @@ export async function renderPreviewPdf(document) {
       rotate: degrees((angle * 180) / Math.PI)
     });
   }
-  pdf.setTitle(`${PREVIEW_MARK} — ${pdf.getTitle() ?? "H-KIDS"}`);
+  pdf.setTitle(`${PREVIEW_MARK} — ${pdf.getTitle() ?? "document"}`);
   return Buffer.from(await pdf.save({ useObjectStreams: false }));
 }

@@ -37,7 +37,8 @@ import { PlanStoreError, createMemoryPlanStore } from "../agent/plan-store.js";
 import { ORDER_ROLE_IDS, WORKSHOP_STEPS, WorkshopError, createMemoryWorkshopStore, createWorkshop } from "../agent/workshop-book.js";
 import { COMPANY, FILE_TAG, applyCompanySettings, brandPage, missingForIssue } from "../company/company-profile.js";
 import { CONFIDENTIAL_FIELDS, CompanySettingsError, MAX_LOGO_BYTES, SETTING_FIELDS, createCompanySettingsBook } from "../company/company-settings.js";
-import { ACTIVE_PAYMENT_SCHEDULE_RULES } from "../documents/payment-schedule.js";
+import { ACTIVE_PAYMENT_SCHEDULE_RULES, STANDARD_PAYMENT_SCHEDULE_RULE_ID } from "../documents/payment-schedule.js";
+import { PURCHASE_ORDER_PAYMENT_PLANS } from "../documents/purchase-order.js";
 import { companyLogoPath } from "../documents/hkids-template.js";
 import { EXPORT_README, buildDataExport, exportFileName } from "../company/data-export.js";
 import { DATA_DIR } from "../agent/json-book.js";
@@ -1548,7 +1549,7 @@ export function buildApi({
         confidential: seesConfidential(request)
       });
       const rows = [...journalRows(journal), ...journal.notes.map((note) => ["", "NOTE", "", "", "", note, "", ""])];
-      const bytes = await renderXlsx({ title: "Écritures comptables H-KIDS", columns: [...JOURNAL_COLUMNS], rows, total: true, sheetName: "Journal" });
+      const bytes = await renderXlsx({ title: `Écritures comptables ${COMPANY.shortName}`, columns: [...JOURNAL_COLUMNS], rows, total: true, sheetName: "Journal" });
       return reply
         .type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         .header("Content-Disposition", `attachment; filename="${xlsxFileName("ecritures comptables", clock())}"`)
@@ -3816,6 +3817,13 @@ export function buildApi({
       }
     });
 
+    // The company's plans, for the forms: the documents' and the orders'.
+    // None for a company that has not set them yet.
+    app.get("/api/documents/payment-plans", readRouteOptions(), async () => ({
+      rules: Object.values(ACTIVE_PAYMENT_SCHEDULE_RULES).map((rule) => ({ id: rule.id, label: rule.label, standard: rule.id === STANDARD_PAYMENT_SCHEDULE_RULE_ID })),
+      orderPlans: PURCHASE_ORDER_PAYMENT_PLANS.map((plan) => ({ id: plan.id, label: plan.label }))
+    }));
+
     app.get("/api/documents/purchase-orders/next-number", readRouteOptions(), async (request, reply) => {
       try {
         return reply.code(200).send({ documentNumber: await hkidsDocuments.nextPurchaseOrderNumber() });
@@ -3899,7 +3907,7 @@ export function buildApi({
       const own = await ownershipFor(request.principal);
       const documents = (await withQuoteStages(await archive.search({ client: query.client ?? "", number: query.number ?? "", type: query.type ?? "", from: query.from ?? "", to: query.to ?? "" }))).filter((entry) => !own || own.ownDocument(entry));
       const bytes = await renderXlsx({
-        title: "Registre des documents H-KIDS",
+        title: `Registre des documents ${COMPANY.shortName}`,
         sheetName: "Registre",
         columns: ["Date", "Type", "N°", "Client", "Objet", "Montant TTC", "Statut", "Fichier"],
         rows: documents.map((entry) => [frenchDate(entry.date), entry.typeLabel, entry.number, entry.client, entry.object, entry.totalTtc === null ? "" : `${entry.totalTtc.toFixed(2).replace(".", ",")} DH`, entry.status, entry.file ?? ""]),

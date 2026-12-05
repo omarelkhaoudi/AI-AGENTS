@@ -1,6 +1,7 @@
 import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { COMPANY, isPilotCompany } from "../company/company-profile.js";
 
 // The register of the documents H KIDS has issued, kept by the Administratif
 // agent (Hiba's request of 10/11/2026). It is read from the documents the
@@ -18,7 +19,8 @@ import { join } from "node:path";
 // each document and on a timer without making duplicates. A register in CSV
 // sits beside the folders, for Excel.
 
-export const DEFAULT_ARCHIVE_DIR = join(homedir(), "Documents", "H-KIDS Administratif");
+// The pilot's folder keeps its name, where its documents already are.
+export const DEFAULT_ARCHIVE_DIR = join(homedir(), "Documents", isPilotCompany() ? "H-KIDS Administratif" : `${COMPANY.shortName} Administratif`.replace(/[\\/:*?"<>|]+/g, " ").trim());
 export const REGISTER_FILE = "Registre des documents.csv";
 
 export const DOCUMENT_LABELS = Object.freeze({ quote: "Devis", purchase_order: "Bon de commande", delivery_note: "Bon de livraison", invoice: "Facture", credit_note: "Avoir", payment_receipt: "Reçu de paiement" });

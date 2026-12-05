@@ -429,6 +429,8 @@ function applyRights(rights) {
 
 function showSession({ user, demo, portalUrl, rights }) {
   applyRights(rights);
+  // The forms' plans need the session: read once it is open.
+  loadPaymentPlans();
   const name = user?.name ?? "";
   document.querySelector("#session-name").textContent = name;
   document.querySelector("#session-avatar").textContent = initials(name);
@@ -6253,7 +6255,39 @@ let lastDocumentPreview = null;
 let documentReferenceImage = "";
 
 documentType.addEventListener("change", () => applyDocumentType());
+
+// The company's plans in the two forms (documents, commercial file): its own,
+// the standard first; none until its sheet sets them.
+async function loadPaymentPlans() {
+  try {
+    const response = await fetch("/api/documents/payment-plans", { headers: await authHeaders() });
+    if (!response.ok) {
+      return;
+    }
+    const { rules, orderPlans } = await response.json();
+    const ordered = [...rules].sort((left, right) => Number(right.standard) - Number(left.standard));
+    const label = (rule) => `${rule.label.replace(/\.$/, "")}${rule.standard ? " — standard" : ""}`;
+    const manual = [...documentPaymentTermsRule.options].filter((option) => option.value === "");
+    documentPaymentTermsRule.replaceChildren(
+      ...manual,
+      ...orderPlans.map((plan) => new Option(plan.label.replace(/\.$/, ""), plan.id)),
+      ...ordered.map((rule) => new Option(label(rule), rule.id, false, rule.standard))
+    );
+    [...documentPaymentTermsRule.options].slice(manual.length, manual.length + orderPlans.length).forEach((option) => {
+      option.dataset.onlyFor = "purchase_order";
+    });
+    const fileRule = document.querySelector("#file-payment-rule");
+    if (fileRule) {
+      const none = [...fileRule.options].filter((option) => option.value === "");
+      fileRule.replaceChildren(...none, ...ordered.map((rule) => new Option(label(rule), rule.id, rule.standard, rule.standard)));
+    }
+    applyDocumentType();
+  } catch {
+    // The forms keep their manual entry; the server checks every plan anyway.
+  }
+}
 applyDocumentType();
+loadPaymentPlans();
 
 // Shows the fields of the chosen document type. A purchase order has its own
 // number series, so its next free number is asked to the server.
@@ -6736,6 +6770,10 @@ function showView(name) {
   }
   if (view === "documents") {
     refreshRegister();
+  }
+  // The company's plans, read again when a form that offers them opens.
+  if (view === "documents" || view === "file") {
+    loadPaymentPlans();
   }
   document.querySelector("#director-title").textContent = COCKPIT_VIEWS[view];
   // A view opens at its top, not where the previous one was left scrolled.

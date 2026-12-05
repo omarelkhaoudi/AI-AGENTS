@@ -881,7 +881,10 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
 - **La couleur** colore les bandeaux des documents. Une teinte trop claire pour
   le texte blanc est refusée.
 - **Émission bloquée** : aucun document n'est émis tant que la fiche n'a pas de
-  raison sociale, d'adresse, d'ICE et d'e-mail ou de téléphone. L'aperçu le
+  raison sociale, d'adresse, d'ICE et d'e-mail ou de téléphone, ni, pour une
+  autre entreprise que H-KIDS, ses propres échéanciers de paiement (ceux de
+  H-KIDS ne sont jamais ceux d'un nouveau client, et les formulaires
+  proposent les échéanciers de l'entreprise, `GET /api/documents/payment-plans`). L'aperçu le
   dit (`companyMissing`) et l'émission est refusée
   (`COMPANY_PROFILE_INCOMPLETE`) ; rien n'est inventé à leur place.
 - Le nom des fichiers de documents garde son étiquette d'origine (`HKIDS`

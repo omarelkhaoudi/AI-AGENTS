@@ -452,7 +452,7 @@ function validatePayment(payment, errors, { subscription = false } = {}) {
     return;
   }
   if (payment.termsRule && !isKnownPaymentScheduleRule(payment.termsRule)) {
-    errors.push(error("payment.termsRule", "UNKNOWN_PAYMENT_TERMS_RULE", "payment.termsRule is not an active H-KIDS payment rule."));
+    errors.push(error("payment.termsRule", "UNKNOWN_PAYMENT_TERMS_RULE", "payment.termsRule is not an active payment rule of the company."));
   }
   // The pilot's old 50/50 is refused on a quote; a company that chose 50/50
   // as its own plan prints it.
@@ -463,7 +463,7 @@ function validatePayment(payment, errors, { subscription = false } = {}) {
     errors.push(error(
       "payment.terms",
       "UNSUPPORTED_PAYMENT_TERMS",
-      `payment.terms must describe one of the approved H-KIDS plans: ${SUPPORTED_PAYMENT_PLANS.map((plan) => plan.join("/")).join(", ")}.`,
+      `payment.terms must describe one of the company's approved plans: ${SUPPORTED_PAYMENT_PLANS.map((plan) => plan.join("/")).join(", ")}.`,
       { supportedPlans: SUPPORTED_PAYMENT_PLANS.map((plan) => [...plan]) }
     ));
   }

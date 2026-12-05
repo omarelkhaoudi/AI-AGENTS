@@ -222,13 +222,13 @@ test("the served page carries the commercial file panel and its fields", async (
     assert.match(page.body, new RegExp(`id="${id}"`), id);
   }
 
-  // The four approved plans, and no fifth offered by the page.
-  for (const rule of [
-    "hkids-60-20-20-2026", "hkids-50-30-20-exception",
-    "hkids-40-40-20-exception", "hkids-100-exception"
-  ]) {
-    assert.match(page.body, new RegExp(rule), rule);
-  }
+  // The four approved plans, given to the page by the server (the company's
+  // own, never written into the page), and no fifth.
+  const plans = JSON.parse((await inject({ method: "GET", url: "/api/documents/payment-plans" })).body);
+  assert.deepEqual(plans.rules.map((rule) => rule.id), ["hkids-60-20-20-2026", "hkids-50-30-20-exception", "hkids-40-40-20-exception", "hkids-100-exception"]);
+  assert.equal(plans.rules.find((rule) => rule.standard).id, "hkids-60-20-20-2026");
+  assert.doesNotMatch(page.body, /hkids-60-20-20-2026/, "no plan written into the page");
+  assert.match((await inject({ method: "GET", url: "/app/app.js" })).body, /\/api\/documents\/payment-plans/);
 
   const script = await inject({ method: "GET", url: "/app/app.js" });
   assert.equal(script.statusCode, 200);

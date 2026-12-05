@@ -315,7 +315,7 @@ function metaError(error, status) {
   const code = Number(error?.code);
   if (code === 131047 || code === 470) {
     return new WhatsAppCloudError(
-      "Cette personne n'a pas écrit à H-KIDS depuis plus de 24 h : WhatsApp n'autorise alors qu'un modèle de message approuvé par Meta. Envoyez-le cette fois depuis votre téléphone.",
+      "Cette personne n'a pas écrit à l'entreprise depuis plus de 24 h : WhatsApp n'autorise alors qu'un modèle de message approuvé par Meta. Envoyez-le cette fois depuis votre téléphone.",
       "WHATSAPP_WINDOW_CLOSED",
       { metaCode: code }
     );

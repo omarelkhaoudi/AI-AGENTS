@@ -250,6 +250,10 @@ export function missingForIssue(company = COMPANY) {
   if (!company.email && !company.phone) {
     missing.push("e-mail ou téléphone");
   }
+  // The pilot's plans are its own: another company sets its plans first.
+  if (company !== PILOT_COMPANY && company.pilot !== true && !company.paymentPlans) {
+    missing.push(company.paymentPlansPending ? "échéanciers de paiement (enregistrés : redémarrer le cockpit pour les appliquer)" : "échéanciers de paiement");
+  }
   return missing;
 }
 

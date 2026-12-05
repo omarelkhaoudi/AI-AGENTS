@@ -78,7 +78,7 @@ export function technicalArtifacts(number, version, sheet) {
     return `<g transform="translate(30 ${i * 180 + 35})"><rect width="${p.length * scale}" height="${p.width * scale}" fill="#e5edf3" stroke="#172331"/><text y="-10">${escape(p.ref)} — ${escape(p.name)}</text><text y="135">${p.length} × ${p.width} × ${p.thickness} mm · Qté ${p.quantity}</text></g>`;
   }).join("")}</svg>`;
   // Exact cuboids in mm; an assembled view requires supplied positions.
-  const obj = ["# H-KIDS — millimetres; volumes de référence, détails d'usinage dans les DXF", `# BC ${number} FT v${version}`, sheet.parts.every((p) => p.position) ? "# Positions fournies par la fiche technique" : "# Pièces séparées : assemblage non représenté"];
+  const obj = ["# millimetres; volumes de référence, détails d'usinage dans les DXF", `# BC ${number} FT v${version}`, sheet.parts.every((p) => p.position) ? "# Positions fournies par la fiche technique" : "# Pièces séparées : assemblage non représenté"];
   let offset = 0, cursor = 0;
   for (const p of sheet.parts) {
     const pos = sheet.parts.every((part) => part.position) ? p.position : { x: cursor, y: 0, z: 0, plane: "xy" };

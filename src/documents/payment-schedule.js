@@ -83,7 +83,9 @@ const ACTIVE_RULES = COMPANY_PLANS
     const id = pilotOf(plan)?.id ?? plan.id;
     return [id, rule({ id, label: pilotOf(plan)?.label ?? plan.label, standard: plan.standard, parts: plan.parts })];
   })))
-  : PILOT_PAYMENT_SCHEDULE_RULES;
+  // The pilot's plans are the pilot's: another company without its own has
+  // none, and issues no document until its sheet sets them.
+  : isPilotCompany() ? PILOT_PAYMENT_SCHEDULE_RULES : Object.freeze({});
 
 // Plans the company no longer proposes: those it set before (its sheet keeps
 // them) and the pilot's own once replaced. A document already issued that
@@ -97,7 +99,7 @@ const RETIRED_RULES = Object.freeze(Object.fromEntries([
 export const ACTIVE_PAYMENT_SCHEDULE_RULES = ACTIVE_RULES;
 export const PAYMENT_SCHEDULE_RULES = Object.freeze({ ...RETIRED_RULES, ...ACTIVE_RULES });
 
-export const STANDARD_PAYMENT_SCHEDULE_RULE_ID = Object.keys(ACTIVE_RULES).find((id) => ACTIVE_RULES[id].standard) ?? HKIDS_ACTIVE_PAYMENT_TERMS.id;
+export const STANDARD_PAYMENT_SCHEDULE_RULE_ID = Object.keys(ACTIVE_RULES).find((id) => ACTIVE_RULES[id].standard) ?? (isPilotCompany() ? HKIDS_ACTIVE_PAYMENT_TERMS.id : null);
 
 export function paymentScheduleRule(ruleId) {
   return PAYMENT_SCHEDULE_RULES[ruleId] ?? null;
@@ -337,7 +339,7 @@ export function createPaymentSchedule({ ruleId = null, parts = null, totalTtc } 
     resolved = paymentScheduleRule(ruleId);
     if (!resolved) {
       throw new PaymentScheduleError(
-        `${ruleId} is not a known H-KIDS payment rule.`,
+        `${ruleId} is not a known payment rule of the company.`,
         "SCHEDULE_RULE_UNKNOWN",
         { ruleId, knownRules: Object.keys(PAYMENT_SCHEDULE_RULES) }
       );
@@ -360,7 +362,7 @@ export function createPaymentSchedule({ ruleId = null, parts = null, totalTtc } 
   const approved = matchingPaymentPlanRule(resolved.parts);
   if (!approved) {
     throw new PaymentScheduleError(
-      `${resolved.parts.map((part) => `${Number(part.percent)} % ${part.condition ?? ""}`.trim()).join(" ; ")} is not one of the approved H-KIDS payment plans.`,
+      `${resolved.parts.map((part) => `${Number(part.percent)} % ${part.condition ?? ""}`.trim()).join(" ; ")} is not one of the company's approved payment plans.`,
       "SCHEDULE_PLAN_NOT_SUPPORTED",
       {
         requested: resolved.parts.map((part) => ({ percent: Number(part.percent), condition: part.condition ?? "" })),

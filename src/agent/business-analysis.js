@@ -16,7 +16,8 @@ const VAT = 0.2;
 // The company's standard schedule (60 % at the order, 20 % before delivery,
 // 20 % after installation for the pilot): what is due at the order, and by the
 // delivery. An order whose client agreed otherwise is told as a hypothesis.
-const STANDARD = PAYMENT_SCHEDULE_RULES[STANDARD_PAYMENT_SCHEDULE_RULE_ID];
+// A company that has set no plan yet has no standard: nothing is assumed due.
+const STANDARD = PAYMENT_SCHEDULE_RULES[STANDARD_PAYMENT_SCHEDULE_RULE_ID] ?? Object.freeze({ parts: [], label: "aucun échéancier fixé." });
 const share = (conditions) => STANDARD.parts.filter((part) => conditions.includes(part.condition)).reduce((sum, part) => sum + Number(part.percent), 0) / 100;
 export const ON_ORDER = share(["à la commande"]);
 export const BY_DELIVERY = ON_ORDER + share(["avant livraison", "à la livraison"]);

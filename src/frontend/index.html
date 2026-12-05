@@ -386,10 +386,14 @@
               <summary><strong>Modifier la grille</strong><small class="muted">un point par ligne : intitulé — détail</small></summary>
               <form id="quality-form" class="budget-form">
                 <label for="quality-grid-text" class="visually-hidden">Points de la grille, un par ligne</label>
+                <div class="field">
+                  <label for="quality-model">Partir d'un modèle de métier</label>
+                  <select id="quality-model"></select>
+                </div>
                 <textarea id="quality-grid-text" name="points" rows="9" maxlength="8000"></textarea>
                 <div class="flex flex-wrap gap-2">
                   <button type="submit" class="secondary">Enregistrer</button>
-                  <button type="button" class="secondary" id="quality-default">Remettre la grille par défaut</button>
+                  <button type="button" class="secondary" id="quality-default">Remettre la grille du métier</button>
                 </div>
               </form>
             </details>

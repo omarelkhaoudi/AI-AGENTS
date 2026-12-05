@@ -4289,6 +4289,8 @@ const qualityPoints = document.querySelector("#quality-points");
 const qualitySettings = document.querySelector("#quality-settings");
 const qualityForm = document.querySelector("#quality-form");
 const qualityText = document.querySelector("#quality-grid-text");
+const qualityModel = document.querySelector("#quality-model");
+const gridLines = (points) => points.map((point) => (point.detail ? `${point.label} — ${point.detail}` : point.label)).join("\n");
 
 function renderQualityGrid(grid) {
   workshopView.qualityGrid = grid ?? null;
@@ -4298,9 +4300,20 @@ function renderQualityGrid(grid) {
   qualityPoints.innerHTML = grid.points.map((point) => `<li><strong>${escapeHtml(point.label)}</strong>${point.detail ? ` <small class="muted">${escapeHtml(point.detail)}</small>` : ""}</li>`).join("");
   qualitySettings.hidden = !grid.canDecide;
   if (grid.canDecide && !qualitySettings.contains(document.activeElement)) {
-    qualityText.value = grid.points.map((point) => (point.detail ? `${point.label} — ${point.detail}` : point.label)).join("\n");
+    qualityText.value = gridLines(grid.points);
+    const models = grid.models ?? [];
+    qualityModel.replaceChildren(new Option("Choisir un modèle…", ""), ...models.map((model) => new Option(`${model.label}${model.id === grid.model ? " — modèle de votre activité" : ""}`, model.id)));
   }
 }
+
+// A model fills the text, for the direction to read and change before saving.
+qualityModel.addEventListener("change", () => {
+  const model = (workshopView.qualityGrid?.models ?? []).find((entry) => entry.id === qualityModel.value);
+  if (model) {
+    qualityText.value = gridLines(model.points);
+    showToast(`Modèle « ${model.label} » chargé : relisez puis enregistrez.`);
+  }
+});
 
 async function saveQualityGrid(points) {
   try {
@@ -4327,7 +4340,7 @@ qualityForm.addEventListener("submit", (event) => {
   saveQualityGrid(points);
 });
 document.querySelector("#quality-default").addEventListener("click", () => {
-  if (globalThis.confirm?.("Remettre la grille par défaut ? Les contrôles déjà faits gardent leurs points.")) {
+  if (globalThis.confirm?.("Remettre la grille du métier de l'entreprise ? Les contrôles déjà faits gardent leurs points.")) {
     saveQualityGrid([]);
   }
 });

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { HkidsDocumentService, InMemoryRepository } from "../src/index.js";
 import { createDirectorAgent } from "../src/agent/director-agent.js";
-import { DEFAULT_QUALITY_POINTS, createFileQualityGridBook, createMemoryQualityGridBook, readQualityResults } from "../src/agent/quality-control.js";
+import { DEFAULT_QUALITY_POINTS, MAX_QUALITY_POINTS, QUALITY_GRID_MODELS, createFileQualityGridBook, createMemoryQualityGridBook, qualityModel, qualityModelFor, readQualityResults } from "../src/agent/quality-control.js";
 import { createMemoryWorkshopStore, createWorkshop } from "../src/agent/workshop-book.js";
 import { buildAuthenticatedApi } from "../test-support/api-auth.js";
 
@@ -205,4 +205,28 @@ test("told how the control went, the Director records it against the grid, and a
   assert.equal(book.steps.find((step) => step.id === "controle_qualite").status, "terminee");
   assert.equal(book.qualityControls.length, 1, "only the complete control is kept");
   assert.equal(book.qualityControls[0].by, "director");
+});
+
+test("each trade has its model grid, chosen from the company's activity", async () => {
+  const of = (activity) => qualityModelFor({ activity });
+  assert.equal(of("fabricant de mobilier sur mesure pour enfants"), "mobilier_enfant");
+  assert.equal(of("menuiserie et agencement de cuisines"), "menuiserie");
+  assert.equal(of("ferronnerie d'art et serrurerie"), "metallerie");
+  assert.equal(of("atelier de confection textile"), "confection");
+  assert.equal(of("crèche pour enfants"), "general", "children without furniture is no workshop of children's furniture");
+  assert.equal(of("cabinet de conseil"), "general");
+  assert.equal(qualityModelFor(), "mobilier_enfant", "the pilot keeps its grid");
+
+  for (const model of QUALITY_GRID_MODELS) {
+    assert.ok(model.points.length >= 5 && model.points.length <= MAX_QUALITY_POINTS, model.id);
+    assert.equal(new Set(model.points.map((point) => point.id)).size, model.points.length, `${model.id}: ids are unique`);
+  }
+  assert.ok(!qualityModel("general").points.some((point) => /enfant/i.test(point.label + point.detail)), "nothing of children in the general grid");
+
+  const book = createMemoryQualityGridBook({ clock, model: "metallerie" });
+  const grid = await book.grid();
+  assert.equal(grid.model, "metallerie");
+  assert.ok(grid.points.some((point) => point.id === "soudures"));
+  await book.set(SMALL_GRID);
+  assert.equal((await book.set([])).points.length, qualityModel("metallerie").points.length, "reset puts back the trade's grid");
 });

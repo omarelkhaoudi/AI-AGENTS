@@ -2062,7 +2062,7 @@ async function qualityControl(args, context, by) {
       return {
         ok: true,
         grille: grid.points.map((point) => `${point.label}${point.detail ? ` — ${point.detail}` : ""}`),
-        ...(grid.custom ? {} : { info: "Grille par défaut : la direction la règle dans le carnet d'atelier." }),
+        ...(grid.custom ? {} : { info: "Grille modèle du métier de l'entreprise : la direction la règle dans le carnet d'atelier." }),
         ...(order ? { bc: order.number, client: order.client, controles: order.qualityControls.map(describe), ...(order.qualityControls.length ? {} : { a_faire: "Aucun contrôle enregistré pour ce bon de commande." }) } : {})
       };
     }

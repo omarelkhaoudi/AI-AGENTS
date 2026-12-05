@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { COMPANY, isPilotCompany } from "../company/company-profile.js";
 import { DATA_DIR, createFileJsonBook, createMemoryJsonBook } from "./json-book.js";
 
 // The quality-control grid of the workshop (CDC V1, production; CDC V2,
@@ -19,7 +20,9 @@ const MAX_LABEL = 120;
 const MAX_DETAIL = 240;
 const MAX_NOTE = 500;
 
-// The grid of a children's furniture workshop, until the direction sets its own.
+const frozen = (points) => Object.freeze(points.map((point) => Object.freeze(point)));
+
+// The grid of a children's furniture workshop: the pilot's, until its direction sets its own.
 export const DEFAULT_QUALITY_POINTS = Object.freeze([
   { id: "dimensions", label: "Dimensions conformes", detail: "au plan, à la fiche technique et au devis" },
   { id: "pieces", label: "Pièces complètes", detail: "toutes les pièces, en quantité, avec leur quincaillerie" },
@@ -31,6 +34,75 @@ export const DEFAULT_QUALITY_POINTS = Object.freeze([
   { id: "emballage", label: "Propreté et emballage", detail: "propre, protégé pour le transport, notice jointe" }
 ].map((point) => Object.freeze(point)));
 
+// Model grids by trade (cahier des charges plateforme, section 13: nothing of
+// the pilot imposed on another company). A company starts from the model of
+// its activity, read in its sheet, and its direction can start again from
+// any model, then change it point by point.
+export const QUALITY_GRID_MODELS = Object.freeze([
+  Object.freeze({ id: "general", label: "Toute fabrication", points: frozen([
+    { id: "conforme_commande", label: "Conforme à la commande", detail: "dimensions, quantités, références et options du devis" },
+    { id: "complet", label: "Complet", detail: "toutes les pièces et accessoires, la notice quand il y en a une" },
+    { id: "fonctionnement", label: "Solide et fonctionnel", detail: "monté, essayé ; rien ne bouge, ne force ni ne coince" },
+    { id: "aspect", label: "Aspect et finition", detail: "sans rayure, éclat, tache ni défaut visible ; couleurs conformes" },
+    { id: "securite", label: "Sécurité", detail: "pas de bord coupant, de pièce mal fixée ni de risque à l'usage" },
+    { id: "emballage", label: "Propreté et emballage", detail: "propre, protégé pour le transport, étiqueté" }
+  ]) }),
+  Object.freeze({ id: "mobilier_enfant", label: "Mobilier pour enfants", points: DEFAULT_QUALITY_POINTS }),
+  Object.freeze({ id: "menuiserie", label: "Menuiserie et mobilier", points: frozen([
+    { id: "dimensions", label: "Dimensions conformes", detail: "au plan, à la fiche technique et au devis ; équerrage" },
+    { id: "pieces", label: "Pièces complètes", detail: "toutes les pièces, en quantité, avec leur quincaillerie" },
+    { id: "assemblage", label: "Assemblage solide", detail: "rien ne bouge ni ne grince ; vis, tourillons et collages tenus" },
+    { id: "ouvrants", label: "Portes, tiroirs et ferrures", detail: "s'ouvrent et se ferment sans forcer, réglés et alignés" },
+    { id: "chants", label: "Chants et arêtes", detail: "chants collés, arêtes poncées, sans écharde ni éclat" },
+    { id: "finition", label: "Finition", detail: "vernis, laque ou peinture sans coulure ni rayure ; teinte conforme" },
+    { id: "stabilite", label: "Stabilité", detail: "le meuble ne bascule pas ; fixation murale fournie quand il en faut une" },
+    { id: "emballage", label: "Propreté et emballage", detail: "propre, protégé pour le transport, notice jointe" }
+  ]) }),
+  Object.freeze({ id: "metallerie", label: "Métallerie et serrurerie", points: frozen([
+    { id: "dimensions", label: "Dimensions et équerrage", detail: "au plan et au devis ; aplomb et planéité" },
+    { id: "soudures", label: "Soudures", detail: "continues, sans fissure ni porosité ; meulées là où elles se voient" },
+    { id: "ebavurage", label: "Ébavurage", detail: "aucune bavure, arête vive ni pointe coupante" },
+    { id: "traitement", label: "Traitement anticorrosion", detail: "galvanisation ou primaire sur toutes les faces" },
+    { id: "peinture", label: "Peinture et thermolaquage", detail: "couche régulière, sans coulure ni manque ; teinte conforme" },
+    { id: "mecanismes", label: "Ouvrants et serrures", detail: "gonds, serrures et fermetures fonctionnent, clés fournies" },
+    { id: "fixations", label: "Fixations", detail: "pattes, platines et chevilles prévues et fournies" }
+  ]) }),
+  Object.freeze({ id: "confection", label: "Textile et confection", points: frozen([
+    { id: "mesures", label: "Mesures conformes", detail: "au patron, à la grille des tailles et à la commande" },
+    { id: "tissu", label: "Tissu", detail: "matière et coloris conformes, sans trou, tache ni défaut de tissage" },
+    { id: "coutures", label: "Coutures", detail: "droites, régulières et solides ; fils coupés" },
+    { id: "fournitures", label: "Fournitures", detail: "boutons, fermetures, élastiques posés et solides" },
+    { id: "etiquetage", label: "Étiquetage", detail: "taille, composition et entretien" },
+    { id: "repassage", label: "Repassage et pliage", detail: "repassé, plié, mis en sachet" }
+  ]) })
+]);
+
+const MODEL_WORDS = [
+  ["mobilier_enfant", /enfant|b[ée]b[ée]|kids|pu[ée]ricult/],
+  ["metallerie", /m[ée]tal|serrur|ferronn|charpente m|soudure|alumin/],
+  ["confection", /textile|confection|couture|tissu|v[êe]tement|habillement|tapisser/],
+  ["menuiserie", /menuis|[ée]b[ée]nist|mobilier|meuble|bois|agencement|cuisine/]
+];
+
+// The model of a company's activity: the pilot's grid for the pilot, the
+// first trade its activity names otherwise, and the general one when none.
+export function qualityModelFor(company = COMPANY) {
+  if (isPilotCompany(company)) {
+    return "mobilier_enfant";
+  }
+  const activity = String(company?.activity ?? "").toLowerCase();
+  const furniture = /mobilier|meuble|am[ée]nagement|menuis/.test(activity);
+  for (const [id, words] of MODEL_WORDS) {
+    if (id === "mobilier_enfant" && !furniture) continue;
+    if (words.test(activity)) return id;
+  }
+  return "general";
+}
+
+export function qualityModel(id) {
+  return QUALITY_GRID_MODELS.find((model) => model.id === id) ?? null;
+}
+
 export class QualityError extends Error {
   constructor(message, code) {
     super(message);
@@ -41,12 +113,14 @@ export class QualityError extends Error {
 
 const EMPTY = { points: null, updatedAt: null, updatedBy: null };
 
-export function createMemoryQualityGridBook({ clock = () => new Date() } = {}) {
-  return qualityGridBook(createMemoryJsonBook(EMPTY), clock);
+// model: the default grid's model id, or a function giving it; by default
+// the one of the company's activity, read each time (its sheet may change).
+export function createMemoryQualityGridBook({ clock = () => new Date(), model = () => qualityModelFor() } = {}) {
+  return qualityGridBook(createMemoryJsonBook(EMPTY), clock, model);
 }
 
-export function createFileQualityGridBook({ path = DEFAULT_QUALITY_GRID_PATH, clock = () => new Date() } = {}) {
-  return qualityGridBook(createFileJsonBook(path, EMPTY), clock);
+export function createFileQualityGridBook({ path = DEFAULT_QUALITY_GRID_PATH, clock = () => new Date(), model = () => qualityModelFor() } = {}) {
+  return qualityGridBook(createFileJsonBook(path, EMPTY), clock, model);
 }
 
 const text = (value) => (typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "");
@@ -56,20 +130,23 @@ export function pointId(label) {
   return text(label).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "point";
 }
 
-function gridOf(state) {
+function gridOf(state, modelId) {
   const custom = Array.isArray(state.points) && state.points.length > 0;
+  const model = qualityModel(modelId) ?? qualityModel("general");
   return Object.freeze({
-    points: Object.freeze((custom ? state.points : DEFAULT_QUALITY_POINTS).map((point) => Object.freeze({ ...point }))),
+    points: Object.freeze((custom ? state.points : model.points).map((point) => Object.freeze({ ...point }))),
     custom,
+    model: model.id,
     updatedAt: custom ? state.updatedAt : null,
     updatedBy: custom ? state.updatedBy : null
   });
 }
 
-function qualityGridBook(book, clock) {
+function qualityGridBook(book, clock, model) {
+  const modelId = () => (typeof model === "function" ? model() : model);
   return Object.freeze({
     async grid() {
-      return gridOf(await book.load());
+      return gridOf(await book.load(), modelId());
     },
 
     // The whole grid, in its order: [{ label, detail }]. A point keeps its id
@@ -99,7 +176,7 @@ function qualityGridBook(book, clock) {
         state.points = next.length > 0 ? next : null;
         state.updatedAt = clock().toISOString();
         state.updatedBy = text(by) || "direction";
-        return gridOf(state);
+        return gridOf(state, modelId());
       });
     }
   });

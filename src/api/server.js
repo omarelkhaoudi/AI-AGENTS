@@ -59,7 +59,7 @@ import { COMMERCIAL_RULE_LIMITS, commercialFacts, readCommercialRules } from "..
 import { createMemoryStockBook, stockFacts } from "../agent/stock-book.js";
 import { REPORT_KINDS, ReportError, composeReport, createMemoryReportBook, reportDue, reportPeriod } from "../agent/periodic-reports.js";
 import { BUDGET_CATEGORIES, BudgetBookError, budgetFacts, budgetStatus, createMemoryBudgetBook } from "../agent/budget-book.js";
-import { QualityError, createMemoryQualityGridBook } from "../agent/quality-control.js";
+import { QUALITY_GRID_MODELS, QualityError, createMemoryQualityGridBook } from "../agent/quality-control.js";
 import { CapacityError, STEP_LABELS as CAPACITY_STEP_LABELS, capacityFacts, createMemoryCapacityBook, workshopSchedule } from "../agent/workshop-capacity.js";
 import { orderMargins } from "../agent/business-analysis.js";
 import { SPECIALISTS, SPECIALIST_IDS } from "../agent/agent-team.js";
@@ -1715,20 +1715,21 @@ export function buildApi({
         await syncAnomalies(allOrders);
         const own = await ownershipFor(request.principal);
         const orders = own ? allOrders.filter((order) => own.ownOrder(order)) : allOrders;
-        return { orders, qualityGrid: { ...(await qualityGrid.grid()), canDecide: seesConfidential(request) } };
+        const canDecide = seesConfidential(request);
+        return { orders, qualityGrid: { ...(await qualityGrid.grid()), canDecide, ...(canDecide ? { models: QUALITY_GRID_MODELS } : {}) } };
       } catch (error) {
         return sendDomainError(reply, "Workshop book unavailable.", error);
       }
     });
 
     // The quality-control grid: everyone signed in reads it, the direction
-    // sets it (an empty list puts back the default grid).
+    // sets it (an empty list puts back the model grid of the company's trade).
     app.put("/api/workshop-quality-grid", decisionRouteOptions(), async (request, reply) => {
       const by = request.principal.userId ?? "direction";
       try {
         const grid = await qualityGrid.set(request.body?.points, { by });
         await teamFeed.log({ agent: "production", kind: "equipe", text: `Grille de contrôle qualité modifiée par la direction (cockpit) : ${grid.points.length} points.`, by });
-        return { qualityGrid: { ...grid, canDecide: true } };
+        return { qualityGrid: { ...grid, canDecide: true, models: QUALITY_GRID_MODELS } };
       } catch (error) {
         if (error instanceof QualityError) {
           return reply.code(400).send({ error: error.message, details: { code: error.code } });

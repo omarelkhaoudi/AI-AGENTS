@@ -1161,11 +1161,16 @@ production).
 
 - **La grille** est dans la vue Atelier (« Grille de contrôle qualité »), dans
   `data/controle-qualite.json`. Tant que la direction n'a pas fixé la sienne,
-  c'est une grille par défaut pour le mobilier enfant : dimensions, pièces
+  c'est la grille modèle du métier de l'entreprise, lu dans l'activité de sa
+  fiche : mobilier pour enfants (celle de H-KIDS : dimensions, pièces
   complètes, assemblage, arêtes adoucies, peinture et finition, sécurité
-  enfant, stabilité, propreté et emballage. Seule la direction la modifie (un
-  point par ligne : « intitulé — détail », 30 points au plus) ; « Remettre la
-  grille par défaut » la rétablit.
+  enfant, stabilité, propreté et emballage), menuiserie et mobilier,
+  métallerie et serrurerie, textile et confection, ou toute fabrication quand
+  l'activité n'en nomme aucun. Seule la direction la modifie (un point par
+  ligne : « intitulé — détail », 30 points au plus) ; elle peut partir d'un
+  autre modèle (« Partir d'un modèle de métier », qui remplit le texte à
+  relire avant d'enregistrer), et « Remettre la grille du métier » rétablit
+  celle de son activité.
 - **Un contrôle** répond à chaque point : conforme, non conforme (en disant ce
   qui ne va pas) ou sans objet, et nomme qui a contrôlé à l'atelier. Il se note
   dans la carte de la commande (panneau « Contrôle qualité », bouton « Tout

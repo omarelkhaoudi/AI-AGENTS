@@ -56,3 +56,14 @@ test("the server writes the company's own name, never the pilot's", () => {
   assert.doesNotMatch(decodeURIComponent(seen.otpauth), /H-KIDS/);
   assert.match(seen.archive, /Atlas Administratif$/);
 });
+
+test("another company checks its orders with the grid of its own trade, not the pilot's", () => {
+  const gridOf = (activity) => asCompany(`
+    const quality = await import(${src("agent/quality-control.js")});
+    const grid = await quality.createMemoryQualityGridBook().grid();
+    console.log(JSON.stringify({ model: grid.model, ids: grid.points.map((point) => point.id) }));`, activity ? { COMPANY_ACTIVITY: activity } : {});
+  const plain = gridOf();
+  assert.equal(plain.model, "general");
+  assert.ok(!plain.ids.includes("securite_enfant"), "no child safety for a company that makes no children's furniture");
+  assert.equal(gridOf("serrurerie et métallerie").model, "metallerie");
+});

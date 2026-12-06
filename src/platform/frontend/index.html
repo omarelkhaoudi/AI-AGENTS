@@ -99,6 +99,7 @@
         <ul class="companies" data-companies aria-live="polite"></ul>
         <p class="empty" data-companies-empty hidden>Vous n'êtes membre d'aucune entreprise pour l'instant. Créez la vôtre, ou demandez à son responsable de vous inviter.</p>
         <button type="button" class="secondary" data-new-company>Créer une entreprise</button>
+        <p class="links" data-admin-link hidden><a href="#/admin">Administration de la plateforme</a></p>
 
         <form class="company-form" data-form="company" novalidate hidden>
           <h2>Nouvelle entreprise</h2>
@@ -163,6 +164,68 @@
           <select id="invite-role" name="role" data-team-roles required></select>
           <p class="message" role="alert" data-message></p>
           <button type="submit">Envoyer l'invitation</button>
+        </form>
+      </section>
+
+      <section class="card" data-view="offre" hidden>
+        <nav class="links back"><a href="#/accueil">← Mes entreprises</a></nav>
+        <h1 data-offer-title>Offre</h1>
+        <p class="lead" data-offer-status></p>
+        <p class="hint" data-offer-explanation></p>
+        <p class="message" role="alert" data-offer-message></p>
+
+        <h2 class="section-title">Ce que comprend l'offre</h2>
+        <ul class="people" data-offer-current aria-live="polite"></ul>
+        <p class="hint">La consommation de l'IA du mois (coût, par agent, budget restant) se lit dans le cockpit de l'entreprise, vue Équipe IA. Aucun dépassement n'est facturé sans règle acceptée d'abord.</p>
+
+        <h2 class="section-title">Changer d'offre</h2>
+        <p class="hint">La demande part à l'administration de la plateforme, qui l'applique. Les données sont gardées ; si la nouvelle offre a moins de places, il faudra suspendre ou retirer des accès.</p>
+        <ul class="people" data-offer-others aria-live="polite"></ul>
+        <ul class="people" data-offer-requests aria-live="polite"></ul>
+      </section>
+
+      <section class="card" data-view="admin" hidden>
+        <nav class="links back"><a href="#/accueil">← Mes entreprises</a></nav>
+        <h1>Administration de la plateforme</h1>
+        <p class="lead">Les entreprises clientes et les offres. Chaque changement est noté au journal du portail.</p>
+        <p class="message" role="alert" data-admin-message></p>
+
+        <h2 class="section-title">Demandes de changement d'offre</h2>
+        <ul class="people" data-admin-requests aria-live="polite"></ul>
+        <p class="empty" data-admin-requests-empty hidden>Aucune demande.</p>
+
+        <h2 class="section-title">Travaux en attente ou en échec</h2>
+        <ul class="people" data-admin-jobs aria-live="polite"></ul>
+        <p class="empty" data-admin-jobs-empty hidden>Aucun travail en attente.</p>
+
+        <h2 class="section-title">Entreprises</h2>
+        <ul class="people" data-admin-companies aria-live="polite"></ul>
+
+        <h2 class="section-title">Offres</h2>
+        <ul class="people" data-admin-offers aria-live="polite"></ul>
+        <form class="company-form" data-form="offer" novalidate>
+          <h2>Créer ou modifier une offre</h2>
+          <p class="hint">Un champ de limite vide : sans limite. Une modification vaut pour les entreprises qui reçoivent l'offre ensuite ; une entreprise déjà sur l'offre garde ses limites jusqu'à un changement d'offre.</p>
+          <label for="offer-id">Identifiant</label>
+          <input id="offer-id" name="id" maxlength="30" pattern="[a-z][a-z0-9-]{1,29}" required>
+          <label for="offer-label">Nom</label>
+          <input id="offer-label" name="label" maxlength="60">
+          <label for="offer-agents">Agents</label>
+          <select id="offer-agents" name="agentScope" data-admin-scopes></select>
+          <label for="offer-price">Prix mensuel HT (DH)</label>
+          <input id="offer-price" name="priceMad" inputmode="numeric">
+          <label for="offer-users">Utilisateurs</label>
+          <input id="offer-users" name="maxUsers" inputmode="numeric">
+          <label for="offer-max-agents">Agents au plus</label>
+          <input id="offer-max-agents" name="maxAgents" inputmode="numeric">
+          <label for="offer-budget">Budget IA mensuel (dollars)</label>
+          <input id="offer-budget" name="aiBudgetUsd" inputmode="decimal">
+          <label for="offer-trial">Jours d'essai</label>
+          <input id="offer-trial" name="trialDays" inputmode="numeric">
+          <label for="offer-open">Proposée à la création</label>
+          <select id="offer-open" name="open"><option value="oui">Oui</option><option value="non">Non</option></select>
+          <p class="message" role="alert" data-message></p>
+          <button type="submit">Enregistrer l'offre</button>
         </form>
       </section>
     </main>

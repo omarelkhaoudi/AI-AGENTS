@@ -21,6 +21,9 @@
 #   sh scripts/tenant.sh start <slug>
 #   sh scripts/tenant.sh suspend <slug>     (unpaid subscription: read only, data kept)
 #   sh scripts/tenant.sh resume <slug>      (paid again: the cockpit works as before)
+#   sh scripts/tenant.sh plan <slug> --plan=business [--plan-label="Atelier"] \
+#        [--max-users=10] [--max-agents=none] [--ai-budget=60]
+#                                           (another offer: its limits, the data kept)
 #   sh scripts/tenant.sh delete <slug> --confirm=<slug>
 #                                           (for good: stopped first, exported within 7 days)
 #
@@ -230,6 +233,29 @@ set_suspended() {
   compose "$slug" up -d
 }
 
+# Another offer for a company (the portal's « Changement d'offre »): the
+# limits of its settings are written again and its cockpit restarted; its
+# data, its people and its documents stay as they are.
+set_plan() {
+  slug=$1
+  shift
+  check_slug "$slug"
+  env_file="$TENANTS/$slug/.env"
+  [ -f "$env_file" ] || fail "aucune entreprise « $slug »."
+  plan=$(option plan "$@")
+  case "$plan" in starter|business|enterprise) ;; *) fail "--plan=starter, business ou enterprise." ;; esac
+  grep -Ev '^HKIDS_PLAN(_LABEL|_MAX_USERS|_MAX_AGENTS|_AI_BUDGET_USD)?=' "$env_file" > "$env_file.tmp" || true
+  {
+    echo "HKIDS_PLAN=$plan"
+    for pair in plan-label:HKIDS_PLAN_LABEL max-users:HKIDS_PLAN_MAX_USERS max-agents:HKIDS_PLAN_MAX_AGENTS ai-budget:HKIDS_PLAN_AI_BUDGET_USD; do
+      value=$(option "${pair%%:*}" "$@")
+      [ -z "$value" ] || echo "${pair#*:}=$(quoted "$value")"
+    done
+  } >> "$env_file.tmp"
+  mv "$env_file.tmp" "$env_file"
+  compose "$slug" up -d
+}
+
 # A company deleted for good (CDC section 11: « suppression encadrée »).
 # Three locks: the company is stopped, an export of less than 7 days is in
 # deploy/exports (made while it ran, and handed to the company: its books and
@@ -267,6 +293,7 @@ case "$command" in
   start) [ $# -gt 0 ] || fail "identifiant manquant."; start "$1" ;;
   suspend) [ $# -gt 0 ] || fail "identifiant manquant."; set_suspended "$1" on; echo "« $1 » suspendue : lecture seule, données gardées (réactiver : sh scripts/tenant.sh resume $1)." ;;
   resume) [ $# -gt 0 ] || fail "identifiant manquant."; set_suspended "$1" off; echo "« $1 » réactivée." ;;
+  plan) [ $# -gt 0 ] || fail "identifiant manquant."; set_plan "$@"; echo "« $1 » : nouvelle offre appliquée, données gardées." ;;
   delete) [ $# -gt 0 ] || fail "identifiant manquant."; delete_tenant "$@" ;;
-  *) sed -n '2,24p' "$0"; exit 1 ;;
+  *) sed -n '2,27p' "$0"; exit 1 ;;
 esac

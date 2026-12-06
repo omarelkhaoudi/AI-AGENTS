@@ -135,6 +135,7 @@ resetForm.addEventListener("submit", async (event) => {
 document.querySelector("[data-logout]").addEventListener("click", async () => {
   await call("/api/auth/logout", {}).catch(() => {});
   account = null;
+  platformAdmin = false;
   location.hash = "#/connexion";
 });
 
@@ -191,7 +192,15 @@ async function loadCompanies() {
       team.addEventListener("click", () => {
         location.hash = `#/equipe?entreprise=${encodeURIComponent(company.slug)}`;
       });
-      item.append(team);
+      const offer = document.createElement("button");
+      offer.type = "button";
+      offer.className = "company-team";
+      offer.textContent = "Offre et facturation";
+      offer.setAttribute("aria-label", `Offre de ${company.tradeName}`);
+      offer.addEventListener("click", () => {
+        location.hash = `#/offre?entreprise=${encodeURIComponent(company.slug)}`;
+      });
+      item.append(team, offer);
     }
     return item;
   }));
@@ -498,8 +507,212 @@ document.querySelector("[data-invitation-switch]").addEventListener("click", asy
   location.hash = "#/connexion";
 });
 
+// --- The offer of a company, for its direction (screen 9) --------------------
+// Everything written with textContent only.
+const offerView = { slug: "" };
+const money = (value) => (value === null || value === undefined ? "Sur devis" : `${Number(value).toLocaleString("fr-FR")} DH/mois HT`);
+const limitText = (value, one, many) => (value === null || value === undefined ? `${many} sans limite` : `${value} ${value > 1 ? many : one}`);
+
+function row(title, lines, actions = []) {
+  const item = document.createElement("li");
+  item.className = "person";
+  const name = document.createElement("span");
+  name.className = "person-name";
+  name.textContent = title;
+  item.append(name);
+  for (const line of lines.filter(Boolean)) {
+    const meta = document.createElement("span");
+    meta.className = "person-meta";
+    meta.textContent = line;
+    item.append(meta);
+  }
+  if (actions.length > 0) {
+    const box = document.createElement("div");
+    box.className = "person-actions";
+    box.append(...actions);
+    item.append(box);
+  }
+  return item;
+}
+
+function offerLines(offer) {
+  return [
+    money(offer.priceMad),
+    [limitText(offer.maxUsers, "utilisateur", "utilisateurs"), offer.agents, offer.maxAgents === null ? null : limitText(offer.maxAgents, "agent", "agents")].filter(Boolean).join(" · "),
+    offer.aiBudgetUsd === null || offer.aiBudgetUsd === undefined ? "Usage IA sans plafond mensuel" : `Usage IA inclus : ${offer.aiBudgetUsd} $ par mois ; le Director s'arrête une fois le budget atteint, sans dépassement facturé.`
+  ];
+}
+
+function offerMessage(text, ok = false) {
+  const box = document.querySelector("[data-offer-message]");
+  box.textContent = text;
+  box.classList.toggle("ok", ok);
+}
+
+async function loadOffer(slug) {
+  const data = await call(`/api/companies/${encodeURIComponent(slug)}/offer`);
+  offerView.slug = slug;
+  document.querySelector("[data-offer-title]").textContent = `Offre · ${data.company.tradeName}`;
+  document.querySelector("[data-offer-status]").textContent = [
+    data.statusLabel,
+    data.trialEndsAt ? `essai jusqu'au ${dateFormat.format(new Date(data.trialEndsAt))}` : null,
+    data.seats.max === null ? `${data.seats.members} membre${data.seats.members > 1 ? "s" : ""}` : `${data.seats.members} membre${data.seats.members > 1 ? "s" : ""} sur ${data.seats.max} places`,
+    data.seats.invited > 0 ? `${data.seats.invited} invitation${data.seats.invited > 1 ? "s" : ""} en attente` : null
+  ].filter(Boolean).join(" · ");
+  document.querySelector("[data-offer-explanation]").textContent = data.explanation;
+  document.querySelector("[data-offer-current]").replaceChildren(data.offer ? row(data.offer.label, offerLines(data.offer)) : row("Aucune offre", ["L'administration de la plateforme en attribue une."]));
+  const asked = new Set(data.requests.map((request) => request.offerId));
+  document.querySelector("[data-offer-others]").replaceChildren(...data.offers.filter((offer) => offer.id !== data.offer?.id).map((offer) => row(offer.label, offerLines(offer), [
+    actionButton(asked.has(offer.id) ? "Demander à nouveau" : "Demander cette offre", async () => {
+      if (!confirm(`Demander l'offre ${offer.label} ? L'administration de la plateforme vous recontacte et l'applique ; rien ne change avant.`)) {
+        return;
+      }
+      try {
+        await call(`/api/companies/${encodeURIComponent(offerView.slug)}/offer-request`, { offerId: offer.id });
+        offerMessage(`Demande de l'offre ${offer.label} envoyée à l'administration de la plateforme.`, true);
+        await loadOffer(offerView.slug);
+      } catch (error) {
+        offerMessage(error.message);
+      }
+    })
+  ])));
+  const labels = new Map(data.offers.map((offer) => [offer.id, offer.label]));
+  document.querySelector("[data-offer-requests]").replaceChildren(...data.requests.slice().reverse().map((request) => row(`Demande : ${labels.get(request.offerId) ?? request.offerId}`, [`le ${dateFormat.format(new Date(request.at))}`])));
+}
+
+// --- The platform's administration (screen 11) ------------------------------
+let platformAdmin = false;
+let adminData = null;
+
+function adminMessage(text, ok = false) {
+  const box = document.querySelector("[data-admin-message]");
+  box.textContent = text;
+  box.classList.toggle("ok", ok);
+}
+
+async function adminAction(path, payload, done) {
+  try {
+    const result = await call(path, payload);
+    adminMessage(done(result), true);
+  } catch (error) {
+    adminMessage(error.message);
+  }
+  await loadAdmin().catch(() => {});
+}
+
+function companyAdminRow(company) {
+  const base = `/api/admin/companies/${encodeURIComponent(company.slug)}`;
+  const status = document.createElement("select");
+  status.setAttribute("aria-label", `État de ${company.tradeName}`);
+  if (company.status === "provisioning") {
+    status.append(new Option("En création", "provisioning", true, true));
+    status.disabled = true;
+  }
+  for (const [value, label] of Object.entries(adminData.statuses)) {
+    status.append(new Option(label, value, false, value === company.status));
+  }
+  status.addEventListener("change", () => {
+    const label = adminData.statuses[status.value];
+    if (!confirm(`Passer ${company.tradeName} à « ${label} » ? Le cockpit suit par la file des travaux.`)) {
+      status.value = company.status;
+      return;
+    }
+    adminAction(`${base}/status`, { status: status.value }, () => `${company.tradeName} : ${label}.`);
+  });
+  const offer = document.createElement("select");
+  offer.setAttribute("aria-label", `Offre de ${company.tradeName}`);
+  if (!company.offerId) {
+    offer.append(new Option("Aucune offre", "", true, true));
+  }
+  for (const entry of adminData.offers) {
+    offer.append(new Option(entry.label, entry.id, false, entry.id === company.offerId));
+  }
+  offer.disabled = company.status === "provisioning" || company.status === "terminated";
+  offer.addEventListener("change", () => {
+    const chosen = adminData.offers.find((entry) => entry.id === offer.value);
+    if (!chosen || !confirm(`Donner l'offre ${chosen.label} à ${company.tradeName} ? Son cockpit redémarre avec les nouvelles limites ; ses données sont gardées.`)) {
+      offer.value = company.offerId ?? "";
+      return;
+    }
+    adminAction(`${base}/offer`, { offerId: chosen.id }, (result) => `${company.tradeName} : offre ${chosen.label}, appliquée par la file des travaux.${result.adjustments.length ? ` À ajuster : ${result.adjustments.join(" ")}` : ""}`);
+  });
+  const actions = [status, offer];
+  if (company.status === "provisioning") {
+    actions.push(actionButton("Relancer la création", () => adminAction(`${base}/requeue`, {}, () => `Création de ${company.tradeName} remise dans la file.`)));
+  }
+  return row(company.tradeName, [
+    [company.legalName !== company.tradeName ? company.legalName : null, company.slug, company.contactEmail].filter(Boolean).join(" · "),
+    [company.statusLabel, company.offerLabel ? `offre ${company.offerLabel}` : "sans offre", company.trialEndsAt && company.status === "trial" ? `essai jusqu'au ${dateFormat.format(new Date(company.trialEndsAt))}` : null, `${company.seats.members} membre${company.seats.members > 1 ? "s" : ""}${company.seats.invited ? `, ${company.seats.invited} invité${company.seats.invited > 1 ? "s" : ""}` : ""}`].filter(Boolean).join(" · ")
+  ], actions);
+}
+
+async function loadAdmin() {
+  adminData = await call("/api/admin/overview");
+  document.querySelector("[data-admin-requests]").replaceChildren(...adminData.requests.map((request) => row(`${request.slug} demande l'offre ${request.offerLabel}`, [`le ${dateFormat.format(new Date(request.at))}`, request.note])));
+  document.querySelector("[data-admin-requests-empty]").hidden = adminData.requests.length > 0;
+  document.querySelector("[data-admin-jobs]").replaceChildren(...adminData.jobs.map((job) => row(`${job.kindLabel} · ${job.slug ?? "?"}`, [`${({ queued: "en attente", running: "en cours", failed: "en échec" })[job.status] ?? job.status} · essais ${job.attempts ?? 0}`, job.error ?? null])));
+  document.querySelector("[data-admin-jobs-empty]").hidden = adminData.jobs.length > 0;
+  document.querySelector("[data-admin-companies]").replaceChildren(...adminData.companies.map(companyAdminRow));
+  document.querySelector("[data-admin-offers]").replaceChildren(...adminData.offers.map((offer) => row(`${offer.label} (${offer.id})${offer.open ? "" : " · non proposée"}`, [...offerLines(offer), offer.trialDays > 0 ? `essai ${offer.trialDays} jours` : "sans essai"], [
+    actionButton("Modifier", () => {
+      for (const [key, value] of Object.entries({ id: offer.id, label: offer.label, agentScope: offer.agentScope, priceMad: offer.priceMad ?? "", maxUsers: offer.maxUsers ?? "", maxAgents: offer.maxAgents ?? "", aiBudgetUsd: offer.aiBudgetUsd ?? "", trialDays: offer.trialDays ?? 0, open: offer.open ? "oui" : "non" })) {
+        offerForm.elements[key].value = String(value);
+      }
+      offerForm.elements.label.focus();
+    })
+  ])));
+  const scopes = document.querySelector("[data-admin-scopes]");
+  if (scopes.options.length === 0) {
+    scopes.replaceChildren(...Object.entries(adminData.agentScopes).map(([value, label]) => new Option(label, value)));
+  }
+}
+
+const offerForm = document.querySelector("[data-form=offer]");
+offerForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await submit(offerForm, async (data) => {
+    const { id, open, ...fields } = data;
+    const payload = { ...fields, open: open === "oui" };
+    if (!payload.label) {
+      delete payload.label;
+    }
+    const { offer } = await call(`/api/admin/offers/${encodeURIComponent(id.trim())}`, payload);
+    message(offerForm, `Offre ${offer.label} enregistrée.`, true);
+    await loadAdmin();
+  });
+});
+
+async function signedInAccount() {
+  if (!account) {
+    const data = await call("/api/auth/me").catch(() => null);
+    account = data?.account ?? null;
+    platformAdmin = Boolean(data?.platformAdmin);
+  }
+  return account;
+}
+
 async function render() {
   const { path, params } = route();
+  if (path === "offre") {
+    if (!(await signedInAccount())) {
+      location.hash = "#/connexion";
+      return;
+    }
+    show("offre");
+    offerMessage("");
+    await loadOffer(params.get("entreprise") ?? "").catch((error) => offerMessage(error.message));
+    return;
+  }
+  if (path === "admin") {
+    if (!(await signedInAccount())) {
+      location.hash = "#/connexion";
+      return;
+    }
+    show("admin");
+    adminMessage("");
+    await loadAdmin().catch((error) => adminMessage(error.message));
+    return;
+  }
   if (path === "invitation") {
     await showInvitation(params.get("jeton") ?? "");
     return;
@@ -528,9 +741,11 @@ async function render() {
     return;
   }
   if (path === "accueil") {
-    if (!account) {
-      account = await call("/api/auth/me").then((data) => data.account, () => null);
-    }
+    // Read again here: after a sign-in, whether the person administers the platform.
+    const me = await call("/api/auth/me").catch(() => null);
+    account = me?.account ?? null;
+    platformAdmin = Boolean(me?.platformAdmin);
+    document.querySelector("[data-admin-link]").hidden = !platformAdmin;
     if (!account) {
       location.hash = "#/connexion";
       return;

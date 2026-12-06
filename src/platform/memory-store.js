@@ -332,8 +332,8 @@ export function createMemoryPlatformStore({ clock = () => new Date() } = {}) {
       journal.push({ type, accountId, metadata: structuredClone(metadata), at: clock().toISOString() });
     },
 
-    async events({ accountId = null } = {}) {
-      return journal.filter((event) => accountId === null || event.accountId === accountId).map(copy);
+    async events({ accountId = null, type = null } = {}) {
+      return journal.filter((event) => (accountId === null || event.accountId === accountId) && (type === null || event.type === type)).map(copy);
     },
 
     async close() {}

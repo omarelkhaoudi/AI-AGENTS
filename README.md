@@ -1017,6 +1017,45 @@ sollicite (`src/security/rights.js`, réglages dans `data/droits.json`).
   messageries WhatsApp et e-mail, qui ne se trient pas par vendeur, restent
   fermées sous ce périmètre.
 
+### Portail : l'offre d'une entreprise et l'administration de la plateforme
+
+Cahier des charges plateforme, section 11, écrans 9 et 11
+(`src/platform/administration.js`).
+
+- **Offre et facturation** (bouton à côté de « Gérer l'équipe », pour le
+  propriétaire et les administrateurs de l'entreprise) :
+  - l'offre et ce qu'elle comprend : prix, utilisateurs, agents, usage IA
+    inclus ;
+  - l'état de l'entreprise (essai et sa fin, actif, paiement en attente,
+    suspendu, résilié) et ce qu'il veut dire. En suspension : lecture seule,
+    données gardées et exportables ;
+  - les places utilisées et les invitations en attente ;
+  - les autres offres, avec « Demander cette offre ». La demande part à
+    l'administration de la plateforme et rien ne change avant.
+  - La consommation de l'IA du mois reste dans le cockpit, vue Équipe IA.
+    Le Director s'arrête au budget de l'offre : aucun dépassement n'est
+    facturé.
+- **Administration de la plateforme** (`#/admin`), pour les comptes dont
+  l'e-mail figure dans `PLATFORM_ADMIN_EMAILS` (séparés par des virgules,
+  dans `deploy/.env`). Sans cette variable, personne n'y a accès. On y
+  trouve :
+  - les demandes de changement d'offre ;
+  - les travaux en attente ou en échec ;
+  - toutes les entreprises, avec leur état, leur offre et leurs membres ;
+  - toutes les offres.
+- Depuis cette administration, on peut :
+  - **changer l'état** d'une entreprise : le cockpit suit par la file des
+    travaux (suspension, réactivation) ;
+  - **changer son offre** : un travail « Changement d'offre » lance
+    `sh scripts/tenant.sh plan <slug> --plan=… --max-users=…`, qui réécrit
+    les limites du cockpit et le redémarre, données gardées. Pour une offre
+    plus petite, l'écran dit ce qu'il faut ajuster (membres au-delà des
+    places) ;
+  - **relancer** une création en échec ;
+  - **créer ou modifier une offre**, comme `npm run platform:offer`.
+- Chaque changement est au journal du portail (`admin_status_set`,
+  `offer_changed`, `offer_set`, `offer_change_requested`).
+
 ### Portail : l'équipe d'une entreprise et les invitations
 
 Le portail (`npm run platform:start`) est l'endroit où chacun a son compte et

@@ -23,7 +23,7 @@ export const SECTOR_TEMPLATE = Object.freeze({
   autre: "services"
 });
 
-export const JOB_KINDS = Object.freeze({ create: "Création du cockpit", suspend: "Suspension", resume: "Réactivation" });
+export const JOB_KINDS = Object.freeze({ create: "Création du cockpit", suspend: "Suspension", resume: "Réactivation", plan: "Changement d'offre" });
 export const DEFAULT_GRACE_DAYS = 7;
 const STALE_MINUTES = 30;
 const DAY = 24 * 60 * 60 * 1000;
@@ -49,12 +49,24 @@ export function createProvisioningService({ store, clock = () => new Date(), gra
 
   // The arguments of scripts/tenant.sh for a job.
   async function tenantArguments(job, company) {
-    if (job.kind !== "create") {
+    if (job.kind !== "create" && job.kind !== "plan") {
       return [job.kind, company.slug];
     }
     const offer = company.offerId ? await store.findOffer(company.offerId) : null;
     if (!offer) {
       throw new AccountError(`L'entreprise ${company.slug} n'a pas d'offre.`, "OFFER_MISSING");
+    }
+    // A new offer for a cockpit that exists: its limits, its data kept.
+    if (job.kind === "plan") {
+      return [
+        "plan",
+        company.slug,
+        `--plan=${AGENT_SCOPES[offer.agentScope].cockpitPlan}`,
+        `--plan-label=${flat(offer.label)}`,
+        `--max-users=${limitArgument(offer.maxUsers)}`,
+        `--max-agents=${limitArgument(offer.maxAgents)}`,
+        `--ai-budget=${limitArgument(offer.aiBudgetUsd)}`
+      ];
     }
     return [
       "create",
@@ -181,6 +193,34 @@ export function createProvisioningService({ store, clock = () => new Date(), gra
       }
       await store.record({ type: "subscription_changed", metadata: { slug, status, by: "administration" } });
       return updated;
+    },
+
+    // Another offer for a company whose cockpit exists (cahier des charges,
+    // section 11): its data is kept, its cockpit gets the new limits through
+    // the queue. A lower offer is not refused: what goes past its limits is
+    // said, for the company to adjust (its members above the seats).
+    async changeOffer(slug, offerId, { by = "administration" } = {}) {
+      const company = await companyOf(slug);
+      if (company.status === "provisioning" || company.status === "terminated") {
+        throw new AccountError(company.status === "provisioning" ? "Le cockpit de cette entreprise n'est pas encore créé." : "Cette entreprise est résiliée.", "COMPANY_NOT_CHANGEABLE", 409);
+      }
+      const offer = typeof offerId === "string" ? await store.findOffer(offerId) : null;
+      if (!offer) {
+        throw new AccountError("Offre inconnue.", "OFFER_UNKNOWN", 404);
+      }
+      if (offer.id === company.offerId) {
+        throw new AccountError(`L'entreprise a déjà l'offre ${offer.label}.`, "OFFER_SAME", 409);
+      }
+      const job = await store.enqueueJob({ companyId: company.id, kind: "plan" });
+      if (!job) {
+        throw new AccountError("Un travail est déjà en cours pour ce cockpit : réessayez une fois qu'il est fini.", "JOB_PENDING", 409);
+      }
+      const from = company.offerId;
+      const updated = await store.updateCompany(company.id, { offerId: offer.id });
+      const members = (await store.listMembers(company.id)).filter((member) => member.status === "active").length;
+      const over = offer.maxUsers !== null && offer.maxUsers !== undefined && members > offer.maxUsers ? members - offer.maxUsers : 0;
+      await store.record({ type: "offer_changed", metadata: { slug, from, to: offer.id, by } });
+      return { company: updated, offer, adjustments: over > 0 ? [`${members} membres actifs pour ${offer.maxUsers} places : suspendre ou retirer ${over} accès. Les données sont gardées.`] : [] };
     },
 
     // A creation that failed, put back in the queue once its cause is fixed.

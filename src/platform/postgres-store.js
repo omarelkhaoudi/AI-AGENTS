@@ -639,10 +639,10 @@ export async function createPostgresPlatformStore({ connectionString, pool = nul
       await db.query("INSERT INTO platform_event (type, account_id, metadata) VALUES ($1, $2, $3)", [type, accountId, JSON.stringify(metadata)]);
     },
 
-    async events({ accountId = null } = {}) {
+    async events({ accountId = null, type = null } = {}) {
       const rows = (await db.query(
-        "SELECT type, account_id, metadata, at FROM platform_event WHERE ($1::uuid IS NULL OR account_id = $1) ORDER BY id",
-        [accountId]
+        "SELECT type, account_id, metadata, at FROM platform_event WHERE ($1::uuid IS NULL OR account_id = $1) AND ($2::text IS NULL OR type = $2) ORDER BY id",
+        [accountId, type]
       )).rows;
       return rows.map((row) => ({ type: row.type, accountId: row.account_id, metadata: row.metadata, at: iso(row.at) }));
     },

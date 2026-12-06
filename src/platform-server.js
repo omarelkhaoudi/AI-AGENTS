@@ -3,6 +3,7 @@ import { createMemoryPlatformStore } from "./platform/memory-store.js";
 import { createPostgresPlatformStore } from "./platform/postgres-store.js";
 import { createPlatformMailer } from "./platform/mailer.js";
 import { buildPlatform } from "./platform/server.js";
+import { adminEmailsFrom } from "./platform/administration.js";
 import { readFileSync } from "node:fs";
 import { generatePortalKeys, privateKeyFrom, publicBase64Of } from "./security/portal-token.js";
 
@@ -45,6 +46,7 @@ const app = buildPlatform({
   baseUrl,
   signingKey,
   trustProxy: process.env.TRUST_PROXY === "true",
+  adminEmails: adminEmailsFrom(process.env.PLATFORM_ADMIN_EMAILS),
   logger: process.env.NODE_ENV === "production"
 });
 

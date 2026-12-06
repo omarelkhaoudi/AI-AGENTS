@@ -6,6 +6,7 @@ import rateLimit from "@fastify/rate-limit";
 import { AccountError, createAccountService } from "./accounts.js";
 import { createCompanyService, publicMembership } from "./companies.js";
 import { createMemberService } from "./members.js";
+import { createAdministration } from "./administration.js";
 import { signPortalNotice, signPortalTicket } from "../security/portal-token.js";
 
 // The portal: the one place where a person signs up, signs in and, later,
@@ -65,7 +66,9 @@ export function buildPlatform({
   rateLimits = { auth: 10, other: 120 },
   // How the portal reaches a cockpit to close a member's access there.
   fetchImpl = globalThis.fetch,
-  notifyCockpit = null
+  notifyCockpit = null,
+  // The platform's administrators, by their e-mail (PLATFORM_ADMIN_EMAILS).
+  adminEmails = []
 }) {
   const accounts = createAccountService({ store, mailer, clock, baseUrl });
   const companies = createCompanyService({ store });
@@ -84,6 +87,7 @@ export function buildPlatform({
     return response.ok;
   });
   const members = createMemberService({ store, mailer, clock, baseUrl, notifyCockpit: tellCockpit });
+  const administration = createAdministration({ store, clock, adminEmails });
   const origin = new URL(baseUrl).origin;
   const app = Fastify({ logger, bodyLimit: 64 * 1024, trustProxy });
 
@@ -172,7 +176,10 @@ export function buildPlatform({
       return { ok: true };
     });
 
-    app.get("/api/auth/me", async (request) => ({ account: await signedIn(request), minPasswordLength: accounts.minPasswordLength }));
+    app.get("/api/auth/me", async (request) => {
+      const account = await signedIn(request);
+      return { account, platformAdmin: administration.isAdmin(account), minPasswordLength: accounts.minPasswordLength };
+    });
 
     // Only the companies the person belongs to: there is no way to name another.
     app.get("/api/companies", async (request) => ({ companies: await companies.listForAccount(await signedIn(request)) }));
@@ -211,6 +218,17 @@ export function buildPlatform({
     app.post("/api/companies/:slug/members/:accountId/status", async (request) => members.setStatus(await signedIn(request), slugOf(request), request.params.accountId, body(request).status));
     app.post("/api/companies/:slug/members/:accountId/remove", async (request) => members.remove(await signedIn(request), slugOf(request), request.params.accountId));
     app.post("/api/companies/:slug/members/:accountId/transfer", async (request) => members.transfer(await signedIn(request), slugOf(request), request.params.accountId));
+
+    // The offer of a company, for its owner and administrators (screen 9).
+    app.get("/api/companies/:slug/offer", async (request) => administration.offerOf(await signedIn(request), slugOf(request)));
+    app.post("/api/companies/:slug/offer-request", async (request) => administration.requestOffer(await signedIn(request), slugOf(request), body(request)));
+
+    // The platform's administration (screen 11).
+    app.get("/api/admin/overview", async (request) => administration.overview(await signedIn(request)));
+    app.post("/api/admin/companies/:slug/status", async (request) => administration.setStatus(await signedIn(request), slugOf(request), body(request).status));
+    app.post("/api/admin/companies/:slug/offer", async (request) => administration.changeOffer(await signedIn(request), slugOf(request), body(request).offerId));
+    app.post("/api/admin/companies/:slug/requeue", async (request) => administration.requeue(await signedIn(request), slugOf(request)));
+    app.post("/api/admin/offers/:id", async (request) => ({ offer: await administration.setOffer(await signedIn(request), request.params.id, body(request)) }));
 
     // The invitation link: what it is for, then taken once signed in.
     app.post("/api/invitations/preview", async (request) => ({ invitation: await members.preview(body(request)) }));

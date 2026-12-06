@@ -14,7 +14,7 @@ import {
   isDeliveryNoteProfile,
   requiredFieldsFor
 } from "./document-schema.js";
-import { COMPANY } from "../company/company-profile.js";
+import { COMPANY, isPilotCompany } from "../company/company-profile.js";
 import { computeInstalments, parseReferenceImage, purchaseOrderPaymentPlan } from "./purchase-order.js";
 import {
   SUPPORTED_PAYMENT_PLANS,
@@ -495,7 +495,9 @@ function validateDocumentObject(document, errors) {
     }
     return;
   }
-  if (document.documentType === HKIDS_DOCUMENT_TYPES.INVOICE && document.object && document.object !== "Vente de mobilier") {
+  // The pilot's invoices all say « Vente de mobilier »; another company's say
+  // what it sells, in its own words.
+  if (isPilotCompany() && document.documentType === HKIDS_DOCUMENT_TYPES.INVOICE && document.object && document.object !== "Vente de mobilier") {
     errors.push(error("object", "INVALID_DOCUMENT_OBJECT", "invoice object must be Vente de mobilier when provided."));
   }
 }

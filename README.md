@@ -881,6 +881,13 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
   chevets) y deviennent neutres (`brandText`,
   `src/company/company-profile.js`). Un test le vérifie pour une entreprise
   fictive en interrogeant le Director et chaque agent.
+- **Aucune trace de H-KIDS** pour une autre entreprise : le test
+  `test/atlas-no-pilot-trace.test.js` installe « Cabinet Atlas », émet une
+  vente entière (devis, bon de commande, facture, bon de livraison) et
+  cherche H-KIDS, ses dirigeants, sa ville et ses exemples dans les pages
+  servies, les PDF et les Word (en-têtes, pieds de page et propriétés
+  compris) et les noms des fichiers. L'objet « Vente de mobilier » n'est
+  imposé qu'aux factures de H-KIDS.
 - **Un champ vide** reprend la valeur de l'installation (`COMPANY_*`, celle de
   H-KIDS pour le pilote). Tant que la fiche n'a jamais été enregistrée, tout
   reste exactement comme avant. Seuls les champs modifiés sont enregistrés :

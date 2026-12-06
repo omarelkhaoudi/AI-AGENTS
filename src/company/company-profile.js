@@ -314,6 +314,7 @@ const PILOT_EXAMPLES = Object.freeze([
   ["(panneaux, quincaillerie, peinture, transport…)", "(matières, fournitures, transport…)"],
   ["(meuble, modèle, coloris", "(produit, modèle, coloris"],
   ["fiche technique globale du meuble", "fiche technique globale du produit"],
+  ["objet = « Vente de mobilier »", "objet = celui du devis"],
   ["« le MDF 18 mesure 18,3 »", "« la tôle de 2 mesure 2,1 »"]
 ].map((pair) => Object.freeze(pair)));
 
@@ -367,5 +368,11 @@ export function brandPage(text, company = COMPANY) {
     // Written with a non-breaking hyphen where the name must not be cut.
     .replaceAll("H&#8209;KIDS", company.shortName)
     .replaceAll("H‑KIDS", company.shortName)
-    .replaceAll("H-KIDS", company.shortName);
+    .replaceAll("H-KIDS", company.shortName)
+    // The pilot's examples and people, told for any company.
+    .replaceAll("Acompte 60 % lit cabane", "Acompte commande 170")
+    .replaceAll("Demandez à Omar de le réinitialiser.", "Demandez à la direction de le réinitialiser.")
+    .replaceAll("0661…, Marrakech", `0661…${company.city ? `, ${company.city}` : ""}`)
+    .replaceAll("codes-de-secours-hkids.txt", `codes-de-secours-${FILE_TAG.toLowerCase()}.txt`)
+    .replaceAll('placeholder="Vente de mobilier"', 'placeholder="Objet de la vente"');
 }

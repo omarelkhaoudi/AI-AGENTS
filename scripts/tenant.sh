@@ -198,11 +198,20 @@ start() {
   echo "« $slug » relancée : https://$(env_value "$TENANTS/$slug/.env" DOMAIN)."
 }
 
+# « recette-2026-12-06_145301 » is an export of recette; « recette-2-2026-… »
+# is one of recette-2, never of recette.
+is_export_of() {
+  printf '%s' "$2" | grep -Eq "^$1-[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{4}([0-9]{2})?(\.tar\.gz)?$"
+}
+
 export_data() {
   slug=$1
   check_slug "$slug"
-  stamp=$(date +%Y-%m-%d_%H%M)
+  # To the second: two exports in the same minute (the one a restore makes
+  # first, beside the one it restores) never take the same name.
+  stamp=$(date +%Y-%m-%d_%H%M%S)
   out="$ROOT/deploy/exports/$slug-$stamp"
+  [ ! -e "$out.tar.gz" ] || fail "un export de « $slug » porte déjà ce nom ; relancez dans une seconde."
   mkdir -p "$out"
   compose "$slug" exec -T company-db pg_dump -U cockpit -d cockpit --format=custom > "$out/base.dump"
   compose "$slug" exec -T cockpit tar -czf - -C /app/assets/documents generated > "$out/documents.tar.gz"
@@ -251,10 +260,7 @@ restore_tenant() {
   work=$(mktemp -d)
   tar -xzf "$from" -C "$work"
   dir=$(find "$work" -mindepth 1 -maxdepth 1 -type d | head -n 1)
-  case "$(basename "${dir:-none}")" in
-    "$slug"-*) ;;
-    *) rm -rf "$work"; fail "cette archive n'est pas un export de « $slug »." ;;
-  esac
+  is_export_of "$slug" "$(basename "${dir:-none}")" || { rm -rf "$work"; fail "cette archive n'est pas un export de « $slug »."; }
   for part in base.dump data.tar.gz documents.tar.gz archive.tar.gz; do
     [ -s "$dir/$part" ] || { rm -rf "$work"; fail "archive incomplète : $part manque."; }
   done
@@ -312,7 +318,7 @@ delete_tenant() {
   [ -f "$env_file" ] || fail "aucune entreprise « $slug »."
   [ "$(option confirm "$@")" = "$slug" ] || fail "suppression définitive de « $slug » : relancez avec --confirm=$slug."
   [ ! -f "$CADDY_SITES/$slug.caddy" ] || fail "arrêtez d'abord l'entreprise : sh scripts/tenant.sh stop $slug."
-  latest=$(find "$ROOT/deploy/exports" -maxdepth 1 -name "$slug-*.tar.gz" -mtime -7 2>/dev/null | sort | tail -n 1)
+  latest=$(find "$ROOT/deploy/exports" -maxdepth 1 -name "$slug-*.tar.gz" -mtime -7 2>/dev/null | while read -r file; do is_export_of "$slug" "$(basename "$file")" && echo "$file"; done | sort | tail -n 1)
   [ -n "$latest" ] || fail "aucun export de « $slug » de moins de 7 jours : relancez-la (start), exportez (export), remettez l'archive à l'entreprise, arrêtez-la (stop), puis supprimez."
   name=$(env_value "$env_file" COMPANY_NAME)
   compose "$slug" down --volumes --remove-orphans

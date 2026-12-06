@@ -26,7 +26,7 @@ démonstration du parcours complet avec deux entreprises fictives.
 | 12 | Plusieurs entreprises pour un e-mail : rôle et contexte de la bonne société | `portal-entry.test.js` (le rôle suit le portail à chaque entrée, un ticket ne vaut que pour son entreprise), `platform-isolation.test.js` | Automatisé ; à démontrer en ligne |
 | 13 | Limite d'offre atteinte : message clair, aucun supplément non accepté | `platform-offers.test.js` (utilisateurs, agents, budget IA appliqués), `platform-members.test.js` (offre pleine), `platform-administration.test.js` (offre plus petite : ajustements dits) | Automatisé |
 | 14 | Migration H-KIDS : documents, fichiers et références conservés et contrôlés | `company-settings.test.js` (étiquette `HKIDS` des fichiers gardée, anciens échéanciers lus), `document-register.test.js`, `hkids-official-data.test.js` | Automatisé ; contrôle des documents en ligne à faire |
-| 15 | Sauvegarde et restauration d'une entreprise sans modifier les autres | `scripts/restore-test.sh` (restauration du serveur, chaque mois) ; `sh scripts/tenant.sh restore <slug> --from=… --confirm=<slug>` (une seule entreprise) | À démontrer en ligne, sur la recette |
+| 15 | Sauvegarde et restauration d'une entreprise sans modifier les autres | `scripts/restore-test.sh` (restauration du serveur, chaque mois) ; `sh scripts/tenant.sh restore <slug> --from=… --confirm=<slug>` (une seule entreprise) | Démontré le 6 décembre 2026 sur la recette (voir plus bas) |
 
 ## Restaurer une seule entreprise
 
@@ -46,6 +46,28 @@ Avant de restaurer, elle fait un export de l'état actuel, pour que la
 restauration elle-même puisse être annulée. Les autres cockpits, H-KIDS
 compris, ne sont ni arrêtés ni touchés.
 
+### Essai du 6 décembre 2026, sur la recette
+
+1. L'état de la recette (ses 29 tables, ses fichiers de données) et celui de
+   H-KIDS (les lignes de ses 29 tables, ses 140 fichiers) ont été relevés.
+2. La recette a été exportée, puis un fichier marqueur a été écrit dans ses
+   données.
+3. Les refus attendus sont bien arrivés : sans `--confirm`, et avec une
+   archive introuvable.
+4. La restauration a duré quelques secondes. Ensuite :
+   - la recette est revenue à l'état de l'export ;
+   - le marqueur a disparu ;
+   - H-KIDS a gardé la même empreinte ;
+   - les deux cockpits répondent ;
+   - aucune erreur n'apparaît dans les journaux.
+
+L'essai a aussi révélé un défaut, corrigé depuis. L'export de sécurité, fait
+dans la même minute que l'export restauré, prenait le même nom et le
+remplaçait. Les exports sont désormais nommés à la seconde, et une archive
+n'est reconnue comme celle d'une entreprise que si son nom l'est exactement :
+un export de `recette-2` n'est pas un export de `recette`. La même vérification
+protège la suppression d'une entreprise.
+
 ## Démonstration en ligne (à faire)
 
 1. Créer deux entreprises fictives depuis le portail, chacune avec son
@@ -53,6 +75,6 @@ compris, ne sont ni arrêtés ni touchés.
 2. Pour chacune, faire le démarrage, compléter la fiche et émettre un devis.
 3. Inviter un commercial et vérifier son périmètre.
 4. Suspendre ce commercial, puis vérifier que l'accès est fermé.
-5. Restaurer l'une des deux entreprises depuis son export, puis vérifier
+5. Restaurer l'une des deux entreprises depuis son export (déjà essayé sur la recette), puis vérifier
    que l'autre et H-KIDS n'ont pas changé.
 6. Compter les documents de H-KIDS avant et après la migration.

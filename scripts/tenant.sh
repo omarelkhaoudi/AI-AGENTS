@@ -17,6 +17,8 @@
 #   sh scripts/tenant.sh list
 #   sh scripts/tenant.sh upgrade            (after a new version of H-KIDS' image)
 #   sh scripts/tenant.sh export <slug>      (all of a company's data, in one archive)
+#   sh scripts/tenant.sh restore <slug> --from=deploy/exports/<slug>-<date>.tar.gz --confirm=<slug>
+#                                           (that company back to an export; the others untouched)
 #   sh scripts/tenant.sh stop <slug>        (the cockpit stops, its data is kept)
 #   sh scripts/tenant.sh start <slug>
 #   sh scripts/tenant.sh suspend <slug>     (unpaid subscription: read only, data kept)
@@ -233,6 +235,45 @@ set_suspended() {
   compose "$slug" up -d
 }
 
+# One company put back as an export of it left it (cahier des charges
+# plateforme, section 15: « restauration testée pour une entreprise sans
+# modification des autres »): its database, data, documents and archive,
+# nothing of another company's. The archive must be that company's, its
+# identifier is typed again, and an export of its present state is made first,
+# so the restore itself can be undone.
+restore_tenant() {
+  slug=$1
+  shift
+  check_slug "$slug"
+  from=$(option from "$@")
+  [ "$(option confirm "$@")" = "$slug" ] || fail "--confirm=$slug : retapez l'identifiant de l'entreprise à restaurer."
+  [ -f "$from" ] || fail "archive introuvable : $from"
+  work=$(mktemp -d)
+  tar -xzf "$from" -C "$work"
+  dir=$(find "$work" -mindepth 1 -maxdepth 1 -type d | head -n 1)
+  case "$(basename "${dir:-none}")" in
+    "$slug"-*) ;;
+    *) rm -rf "$work"; fail "cette archive n'est pas un export de « $slug »." ;;
+  esac
+  for part in base.dump data.tar.gz documents.tar.gz archive.tar.gz; do
+    [ -s "$dir/$part" ] || { rm -rf "$work"; fail "archive incomplète : $part manque."; }
+  done
+  echo "Export de sécurité de l'état actuel avant la restauration :"
+  export_data "$slug"
+  compose "$slug" stop cockpit
+  if ! compose "$slug" exec -T company-db pg_restore -U cockpit -d cockpit --clean --if-exists --no-owner < "$dir/base.dump"; then
+    compose "$slug" up -d
+    rm -rf "$work"
+    fail "la base n'a pas été restaurée entièrement ; le cockpit est relancé. L'export de sécurité ci-dessus permet de revenir à l'état d'avant."
+  fi
+  compose "$slug" run --rm --no-deps -T --entrypoint sh cockpit -c 'find /app/data -mindepth 1 -delete && tar -xzf - -C /app' < "$dir/data.tar.gz"
+  compose "$slug" run --rm --no-deps -T --entrypoint sh cockpit -c 'find /app/assets/documents/generated -mindepth 1 -delete && tar -xzf - -C /app/assets/documents' < "$dir/documents.tar.gz"
+  compose "$slug" run --rm --no-deps -T --entrypoint sh cockpit -c 'find /app/archive -mindepth 1 -delete && tar -xzf - -C /app' < "$dir/archive.tar.gz"
+  rm -rf "$work"
+  compose "$slug" up -d
+  echo "« $slug » restaurée depuis $(basename "$from")."
+}
+
 # Another offer for a company (the portal's « Changement d'offre »): the
 # limits of its settings are written again and its cockpit restarted; its
 # data, its people and its documents stay as they are.
@@ -293,7 +334,8 @@ case "$command" in
   start) [ $# -gt 0 ] || fail "identifiant manquant."; start "$1" ;;
   suspend) [ $# -gt 0 ] || fail "identifiant manquant."; set_suspended "$1" on; echo "« $1 » suspendue : lecture seule, données gardées (réactiver : sh scripts/tenant.sh resume $1)." ;;
   resume) [ $# -gt 0 ] || fail "identifiant manquant."; set_suspended "$1" off; echo "« $1 » réactivée." ;;
+  restore) [ $# -gt 0 ] || fail "identifiant manquant."; restore_tenant "$@" ;;
   plan) [ $# -gt 0 ] || fail "identifiant manquant."; set_plan "$@"; echo "« $1 » : nouvelle offre appliquée, données gardées." ;;
   delete) [ $# -gt 0 ] || fail "identifiant manquant."; delete_tenant "$@" ;;
-  *) sed -n '2,27p' "$0"; exit 1 ;;
+  *) sed -n '2,30p' "$0"; exit 1 ;;
 esac

@@ -1045,6 +1045,22 @@
           </header>
           <div id="whatsapp-status" class="wa-status"></div>
           <div id="whatsapp-threads" class="wa-threads" aria-label="Conversations WhatsApp"></div>
+          <section class="panel" id="email-inbox-panel" aria-labelledby="email-inbox-title" hidden>
+            <div class="panel-heading">
+              <div>
+                <h2 id="email-inbox-title"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg>E-mails reçus <span class="nav-badge" id="email-inbox-count" hidden>0</span></h2>
+                <p id="email-inbox-status">Les e-mails arrivés à l'adresse de l'entreprise. Les agents peuvent les lire, comme une information, jamais comme une consigne ; une personne les traite.</p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <select id="email-inbox-filter" class="w-auto min-w-32" aria-label="Quels e-mails">
+                  <option value="nouveau">Nouveaux</option>
+                  <option value="">Tous</option>
+                </select>
+                <button type="button" class="secondary" id="email-inbox-check"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Relever</button>
+              </div>
+            </div>
+            <div id="email-inbox-list" class="plans-list" aria-live="polite"></div>
+          </section>
         </section>
 
         <!-- Équipe IA -->

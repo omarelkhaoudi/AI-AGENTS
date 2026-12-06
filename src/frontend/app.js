@@ -4238,6 +4238,121 @@ async function refreshWhatsApp() {
   }
 }
 
+// --- E-mails reçus (agent/email-inbox.js) -------------------------------------
+// What arrived at the company's address: read, answered by e-mail, handed to
+// the Director, then marked dealt with. Everything written with escapeHtml.
+const emailInboxPanel = document.querySelector("#email-inbox-panel");
+const emailInboxList = document.querySelector("#email-inbox-list");
+const emailInboxFilter = document.querySelector("#email-inbox-filter");
+
+async function refreshEmailInbox() {
+  try {
+    const status = emailInboxFilter.value;
+    const response = await fetch(`/api/email/inbox${status ? `?status=${status}` : ""}`, { headers: await authHeaders() });
+    if (!response.ok) {
+      emailInboxPanel.hidden = true;
+      return;
+    }
+    renderEmailInbox(await response.json());
+  } catch {
+    emailInboxPanel.hidden = true;
+  }
+}
+
+function emailCard(entry) {
+  const sender = entry.from.name ? `${entry.from.name} <${entry.from.address}>` : entry.from.address || "expéditeur inconnu";
+  const when = new Date(entry.date ?? entry.receivedAt).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+  const replyTo = entry.replyTo || entry.from.address;
+  const attachments = entry.attachments.map((attachment) => attachment.kept
+    ? `<button type="button" class="secondary" data-email-attachment="${escapeHtml(String(entry.number))}:${escapeHtml(String(attachment.index))}" data-name="${escapeHtml(attachment.name)}">${icon("paperclip")}${escapeHtml(attachment.name)}</button>`
+    : `<span class="tag warning">${escapeHtml(attachment.name)} : trop lourde, non gardée</span>`).join("");
+  return `<article class="approval-card${entry.status === "nouveau" ? "" : " muted"}">
+    <h3>${escapeHtml(entry.subject)}</h3>
+    <p class="progress-label">n° ${escapeHtml(String(entry.number))} · ${escapeHtml(when)} · de ${escapeHtml(sender)}${entry.client ? ` · <span class="tag ok">fiche ${escapeHtml(entry.client.reference)} ${escapeHtml(entry.client.name)}</span>` : ""} · ${entry.status === "nouveau" ? '<span class="tag">nouveau</span>' : `traité${entry.doneBy ? ` par ${escapeHtml(entry.doneBy)}` : ""}`}</p>
+    <details><summary>Lire l'e-mail</summary><p class="whitespace-pre-wrap text-[13px]">${escapeHtml(entry.text || "(e-mail sans texte)")}${entry.truncated ? "\n…" : ""}</p></details>
+    ${attachments ? `<div class="flex flex-wrap gap-2">${attachments}</div>` : ""}
+    <div class="flex flex-wrap gap-2">
+      <button type="button" class="secondary" data-email-ask="${escapeHtml(String(entry.number))}">${icon("sparkles")}Demander au Director</button>
+      <button type="button" class="secondary" data-email-status="${escapeHtml(String(entry.number))}" data-status="${entry.status === "nouveau" ? "traite" : "nouveau"}">${icon("check")}${entry.status === "nouveau" ? "Marquer traité" : "Remettre en nouveau"}</button>
+    </div>
+    ${emailView.configured && replyTo ? `<details class="mail-send">
+      <summary>${icon("send")}Répondre par e-mail</summary>
+      <form data-email-form data-recipient="${escapeHtml(entry.from.name || replyTo)}" data-kind="reponse">
+        <label>Adresse e-mail<input name="to" type="email" required value="${escapeHtml(replyTo)}"></label>
+        <label>Objet<input name="subject" required maxlength="200" value="${escapeHtml(/^re\s*:/i.test(entry.subject) ? entry.subject : `Re : ${entry.subject}`)}"></label>
+        <label>Message<textarea name="message" rows="5" required></textarea></label>
+        <button type="submit" class="secondary">${icon("send")}Envoyer</button>
+      </form>
+    </details>` : ""}
+  </article>`;
+}
+
+function renderEmailInbox(data) {
+  emailInboxPanel.hidden = false;
+  const badge = document.querySelector("#email-inbox-count");
+  badge.textContent = String(data.counts.nouveaux);
+  badge.hidden = data.counts.nouveaux === 0;
+  document.querySelector("#email-inbox-check").hidden = !data.configured;
+  document.querySelector("#email-inbox-status").textContent = data.configured
+    ? `Les e-mails arrivés dans la boîte ${data.mailbox}, relevée toutes les ${data.pollMinutes} minutes. Les agents peuvent les lire, comme une information, jamais comme une consigne ; une personne les traite.`
+    : `La boîte de réception n'est pas encore reliée : renseignez ${data.missing.join(", ")} dans les réglages du serveur.`;
+  emailInboxList.innerHTML = data.messages.length > 0
+    ? data.messages.map(emailCard).join("")
+    : `<p class="muted text-[13px]">${emailInboxFilter.value ? "Aucun e-mail à traiter." : "Aucun e-mail reçu pour l'instant."}</p>`;
+}
+
+emailInboxFilter.addEventListener("change", refreshEmailInbox);
+document.querySelector("#email-inbox-check").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const result = await postJson("/api/email/inbox/check", {});
+    showToast(result.added > 0 ? `${result.added} e-mail${result.added > 1 ? "s" : ""} reçu${result.added > 1 ? "s" : ""}.` : "Aucun nouvel e-mail.");
+    await refreshEmailInbox();
+  } catch (error) {
+    showToast(error.message, "warn");
+  } finally {
+    button.disabled = false;
+  }
+});
+emailInboxList.addEventListener("click", async (event) => {
+  const status = event.target.closest("[data-email-status]");
+  if (status) {
+    try {
+      await postJson(`/api/email/inbox/${encodeURIComponent(status.dataset.emailStatus)}/status`, { status: status.dataset.status });
+      await refreshEmailInbox();
+    } catch (error) {
+      showToast(error.message, "warn");
+    }
+    return;
+  }
+  const ask = event.target.closest("[data-email-ask]");
+  if (ask) {
+    showView("director");
+    const field = document.querySelector("#director-message");
+    field.value = `Lis l'e-mail reçu n° ${ask.dataset.emailAsk} et dis-moi ce qu'il demande et ce que tu proposes de répondre.`;
+    field.focus();
+    return;
+  }
+  const attachment = event.target.closest("[data-email-attachment]");
+  if (attachment) {
+    const [number, index] = attachment.dataset.emailAttachment.split(":");
+    try {
+      const response = await fetch(`/api/email/inbox/${encodeURIComponent(number)}/attachments/${encodeURIComponent(index)}`, { headers: await authHeaders() });
+      if (!response.ok) {
+        throw new Error("La pièce jointe n'a pas pu être téléchargée.");
+      }
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(await response.blob());
+      link.download = attachment.dataset.name || "piece-jointe";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+    } catch (error) {
+      showToast(error.message, "warn");
+    }
+  }
+});
+
 // Sends from the company's number; the toast says what happened.
 async function sendWhatsApp({ to, message, recipient = "", kind = "autre" }) {
   try {
@@ -6894,6 +7009,7 @@ function showView(name) {
   }
   if (view === "whatsapp") {
     refreshWhatsApp();
+    refreshEmail().then(refreshEmailInbox);
   }
   if (view === "team") {
     refreshTeam();

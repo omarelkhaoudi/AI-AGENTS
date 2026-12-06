@@ -66,6 +66,9 @@ import { orderMargins } from "../agent/business-analysis.js";
 import { SPECIALISTS, SPECIALIST_IDS } from "../agent/agent-team.js";
 import { createMemoryWhatsAppInbox } from "../agent/whatsapp-inbox.js";
 import { createMemoryEmailOutbox } from "../agent/email-outbox.js";
+import { createMemoryEmailInbox } from "../agent/email-inbox.js";
+import { createEmailPoller } from "../agent/email-poller.js";
+import { imapSettingsFromEnv } from "../integrations/email-imap.js";
 import { EmailError, MAX_ATTACHMENTS, createSmtpMailer, emailSettingsFromEnv, isEmailAddress } from "../integrations/email-smtp.js";
 import { createWhatsAppGateway } from "../agent/whatsapp-gateway.js";
 import { FOLLOW_UP_CHANNELS, SALE_CHANNELS, SalesBookError, createMemoryFollowUpBook, dueReminders, isoDay, quotePipeline, salesReport } from "../agent/sales-book.js";
@@ -207,6 +210,10 @@ export function buildApi({
   // through it (data/emails.json).
   emailMailer = null,
   emailOutbox = null,
+  // What arrives at the company's address: the mailbox (IMAP_* in .env), read
+  // by the server process only, and the e-mails kept (data/emails-recus.json).
+  imapReader = null,
+  emailInbox = null,
   whatsAppFetch = null,
   // Turns voice notes into text; from OPENAI_API_KEY when not given, null for none.
   whatsAppTranscriber = undefined,
@@ -760,6 +767,7 @@ export function buildApi({
       }
     }
   );
+  const receivedEmails = emailInbox ?? createMemoryEmailInbox({ clock });
   const agent = directorAgent ?? createDirectorAgentFromEnv({
     documentService: hkidsDocuments,
     runDirectorRequest,
@@ -777,6 +785,7 @@ export function buildApi({
     hrBook: hr,
     adminBook: admin,
     clientBook: clients,
+    emailBook: receivedEmails,
     stockBook: stock,
     budgetBook: budgets,
     capacityBook: capacity,
@@ -799,6 +808,9 @@ export function buildApi({
   const emailSettings = emailSettingsFromEnv(process.env, { companyEmail: COMPANY.email ?? "", companyName: COMPANY.name });
   const mailer = emailMailer ?? createSmtpMailer(emailSettings, { clock });
   const emails = emailOutbox ?? createMemoryEmailOutbox({ clock });
+  const imapSettings = imapSettingsFromEnv(process.env);
+  const emailPoller = imapReader ? createEmailPoller({ reader: imapReader, inbox: receivedEmails, clients, teamFeed, log: (line) => app.log.warn(line) }) : null;
+  const stopEmailPoller = emailPoller && imapReader.configured ? emailPoller.start(imapSettings.pollMinutes) : null;
   // Voice into text: WhatsApp's voice notes and the cockpit's microphone use
   // the same transcriber, and the same OpenAI key as the agents.
   const voiceTranscriber = whatsAppTranscriber === undefined ? createOpenAiTranscriberFromEnv({ onUsage: (heard) => usage.recordTranscription(heard) }) : whatsAppTranscriber;
@@ -996,6 +1008,7 @@ export function buildApi({
   app.decorate("automation", automation);
 
   app.addHook("onClose", async () => {
+    stopEmailPoller?.();
     if (publishTimer) {
       clearInterval(publishTimer);
     }
@@ -3431,6 +3444,64 @@ export function buildApi({
           return reply.code(["EMAIL_ADDRESS_INVALID", "EMAIL_TOO_MANY_ATTACHMENTS"].includes(error.code) ? 400 : error.code === "EMAIL_NOT_CONFIGURED" ? 503 : 502).send({ error: error.message, details: { code: error.code } });
         }
         return sendDomainError(reply, "E-mail send failed.", error);
+      }
+    });
+
+    // --- E-mail: the company's address, in -------------------------------
+    // The e-mails received, newest first; « nouveau » until dealt with.
+    app.get("/api/email/inbox", readRouteOptions(), async (request) => {
+      const status = ["nouveau", "traite"].includes(request.query?.status) ? request.query.status : null;
+      return {
+        configured: Boolean(emailPoller && imapReader.configured),
+        missing: imapReader?.configured ? [] : imapSettings.missing,
+        mailbox: imapReader?.configured ? imapSettings.mailbox : null,
+        pollMinutes: imapSettings.pollMinutes,
+        counts: await receivedEmails.counts(),
+        messages: await receivedEmails.list({ limit: 100, status })
+      };
+    });
+    // An attachment, always as a file to save: never shown in the cockpit's
+    // page, whatever its type says.
+    app.get("/api/email/inbox/:number/attachments/:index", readRouteOptions(), async (request, reply) => {
+      const found = await receivedEmails.attachment(request.params.number, request.params.index);
+      if (!found) {
+        return reply.code(404).send({ error: "Pièce jointe introuvable.", details: { code: "EMAIL_ATTACHMENT_NOT_FOUND" } });
+      }
+      const name = found.name.replace(/[^\w .()-]+/g, "_").slice(0, 120) || "piece-jointe";
+      return reply
+        .header("Content-Type", "application/octet-stream")
+        .header("Content-Disposition", `attachment; filename="${name.replace(/"/g, "")}"; filename*=UTF-8''${encodeURIComponent(found.name)}`)
+        .header("X-Content-Type-Options", "nosniff")
+        .send(found.bytes);
+    });
+    app.post("/api/email/inbox/:number/status", writeRouteOptions(), async (request, reply) => {
+      const by = request.principal.name ?? request.principal.userId ?? "direction";
+      try {
+        const entry = await receivedEmails.setStatus(request.params.number, request.body?.status, { by });
+        if (!entry) {
+          return reply.code(404).send({ error: "E-mail introuvable.", details: { code: "EMAIL_NOT_FOUND" } });
+        }
+        return { message: entry };
+      } catch (error) {
+        if (error.code === "EMAIL_STATUS_INVALID") {
+          return reply.code(400).send({ error: error.message, details: { code: error.code } });
+        }
+        return sendDomainError(reply, "E-mail status failed.", error);
+      }
+    });
+    // Read the mailbox now, without waiting for the next round.
+    app.post("/api/email/inbox/check", writeRouteOptions(), async (_request, reply) => {
+      if (!emailPoller || !imapReader.configured) {
+        return reply.code(503).send({ error: `La boîte de réception n'est pas configurée : renseignez ${imapSettings.missing.join(", ") || "IMAP_HOST"} dans .env.`, details: { code: "IMAP_NOT_CONFIGURED" } });
+      }
+      try {
+        const { read, added } = await emailPoller.check();
+        return { read, added, counts: await receivedEmails.counts() };
+      } catch (error) {
+        if (error instanceof EmailError) {
+          return reply.code(502).send({ error: error.message, details: { code: error.code } });
+        }
+        return sendDomainError(reply, "Mailbox check failed.", error);
       }
     });
 

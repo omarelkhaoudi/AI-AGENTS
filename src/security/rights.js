@@ -174,7 +174,7 @@ export function routeRight(method, url) {
 // coordination (plans, tasks, anomalies, delegation): « pilotage ».
 const TOOL_MODULES = Object.freeze({
   clients: ["clients", "fiche_client", "fiche_prospect", "transmettre_prospect", "preparer_message_whatsapp"],
-  ventes: ["analyse_commerciale", "bilan_commercial", "objectif_commercial", "qualifier_devis", "enregistrer_relance", "suivre_dossier", "preparer_document", "consulter_document", "chercher_document", "joindre_pdf", "chercher_catalogue"],
+  ventes: ["emails_recus", "analyse_commerciale", "bilan_commercial", "objectif_commercial", "qualifier_devis", "enregistrer_relance", "suivre_dossier", "preparer_document", "consulter_document", "chercher_document", "joindre_pdf", "chercher_catalogue"],
   atelier: ["avancer_commande", "carnet_atelier", "capacite_atelier", "fixer_capacite_atelier", "controle_qualite", "temps_atelier", "equipe_commande", "reserve_livraison", "publier_photo_suivi", "lien_suivi_client", "matiere_stock", "mouvement_stock", "registre_stock", "annuler_mouvement_stock", "dessiner_dxf", "preparer_gcode", "profil_atelier", "programme_pilote"],
   finance: ["bilan_caisse", "enregistrer_mouvement_caisse", "annuler_mouvement_caisse", "joindre_justificatif", "budgets", "fixer_budget", "prevision_tresorerie", "rentabilite", "export_comptable", "couts_ia"],
   rh: ["ajouter_salarie", "contrat_salarie", "corriger_rh", "decider_conge", "demander_conge", "equipe_rh", "formation", "noter_presence", "recrutement", "variables_paie"],
@@ -186,7 +186,7 @@ const MODULE_OF_TOOL = new Map(Object.entries(TOOL_MODULES).flatMap(([module, to
 
 // The tools that only read: the others need « modifier » on their module.
 const READING_TOOLS = new Set([
-  "clients", "analyse_commerciale", "bilan_commercial", "consulter_document", "chercher_document", "chercher_catalogue", "suivre_dossier",
+  "clients", "emails_recus", "analyse_commerciale", "bilan_commercial", "consulter_document", "chercher_document", "chercher_catalogue", "suivre_dossier",
   "carnet_atelier", "capacite_atelier", "registre_stock", "profil_atelier", "bilan_caisse", "budgets", "prevision_tresorerie", "rentabilite", "couts_ia",
   "equipe_rh", "boite_reseaux", "statistiques_reseaux", "prospects_reseaux", "registre_administratif", "automatisations",
   "lister_plans", "lister_anomalies", "point_entreprise", "rapport_periodique", "mesurer_objectif", "verifier_coherence", "suivre_tache"

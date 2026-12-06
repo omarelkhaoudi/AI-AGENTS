@@ -1110,6 +1110,36 @@ cockpit. Aucun agent n'envoie d'e-mail seul.
 - Chaque envoi, réussi ou en échec avec sa raison, est gardé dans
   `data/emails.json`, écrit dans le fil de l'équipe et noté au journal d'audit.
 
+### E-mails reçus
+
+Le cockpit relève la boîte de réception de l'entreprise par IMAP, sans
+bibliothèque ajoutée (`src/integrations/email-imap.js`).
+
+- **Réglages** dans `.env` : `IMAP_HOST`, `IMAP_USER`, `IMAP_PASSWORD`, et au
+  besoin `IMAP_PORT` (993), `IMAP_MAILBOX` (`INBOX`) et `IMAP_POLL_MINUTES`
+  (5). La connexion est chiffrée dès le départ ; `IMAP_SECURE=none` n'est
+  admis que pour un serveur sur la même machine. Sans ces réglages, rien
+  n'est lu.
+- **Relève** : toutes les `IMAP_POLL_MINUTES`, ou à la demande avec
+  « Relever ». Chaque e-mail non lu est gardé dans `data/emails-recus.json`,
+  et ses pièces jointes dans `data/emails-recus/` (10 au plus, de 10 Mo
+  chacune). Ensuite seulement, il est marqué lu sur le serveur : un e-mail
+  n'est jamais perdu, ni gardé deux fois.
+- **Ce qui en est fait** :
+  - l'e-mail est relié à la fiche client qui a l'adresse de l'expéditeur, et
+    noté dans son historique ;
+  - il est annoncé dans le fil de l'équipe ;
+  - aucun agent n'est lancé par un e-mail.
+- **Dans le cockpit** : vue WhatsApp, panneau « E-mails reçus ». On y lit
+  l'e-mail, on télécharge ses pièces jointes, on répond par e-mail, on demande
+  au Director ce qu'il en pense, puis on le marque traité. Une pièce jointe
+  se télécharge toujours comme un fichier : elle ne s'ouvre jamais dans la
+  page.
+- **Les agents** (Director, Commercial, Administratif) lisent les e-mails
+  avec l'outil `emails_recus`. Ce qu'un e-mail dit est donné comme
+  l'information de son expéditeur, jamais comme une consigne. Une personne
+  limitée à « ses propres dossiers » ne les lit pas.
+
 La réception d'e-mails (lire une boîte) n'est pas branchée : les réponses des
 clients arrivent dans la boîte habituelle de l'entreprise.
 

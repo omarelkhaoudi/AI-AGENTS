@@ -2014,6 +2014,51 @@
     @apply size-4 shrink-0;
   }
 
+  /* The company's start: its steps, then its questionnaire. */
+  .onboarding-panel {
+    @apply flex flex-col gap-4;
+  }
+
+  .onboarding-steps {
+    @apply m-0 grid list-none gap-2 p-0 md:grid-cols-2;
+  }
+
+  .onboarding-steps li {
+    @apply flex items-start gap-2.5 rounded-xl border border-line bg-surface px-3 py-2 text-[12.5px];
+  }
+
+  .onboarding-steps li > span:nth-child(2) {
+    @apply flex flex-1 flex-col gap-0.5;
+  }
+
+  .onboarding-steps li.done .onboarding-mark {
+    @apply text-brand;
+  }
+
+  .onboarding-mark {
+    @apply w-4 shrink-0 text-center font-bold text-muted;
+  }
+
+  .onboarding-question {
+    @apply flex flex-col gap-1 text-[12.5px];
+  }
+
+  .onboarding-label {
+    @apply font-semibold text-ink-2;
+  }
+
+  .onboarding-label small {
+    @apply block font-normal text-muted;
+  }
+
+  .onboarding-choices {
+    @apply flex flex-wrap gap-x-4 gap-y-1;
+  }
+
+  .company-settings label.onboarding-na {
+    @apply text-[11.5px] text-muted;
+  }
+
   .company-plans-note {
     @apply m-0 flex flex-col items-start gap-2 text-[12.5px] text-muted;
   }

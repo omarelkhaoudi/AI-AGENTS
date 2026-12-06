@@ -35,7 +35,8 @@ import { createMvpToolRegistry } from "../tools/mvp-tools.js";
 import { CONSISTENCY_DOMAINS, checkConsistency } from "../agent/consistency.js";
 import { PlanStoreError, createMemoryPlanStore } from "../agent/plan-store.js";
 import { ORDER_ROLE_IDS, WORKSHOP_STEPS, WorkshopError, createMemoryWorkshopStore, createWorkshop } from "../agent/workshop-book.js";
-import { COMPANY, FILE_TAG, applyCompanySettings, brandPage, missingForIssue } from "../company/company-profile.js";
+import { COMPANY, FILE_TAG, applyCompanySettings, brandPage, isPilotCompany, missingForIssue, setAgentBrief } from "../company/company-profile.js";
+import { OnboardingError, agentBrief, createMemoryOnboardingBook, onboardingProgress, sectionsFor, sectorOf } from "../company/onboarding.js";
 import { CONFIDENTIAL_FIELDS, CompanySettingsError, MAX_LOGO_BYTES, SETTING_FIELDS, createCompanySettingsBook } from "../company/company-settings.js";
 import { ACTIVE_PAYMENT_SCHEDULE_RULES, STANDARD_PAYMENT_SCHEDULE_RULE_ID } from "../documents/payment-schedule.js";
 import { PURCHASE_ORDER_PAYMENT_PLANS } from "../documents/purchase-order.js";
@@ -173,6 +174,8 @@ export function buildApi({
   clientBook = null,
   // The company's own sheet (data/entreprise.json for the server process).
   companySettingsBook = null,
+  // The start of the company: its questionnaire and steps (data/demarrage.json for the server process).
+  onboardingBook = null,
   // The rights of the company's roles (data/droits.json for the server process).
   rightsBook = null,
   // Restarts this cockpit so that the plans of the sheet apply (the server
@@ -462,6 +465,9 @@ export function buildApi({
   const admin = adminBook ?? createMemoryAdminBook({ clock });
   const clients = clientBook ?? createMemoryClientBook({ clock });
   const companySettings = companySettingsBook ?? createCompanySettingsBook({ clock, apply: applyCompanySettings });
+  const onboarding = onboardingBook ?? createMemoryOnboardingBook({ clock, sector: () => sectorOf({ pilot: isPilotCompany() }) });
+  // What the company answered at its start is told to its agents from now on.
+  onboarding.state().then((state) => setAgentBrief(agentBrief(state))).catch(() => {});
   const rights = rightsBook ?? createMemoryRightsBook({ clock });
   // What one person may do, from their company's role; null for an account of
   // the cockpit itself.
@@ -3004,6 +3010,62 @@ export function buildApi({
         return await companyView(request);
       } catch (error) {
         return sendDomainError(reply, "Company logo removal failed.", error);
+      }
+    });
+
+    // --- Start of the company (company/onboarding.js) -------------------------
+    // Everyone signed in reads where the start stands; the direction answers,
+    // checks the steps done elsewhere and validates it.
+    const onboardingView = async (request) => {
+      const state = await onboarding.state();
+      const settings = await companySettings.load();
+      return {
+        sections: sectionsFor(state.sector),
+        answers: state.answers,
+        progress: onboardingProgress(state, { missingForIssue: missingForIssue(), hasLogo: Boolean(settings.logo) || isPilotCompany(), hasPlans: Boolean(COMPANY.paymentPlans), pilot: isPilotCompany() }),
+        updatedAt: state.updatedAt,
+        canDecide: seesConfidential(request)
+      };
+    };
+    const sendOnboardingError = (reply, error, fallback) => (error instanceof OnboardingError
+      ? reply.code(400).send({ error: error.message, details: { code: error.code, field: error.field } })
+      : sendDomainError(reply, fallback, error));
+    app.get("/api/company/onboarding", readRouteOptions(), async (request, reply) => {
+      try {
+        return await onboardingView(request);
+      } catch (error) {
+        return sendDomainError(reply, "Onboarding unavailable.", error);
+      }
+    });
+    app.put("/api/company/onboarding", decisionRouteOptions(), async (request, reply) => {
+      const by = request.principal.userId ?? "direction";
+      try {
+        await onboarding.answer(request.body?.answers, { by });
+        setAgentBrief(agentBrief(await onboarding.state()));
+        await auditSecurityEvent(repository, { type: "company_onboarding_answered", actorUserId: request.principal.userId, resourceType: "company", resourceId: companyId, metadata: { questions: Object.keys(request.body?.answers ?? {}) } });
+        return await onboardingView(request);
+      } catch (error) {
+        return sendOnboardingError(reply, error, "Onboarding answers failed.");
+      }
+    });
+    app.put("/api/company/onboarding/steps/:id", decisionRouteOptions(), async (request, reply) => {
+      try {
+        await onboarding.markStep(request.params.id, request.body?.done !== false, { by: request.principal.userId ?? "direction" });
+        return await onboardingView(request);
+      } catch (error) {
+        return sendOnboardingError(reply, error, "Onboarding step failed.");
+      }
+    });
+    app.post("/api/company/onboarding/complete", decisionRouteOptions(), async (request, reply) => {
+      const by = request.principal.userId ?? "direction";
+      try {
+        const view = await onboardingView(request);
+        await onboarding.complete(view.progress, { by });
+        await auditSecurityEvent(repository, { type: "company_onboarding_completed", actorUserId: request.principal.userId, resourceType: "company", resourceId: companyId, metadata: {} });
+        await teamFeed.log({ agent: "administration", kind: "equipe", text: "Démarrage de l'entreprise validé par la direction : le tableau de bord est ouvert.", by });
+        return await onboardingView(request);
+      } catch (error) {
+        return sendOnboardingError(reply, error, "Onboarding completion failed.");
       }
     });
 

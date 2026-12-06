@@ -207,6 +207,7 @@
 
         <!-- Briefing: a conversation with the Director (or an agent), the day at a glance beside it. -->
         <section class="view flex animate-rise flex-col gap-6 [&>*]:min-w-0" data-view-panel="director" aria-label="Briefing">
+          <div id="onboarding-banner" hidden></div>
           <div class="briefing-grid grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_356px] [&>*]:min-w-0">
             <section class="conversation flex min-w-0 flex-col overflow-hidden rounded-[28px] border border-line bg-surface shadow-card" aria-labelledby="conversation-name">
               <header class="flex items-center gap-3 border-b border-line px-4 py-3.5 md:px-6">
@@ -588,6 +589,24 @@
             <p>La fiche de l'entreprise : ce que chaque nouveau devis, bon de commande, facture et bon de livraison imprime, et ce que les agents savent d'elle. Les documents déjà émis ne changent pas. Seule la direction la modifie.</p>
             <button type="button" class="secondary" id="refresh-company"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Rafraîchir</button>
           </header>
+          <section class="panel onboarding-panel" id="onboarding-panel" aria-labelledby="onboarding-title" hidden>
+            <div class="panel-heading">
+              <div>
+                <h2 id="onboarding-title"><svg class="i" aria-hidden="true"><use href="#i-check-circle"/></svg>Démarrage de l'entreprise</h2>
+                <p id="onboarding-summary">Chaque réponse est enregistrée tout de suite : vous pouvez vous arrêter et reprendre plus tard. Une question peut être « non applicable ». Rien n'est rempli à votre place.</p>
+              </div>
+            </div>
+            <ol id="onboarding-steps" class="onboarding-steps" aria-live="polite"></ol>
+            <div id="onboarding-unanswered" aria-live="polite"></div>
+            <details id="onboarding-questions" class="commercial-rules">
+              <summary><strong>Questionnaire de présentation</strong><small class="muted">ce que les agents sauront de l'entreprise</small></summary>
+              <form id="onboarding-form" class="company-settings onboarding-form"></form>
+            </details>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" id="onboarding-complete" hidden>Valider le démarrage</button>
+              <small class="muted" id="onboarding-complete-note"></small>
+            </div>
+          </section>
           <div id="company-missing" aria-live="polite"></div>
           <section class="panel company-logo-panel" aria-labelledby="company-logo-title">
             <div class="panel-heading">

@@ -431,6 +431,8 @@ function showSession({ user, demo, portalUrl, rights }) {
   applyRights(rights);
   // The forms' plans need the session: read once it is open.
   loadPaymentPlans();
+  // Where the company stands in its start: the briefing says it until validated.
+  refreshOnboarding();
   const name = user?.name ?? "";
   document.querySelector("#session-name").textContent = name;
   document.querySelector("#session-avatar").textContent = initials(name);
@@ -2176,6 +2178,137 @@ async function refreshCompany() {
   }
 }
 
+// --- Démarrage de l'entreprise (company/onboarding.js) -------------------------
+// The steps of the company's start and its questionnaire, saved as they are
+// answered; a banner on the briefing until the direction validates it.
+const onboardingPanel = document.querySelector("#onboarding-panel");
+const onboardingForm = document.querySelector("#onboarding-form");
+const onboardingBanner = document.querySelector("#onboarding-banner");
+const onboardingComplete = document.querySelector("#onboarding-complete");
+let onboardingData = null;
+
+async function refreshOnboarding() {
+  try {
+    renderOnboarding(await companyRequest("GET", "/api/company/onboarding"));
+  } catch {
+    // A role without the settings does not see the start.
+    onboardingPanel.hidden = true;
+    onboardingBanner.hidden = true;
+  }
+}
+
+function onboardingField(section, question, value, canDecide) {
+  const key = `${section.id}.${question.id}`;
+  const na = value === "na";
+  const disabled = !canDecide || na ? " disabled" : "";
+  const name = `name="${escapeHtml(key)}"`;
+  let input;
+  if (question.kind === "textarea") {
+    input = `<textarea ${name} rows="3" maxlength="600"${disabled}>${na ? "" : escapeHtml(value ?? "")}</textarea>`;
+  } else if (question.kind === "choice") {
+    input = `<select ${name}${disabled}><option value="">—</option>${Object.entries(question.choices).map(([id, label]) => `<option value="${escapeHtml(id)}"${value === id ? " selected" : ""}>${escapeHtml(label)}</option>`).join("")}</select>`;
+  } else if (question.kind === "multi") {
+    const chosen = Array.isArray(value) ? value : [];
+    input = `<span class="onboarding-choices">${Object.entries(question.choices).map(([id, label]) => `<label class="company-check"><input type="checkbox" ${name} value="${escapeHtml(id)}"${chosen.includes(id) ? " checked" : ""}${disabled}>${escapeHtml(label)}</label>`).join("")}</span>`;
+  } else {
+    input = `<input ${name} maxlength="600" value="${na ? "" : escapeHtml(value ?? "")}"${disabled}>`;
+  }
+  const wide = question.kind === "textarea" || question.kind === "multi" ? " wide" : "";
+  return `<div class="onboarding-question${wide}" data-key="${escapeHtml(key)}" data-kind="${question.kind}">
+    <span class="onboarding-label">${escapeHtml(question.label)}${question.required ? ' <span class="muted">(obligatoire)</span>' : ""}${question.help ? ` <small>${escapeHtml(question.help)}</small>` : ""}</span>
+    ${input}
+    <label class="company-check onboarding-na"><input type="checkbox" data-na="${escapeHtml(key)}"${na ? " checked" : ""}${canDecide ? "" : " disabled"}>Non applicable</label>
+  </div>`;
+}
+
+function renderOnboarding(data) {
+  onboardingData = data;
+  const { progress, canDecide } = data;
+  onboardingPanel.hidden = false;
+  document.querySelector("#onboarding-summary").textContent = progress.completedAt
+    ? `Démarrage validé le ${new Date(progress.completedAt).toLocaleDateString("fr-FR")}. Les réponses restent modifiables ici. Secteur : ${progress.sectorLabel}.`
+    : `${progress.done} étape${progress.done > 1 ? "s" : ""} sur ${progress.total} — secteur : ${progress.sectorLabel}. Chaque réponse est enregistrée tout de suite : vous pouvez vous arrêter et reprendre plus tard. Une question peut être « non applicable ». Rien n'est rempli à votre place.`;
+  document.querySelector("#onboarding-steps").innerHTML = progress.steps.map((step) => `<li class="${step.done ? "done" : ""}">
+    <span class="onboarding-mark" aria-hidden="true">${step.done ? "✓" : "○"}</span>
+    <span><span><strong>${escapeHtml(step.label)}</strong>${step.required ? "" : ' <span class="muted">(facultatif)</span>'}</span><small class="muted">${escapeHtml(step.help)}</small></span>
+    ${step.manual && canDecide ? `<label class="company-check"><input type="checkbox" data-step="${escapeHtml(step.id)}"${step.done ? " checked" : ""}>Fait</label>` : ""}
+  </li>`).join("");
+  const missing = [
+    ...progress.unanswered.map((entry) => `${entry.section} : ${entry.question}`),
+    ...progress.sheetMissing.map((entry) => `Fiche : ${entry}`)
+  ];
+  document.querySelector("#onboarding-unanswered").innerHTML = missing.length > 0 && !progress.completedAt
+    ? card("Encore à renseigner", `<b>${missing.map(escapeHtml).join(" ; ")}</b>. La fiche se complète plus bas sur cette page.`, "warning")
+    : "";
+  if (!onboardingPanel.contains(document.activeElement)) {
+    onboardingForm.innerHTML = data.sections.map((section) => `<fieldset>
+      <legend>${escapeHtml(section.label)} <small>${escapeHtml(section.usage)}</small></legend>
+      ${section.questions.map((question) => onboardingField(section, question, data.answers[`${section.id}.${question.id}`], canDecide)).join("")}
+    </fieldset>`).join("") + (canDecide ? '<button type="submit">Enregistrer les réponses</button>' : "");
+  }
+  onboardingComplete.hidden = !canDecide || Boolean(progress.completedAt);
+  onboardingComplete.disabled = !progress.canComplete;
+  document.querySelector("#onboarding-complete-note").textContent = progress.completedAt || !canDecide ? ""
+    : progress.canComplete ? "Les étapes facultatives peuvent suivre après l'ouverture." : "Possible une fois le questionnaire, la fiche et les règles commerciales faits.";
+  onboardingBanner.hidden = Boolean(progress.completedAt) || progress.established || !canDecide;
+  onboardingBanner.innerHTML = onboardingBanner.hidden ? "" : `<article class="approval-card"><h3>Démarrage de l'entreprise : ${progress.done} étape${progress.done > 1 ? "s" : ""} sur ${progress.total}</h3><p>L'espace peut déjà être exploré ; l'émission des documents attend une fiche complète.</p><button type="button" class="secondary" id="onboarding-continue">Continuer le démarrage</button></article>`;
+}
+
+function onboardingAnswers() {
+  const answers = {};
+  for (const block of onboardingForm.querySelectorAll(".onboarding-question")) {
+    const key = block.dataset.key;
+    if (block.querySelector("[data-na]").checked) {
+      answers[key] = "na";
+    } else if (block.dataset.kind === "multi") {
+      answers[key] = [...block.querySelectorAll(`input[name="${CSS.escape(key)}"]:checked`)].map((input) => input.value);
+    } else {
+      answers[key] = block.querySelector(`[name="${CSS.escape(key)}"]`).value;
+    }
+  }
+  return answers;
+}
+
+async function sendOnboarding(method, url, body, done) {
+  try {
+    document.activeElement?.blur?.();
+    renderOnboarding(await companyRequest(method, url, body));
+    if (done) {
+      showToast(done);
+    }
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+}
+
+onboardingForm.addEventListener("change", (event) => {
+  const na = event.target.closest("[data-na]");
+  if (na) {
+    event.target.closest(".onboarding-question").querySelectorAll("[name]").forEach((input) => {
+      input.disabled = na.checked;
+    });
+  }
+});
+onboardingForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sendOnboarding("PUT", "/api/company/onboarding", { answers: onboardingAnswers() }, "Réponses enregistrées.");
+});
+document.querySelector("#onboarding-steps").addEventListener("change", (event) => {
+  const step = event.target.closest("[data-step]");
+  if (step) {
+    sendOnboarding("PUT", `/api/company/onboarding/steps/${encodeURIComponent(step.dataset.step)}`, { done: step.checked });
+  }
+});
+onboardingComplete.addEventListener("click", () => {
+  sendOnboarding("POST", "/api/company/onboarding/complete", {}, "Démarrage validé : le tableau de bord est ouvert.");
+});
+onboardingBanner.addEventListener("click", (event) => {
+  if (event.target.closest("#onboarding-continue")) {
+    showView("company");
+    document.querySelector("#onboarding-panel").scrollIntoView({ block: "start" });
+  }
+});
+
 async function showCompanyLogo() {
   try {
     const response = await fetch("/api/company/logo", { headers: await authHeaders() });
@@ -2262,6 +2395,7 @@ companyForm.addEventListener("submit", async (event) => {
     document.activeElement?.blur?.();
     const data = await companyRequest("PUT", "/api/company/profile", changed);
     renderCompany(data);
+    refreshOnboarding();
     showToast(data.missing.length > 0 ? `Fiche enregistrée. Il manque encore : ${data.missing.join(", ")}.` : "Fiche enregistrée : les prochains documents la reprennent.", data.missing.length > 0 ? "warn" : undefined);
   } catch (error) {
     showToast(error.message, "warn");
@@ -2291,6 +2425,7 @@ companyLogoInput.addEventListener("change", async () => {
   try {
     renderCompany(await companyRequest("POST", "/api/company/logo", { image }));
     showToast("Logo importé : les prochains documents l'impriment.");
+    refreshOnboarding();
   } catch (error) {
     showToast(error.message, "warn");
   }
@@ -2303,6 +2438,7 @@ companyLogoRemove.addEventListener("click", async () => {
   try {
     renderCompany(await companyRequest("DELETE", "/api/company/logo"));
     showToast("Logo importé retiré.");
+    refreshOnboarding();
   } catch (error) {
     showToast(error.message, "warn");
   }
@@ -6774,6 +6910,7 @@ function showView(name) {
   if (view === "company") {
     refreshCompany();
     refreshRights();
+    refreshOnboarding();
   }
   if (view === "stock") {
     refreshStock();

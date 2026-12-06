@@ -857,6 +857,38 @@ Deux réglages du `.env` la complètent, et n'apparaissent qu'une fois remplis :
   arrêtée, un export de moins de 7 jours existe et lui a été remis, et
   l'identifiant est retapé. Voir `docs/DEPLOIEMENT-ORACLE.md`.
 
+### Démarrage de l'entreprise (le questionnaire)
+
+En tête de la vue **Entreprise**, le panneau « Démarrage de l'entreprise »
+suit le parcours d'une nouvelle entreprise (cahier des charges plateforme,
+sections 3 et 4), dans `data/demarrage.json` (`src/company/onboarding.js`).
+
+- **Les étapes** : création (faite sur le portail), questionnaire de
+  présentation, fiche et mentions des documents, identité visuelle, règles
+  commerciales, agents IA, invitation des collaborateurs, aperçu d'un devis.
+  Chacune dit si elle est faite. Les deux dernières se cochent à la main, les
+  autres se lisent dans la fiche et le questionnaire.
+- **Le questionnaire** : activité, organisation, langues, vente et documents,
+  production ou prestation, agents souhaités, objectifs. Il ne reprend pas ce
+  que la fiche demande déjà. Les questions de production suivent le secteur
+  donné à la création (fabrication, services, négoce). Toute question peut
+  être « non applicable », et chaque réponse est enregistrée tout de suite :
+  la direction s'arrête et reprend quand elle veut. Rien n'est rempli à sa
+  place.
+- **Ce qui manque** est listé : les questions obligatoires sans réponse et ce
+  que la fiche n'a pas encore.
+- **Valider le démarrage** est possible une fois le questionnaire, la fiche et
+  les règles commerciales faits ; les autres étapes peuvent suivre. Avant, un
+  bandeau du briefing le rappelle à la direction. L'espace reste explorable
+  pendant ce temps, et l'émission des documents attend une fiche complète.
+  H-KIDS, qui tournait avant ce parcours, n'a pas de bandeau.
+- **Les agents** reçoivent les réponses, dans les mots de l'entreprise, à la
+  suite de leurs consignes. Rien n'est ajouté tant qu'aucune réponse n'est
+  donnée.
+- La direction seule répond et valide ; les autres rôles qui ouvrent les
+  paramètres lisent. Chaque réponse et la validation sont au journal d'audit
+  (`company_onboarding_answered`, `company_onboarding_completed`).
+
 ### Paramètres de l'entreprise (la fiche)
 
 La vue **Entreprise** du cockpit (menu « Plus » sur téléphone) tient la fiche

@@ -335,14 +335,29 @@ function brandPlans(text, company) {
 }
 
 export function brandPayload(payload, company = COMPANY) {
+  // The company's own words are added after, as they were written.
   if (asPilot(company)) {
-    return payload;
+    return withBrief(payload, company);
   }
-  return {
+  return withBrief({
     ...payload,
     instructions: brandText(payload.instructions, company),
     ...(Array.isArray(payload.tools) ? { tools: payload.tools.map((tool) => brandDescriptions(tool, company)) } : {})
-  };
+  }, company);
+}
+
+// What the company answered at its start (company/onboarding.js), told to
+// every agent of its cockpit; nothing while it answered nothing, so the
+// pilot's agents read what they always read until it answers.
+let AGENT_BRIEF = "";
+export function setAgentBrief(brief) {
+  AGENT_BRIEF = typeof brief === "string" ? brief.trim() : "";
+}
+function withBrief(payload, company) {
+  if (!AGENT_BRIEF || company !== COMPANY || typeof payload.instructions !== "string") {
+    return payload;
+  }
+  return { ...payload, instructions: `${payload.instructions}\n\n${AGENT_BRIEF}` };
 }
 
 // A tool told about the company: its description and those of all its

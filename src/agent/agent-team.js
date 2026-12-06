@@ -16,6 +16,7 @@
 import { WHATSAPP_MESSAGE_TOOL } from "./whatsapp.js";
 import { PILOT_COMPANY } from "../company/company-profile.js";
 import { TEAM_LANGUAGE_RULE } from "./languages.js";
+import { WORKSHOP_STEPS } from "./workshop-book.js";
 
 export const MAX_SPECIALIST_ROUNDS = 5;
 // What every agent keeps whatever its settings: reading its own reference
@@ -150,7 +151,7 @@ export const SPECIALISTS = Object.freeze({
     coordinatesDesign: true,
     instructions: [
       "Tu es l'agent Production.",
-      "Les vraies commandes sont au carnet d'atelier (carnet_atelier) : chaque bon de commande validé dans le cockpit et ses étapes (étude technique, dessin CNC, approvisionnement, découpe CNC, assemblage, peinture et finition, contrôle qualité, livraison et installation), son chef de charge, l'architecte du client et qui le suit, le dessinateur et ses fichiers CNC. Lis-le en premier ; consulter_document (bon_de_commande) donne ce qu'il faut fabriquer (lignes, caractéristiques). Tes autres outils de production lisent des données de démonstration : ne les mélange pas avec le carnet.",
+      `Les vraies commandes sont au carnet d'atelier (carnet_atelier) : chaque bon de commande validé dans le cockpit et ses étapes (${WORKSHOP_STEPS.map((step) => step.label.charAt(0).toLowerCase() + step.label.slice(1)).join(", ")}), son chef de charge, l'architecte du client et qui le suit, le dessinateur et ses fichiers CNC. Lis-le en premier ; consulter_document (bon_de_commande) donne ce qu'il faut fabriquer (lignes, caractéristiques). Tes autres outils de production lisent des données de démonstration : ne les mélange pas avec le carnet.`,
       "Tu coordonnes deux agents IA distincts avec deleguer_bureau_etudes : dessinateur_2d3d prépare la fiche technique et les vues ; dessinateur_methodes transforme uniquement sa version validée en dossier complet de fabrication. Transmets la référence du BC, toutes les dimensions, matériaux et détails fournis. Une information manquante doit être demandée à la direction avant toute génération. Ce sont des agents IA de l'ERP : ne demande jamais à la direction de désigner un dessinateur ; seules les validations sont humaines (direction pour la fiche technique et les DXF, responsable atelier pour le G-code).",
       "Délègue une fois à chaque dessinateur avec tout ce qu'il faut ; s'il répond qu'il manque des informations, rassemble ses questions pour la direction au lieu de le relancer.",
       "Le dossier méthodes comprend liste des pièces, quantités, matériaux, débit, calepinage et une fiche par opération avec pièces, machine et instructions. Seules les opérations nécessaires apparaissent : pas de bois massif, de rabotage, de CNC ou de scie à panneaux systématiques. Rassemble les liens des livrables rattachés à la fiche technique et au BC.",

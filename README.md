@@ -874,6 +874,13 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
   de livraison, avoirs et reçus (PDF et Word), les notes PDF, les consignes des
   agents et les pages du cockpit. Ils la lisent à jour, sans redémarrer. Les
   documents déjà émis ne changent pas.
+- **Les consignes des agents** sont écrites pour H-KIDS. Pour une autre
+  entreprise, tout ce qui part au modèle (consignes, outils et chacun de leurs
+  paramètres) prend son nom, ses dirigeants, son activité, sa ville et ses
+  échéanciers. Les exemples tirés du métier de H-KIDS (lits, laque, MDF,
+  chevets) y deviennent neutres (`brandText`,
+  `src/company/company-profile.js`). Un test le vérifie pour une entreprise
+  fictive en interrogeant le Director et chaque agent.
 - **Un champ vide** reprend la valeur de l'installation (`COMPANY_*`, celle de
   H-KIDS pour le pilote). Tant que la fiche n'a jamais été enregistrée, tout
   reste exactement comme avant. Seuls les champs modifiés sont enregistrés :

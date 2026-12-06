@@ -92,3 +92,26 @@ test("another company's workshop follows the route of its trade, with the CNC on
   assert.equal(moved.code, "WORKSHOP_STEP_NOT_ON_ROUTE");
 
 });
+
+test("nothing of the pilot reaches the model when another company's agents work", () => {
+  const seen = asCompany(`
+    const { mkdtemp } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { HkidsDocumentService, InMemoryRepository } = await import(${src("index.js")});
+    const { createDirectorAgent } = await import(${src("agent/director-agent.js")});
+    const { SPECIALISTS } = await import(${src("agent/agent-team.js")});
+    const sent = [];
+    const client = { responses: { async create(payload) { sent.push(JSON.stringify({ instructions: payload.instructions, tools: payload.tools })); return { output_text: "ok", output: [{ type: "message", content: [{ type: "output_text", text: "ok" }] }] }; } } };
+    const documentService = new HkidsDocumentService({ repository: new InMemoryRepository(), outputDir: await mkdtemp(join(tmpdir(), "atlas-")) });
+    const director = createDirectorAgent({ client, documentService, toolRegistry: { list: () => [] }, executeTool: async () => ({ ok: true, donnees: null }), runDirectorRequest: async ({ message }) => ({ message, summary: { headline: "", minimumSections: {}, domainSources: [] } }) });
+    await director.chat({ message: "Bonjour" });
+    for (const agent of Object.keys(SPECIALISTS)) await director.chat({ message: "Bonjour", agent });
+    const all = sent.join(" ");
+    const traces = new RegExp("H-KIDS|H KIDS|HKIDS|Hiba|Omar|Marrakech|enfant|nuage|cabane|60/20/20|la laque |de laque |Laque|chevet|MDF|Sodipeint|meuble", "g");
+    console.log(JSON.stringify({ calls: sent.length, traces: [...new Set([...all.matchAll(traces)].map((match) => all.slice(Math.max(0, match.index - 50), match.index + 30)))], atlas: all.includes("Atlas"), leader: all.includes("Sara Benali"), plan: all.includes("50 % à la commande") }));`,
+  { COMPANY_LEADERS: "Sara Benali", COMPANY_PAYMENT_PLANS: "50 % à la commande ; 50 % à la livraison", OPENAI_API_KEY: "" });
+  assert.ok(seen.calls > 5, "the Director and its agents were asked");
+  assert.deepEqual(seen.traces, [], "no trace of the pilot in what the model reads");
+  assert.ok(seen.atlas && seen.leader && seen.plan, "the company's own name, leader and plans instead");
+});

@@ -275,7 +275,10 @@ export function brandText(text, company = COMPANY) {
     return text;
   }
   const where = company.city ? ` (${company.city})` : "";
-  return brandPlans(text, company)
+  const leaders = [...company.leaders.map((name) => `« ${name} »`), "« la direction »"].join(", ");
+  const examples = PILOT_EXAMPLES.reduce((written, [pilot, neutral]) => written.replaceAll(pilot, typeof neutral === "function" ? neutral(company) : neutral), text);
+  return brandPlans(examples, company)
+    .replaceAll("(« Hiba », « Omar », « la direction »)", `(${leaders})`)
     .replaceAll(PILOT_COMPANY.commercialRules, company.commercialRules)
     .replaceAll("H KIDS, fabricant marocain de mobilier et d'aménagement sur mesure pour enfants (Marrakech)", `${company.name}, ${company.activity}${where}`)
     .replaceAll("H KIDS (mobilier et aménagement sur mesure pour enfants, Marrakech)", `${company.name} (${company.activity}${company.city ? `, ${company.city}` : ""})`)
@@ -285,6 +288,34 @@ export function brandText(text, company = COMPANY) {
     .replaceAll("H KIDS", company.name)
     .replaceAll("H-KIDS", company.shortName);
 }
+
+// The examples of the agents' texts taken from the pilot's trade (its
+// children's beds, its lacquer, its city), told for any company: an example
+// shows the model what to do, and must not make it think it sells beds.
+const PILOT_EXAMPLES = Object.freeze([
+  ["« Lit nuage » ou « Aménagement chambre enfant »", "« Fourniture sur mesure » ou « Fabrication et pose »"],
+  ["par exemple « lit nuage »", "par exemple « modèle standard »"],
+  ["« Acompte 60 % lit cabane », « Laque blanche 5 L »", "« Acompte commande 170 », « Fournitures atelier »"],
+  ["« j'ai payé 1 200 DH de laque à Sodipeint par chèque »", "« j'ai payé 1 200 DH de fournitures au fournisseur par chèque »"],
+  ["« la peinture est bloquée, il manque la laque »", "« la finition est bloquée, il manque une fourniture »"],
+  ["6 panneaux de MDF 18", "6 unités de matière"],
+  ["0661…, Marrakech", (company) => `0661…${company.city ? `, ${company.city}` : ""}`],
+  ["Hiba le complétera", "la direction le complétera"],
+  ["« Commander la laque à l'étude technique »", "« Commander les matières à l'étude technique »"],
+  ["« enlève la ligne des chevets du devis 170 »", "« enlève la deuxième ligne du devis 170 »"],
+  ["« c'est réglé, le chevet est remplacé »", "« c'est réglé, la pièce est remplacée »"],
+  ["« voici le reçu du MDF »", "« voici le reçu des fournitures »"],
+  ["« Fiche atelier — découpe MDF 18 mm »", "« Fiche atelier — commande 170 »"],
+  ["« notre fournisseur de MDF c'est Bois Exemple, contact Ahmed, 06… »", "« notre fournisseur de matières c'est Fournitures Exemple, contact Ahmed, 06… »"],
+  ["« on garde toujours 10 panneaux de MDF 18 mm »", "« on garde toujours 10 unités de cette matière »"],
+  ["(« MDF 18 mm »)", "(« matière principale »)"],
+  ["« on gagne combien sur les lits cabane »", "« on gagne combien sur ce produit »"],
+  ["« Instagram lits cabane »", "« Instagram nouveautés »"],
+  ["(panneaux, quincaillerie, peinture, transport…)", "(matières, fournitures, transport…)"],
+  ["(meuble, modèle, coloris", "(produit, modèle, coloris"],
+  ["fiche technique globale du meuble", "fiche technique globale du produit"],
+  ["« le MDF 18 mesure 18,3 »", "« la tôle de 2 mesure 2,1 »"]
+].map((pair) => Object.freeze(pair)));
 
 // The pilot's schedules, as its instructions name them, told in the
 // company's own plans.
@@ -309,8 +340,20 @@ export function brandPayload(payload, company = COMPANY) {
   return {
     ...payload,
     instructions: brandText(payload.instructions, company),
-    ...(Array.isArray(payload.tools) ? { tools: payload.tools.map((tool) => ({ ...tool, description: brandText(tool.description, company) })) } : {})
+    ...(Array.isArray(payload.tools) ? { tools: payload.tools.map((tool) => brandDescriptions(tool, company)) } : {})
   };
+}
+
+// A tool told about the company: its description and those of all its
+// parameters, however deep (their examples name the pilot too).
+function brandDescriptions(value, company) {
+  if (Array.isArray(value)) {
+    return value.map((entry) => brandDescriptions(entry, company));
+  }
+  if (!value || typeof value !== "object") {
+    return value;
+  }
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, key === "description" && typeof entry === "string" ? brandText(entry, company) : brandDescriptions(entry, company)]));
 }
 
 // The cockpit pages carry the pilot's name; another company's instance serves

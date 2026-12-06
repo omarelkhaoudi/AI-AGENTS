@@ -1806,7 +1806,17 @@ Ce que fait le modèle et ce qu'il ne fait pas :
   dépasserait le montant de la vente est refusée ;
 - le carnet d'atelier (`src/agent/workshop-book.js`, fichier `data/atelier.json`)
   suit chaque bon de commande validé à travers les 8 étapes de fabrication ;
-  l'avancement est calculé sur les étapes terminées, jamais estimé ;
+  l'avancement est calculé sur les étapes terminées, jamais estimé. Les étapes
+  portent les noms du métier de l'entreprise, lu dans l'activité de sa fiche
+  au démarrage (`src/company/trades.js`) : mobilier pour enfants (celles de
+  H-KIDS), menuiserie et mobilier, métallerie et serrurerie (« Soudure et
+  assemblage », « Traitement et peinture »…), textile et confection
+  (« Patronage », « Coupe et couture »…), ou toute fabrication. Les
+  identifiants restent les mêmes pour tous les métiers. Les deux étapes CNC
+  sont sur le parcours d'une commande quand sa fiche technique prévoit une
+  opération à commande numérique ; sans fiche, quand le métier en utilise une
+  (mobilier, menuiserie, métallerie) ou qu'un fichier pour la machine a été
+  déposé. Une étape hors du parcours d'une commande ne peut pas avancer ;
 - le bureau d'études de chaque commande (panneau « Bureau d'études » de la vue
   Atelier, outil `equipe_commande` du Director et de la Production) : le chef
   de charge qui en répond et son numéro WhatsApp (il y reçoit, une fois par

@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import { COMPANY, isPilotCompany } from "../company/company-profile.js";
+import { COMPANY } from "../company/company-profile.js";
+import { tradeOf } from "../company/trades.js";
 import { DATA_DIR, createFileJsonBook, createMemoryJsonBook } from "./json-book.js";
 
 // The quality-control grid of the workshop (CDC V1, production; CDC V2,
@@ -77,26 +78,10 @@ export const QUALITY_GRID_MODELS = Object.freeze([
   ]) })
 ]);
 
-const MODEL_WORDS = [
-  ["mobilier_enfant", /enfant|b[ée]b[ée]|kids|pu[ée]ricult/],
-  ["metallerie", /m[ée]tal|serrur|ferronn|charpente m|soudure|alumin/],
-  ["confection", /textile|confection|couture|tissu|v[êe]tement|habillement|tapisser/],
-  ["menuiserie", /menuis|[ée]b[ée]nist|mobilier|meuble|bois|agencement|cuisine/]
-];
-
-// The model of a company's activity: the pilot's grid for the pilot, the
-// first trade its activity names otherwise, and the general one when none.
+// The model of a company's trade (company/trades.js): the pilot's grid for
+// the pilot, the general one when its activity names no trade.
 export function qualityModelFor(company = COMPANY) {
-  if (isPilotCompany(company)) {
-    return "mobilier_enfant";
-  }
-  const activity = String(company?.activity ?? "").toLowerCase();
-  const furniture = /mobilier|meuble|am[ée]nagement|menuis/.test(activity);
-  for (const [id, words] of MODEL_WORDS) {
-    if (id === "mobilier_enfant" && !furniture) continue;
-    if (words.test(activity)) return id;
-  }
-  return "general";
+  return tradeOf(company);
 }
 
 export function qualityModel(id) {

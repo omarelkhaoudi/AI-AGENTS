@@ -67,3 +67,28 @@ test("another company checks its orders with the grid of its own trade, not the 
   assert.ok(!plain.ids.includes("securite_enfant"), "no child safety for a company that makes no children's furniture");
   assert.equal(gridOf("serrurerie et métallerie").model, "metallerie");
 });
+
+test("another company's workshop follows the route of its trade, with the CNC only when it uses a machine", () => {
+  const routeOf = (activity) => asCompany(`
+    const book = await import(${src("agent/workshop-book.js")});
+    const machine = { cnc: [{ id: "f1" }] };
+    console.log(JSON.stringify({ trade: book.WORKSHOP_TRADE, labels: book.routeOf({}).map((step) => step.label), withFile: book.routeOf(machine).length }));`, activity ? { COMPANY_ACTIVITY: activity } : {});
+  const plain = routeOf();
+  assert.equal(plain.trade, "general");
+  assert.deepEqual(plain.labels, ["Étude technique", "Approvisionnement", "Fabrication", "Finition", "Contrôle qualité", "Livraison"], "no CNC, no paint, no installation by default");
+  assert.equal(plain.withFile, 8, "a file for the machine puts the CNC steps on the order's route");
+  const metal = routeOf("métallerie et serrurerie");
+  assert.equal(metal.trade, "metallerie");
+  assert.ok(metal.labels.includes("Soudure et assemblage") && metal.labels.includes("Découpe numérique"));
+
+  // An order of a company without CNC cannot move a CNC step.
+  const moved = asCompany(`
+    const { createMemoryWorkshopStore } = await import(${src("agent/workshop-book.js")});
+    const workshop = createMemoryWorkshopStore();
+    let code = null;
+    try { await workshop.updateStep("12", "decoupe_cnc", { status: "en_cours" }); } catch (error) { code = error.code; }
+    await workshop.updateStep("12", "assemblage", { status: "en_cours" });
+    console.log(JSON.stringify({ code }));`);
+  assert.equal(moved.code, "WORKSHOP_STEP_NOT_ON_ROUTE");
+
+});

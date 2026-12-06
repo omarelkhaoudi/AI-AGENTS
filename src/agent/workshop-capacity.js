@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { isHoliday } from "./hr-book.js";
 import { DATA_DIR, createFileJsonBook, createMemoryJsonBook } from "./json-book.js";
-import { WORKSHOP_STEPS } from "./workshop-book.js";
+import { WORKSHOP_STEPS, routeOf } from "./workshop-book.js";
 
 // The workshop's capacity (CDC V2 sections 5 and 9): is a delivery date
 // promised to a client compatible with what the workshop already has to do?
@@ -155,7 +155,7 @@ export function workshopSchedule(orders, capacity, { today, holidays = [], extra
   const steps = capacity.steps ?? {};
   const open = orders.filter((order) => !order.finished).map((order) => ({ order, promised: promiseOf(order), number: String(order.number), extra: false }));
   if (extra) {
-    open.push({ order: { number: "nouvelle commande", client: "", steps: WORKSHOP_STEPS.map((step) => ({ id: step.id, status: "a_faire", plannedDate: step.id === DELIVERY_STEP ? extra.promised ?? null : null })) }, promised: extra.promised ?? null, number: "nouvelle commande", extra: true });
+    open.push({ order: { number: "nouvelle commande", client: "", steps: routeOf({}).map((step) => ({ id: step.id, status: "a_faire", plannedDate: step.id === DELIVERY_STEP ? extra.promised ?? null : null })) }, promised: extra.promised ?? null, number: "nouvelle commande", extra: true });
   }
   open.sort((a, b) => (a.promised ?? "9999").localeCompare(b.promised ?? "9999") || (a.extra ? 1 : 0) - (b.extra ? 1 : 0) || Number(a.number) - Number(b.number));
 

@@ -8,6 +8,7 @@ import { validateAndPrepareDocument } from "../documents/document-validation.js"
 import { HKIDS_FIXED_IDENTITY } from "../documents/hkids-template.js";
 import { parseReferenceImage } from "../documents/purchase-order.js";
 import { renderSignedPdf } from "../documents/signed-pdf.js";
+import { tradeOf } from "../company/trades.js";
 import { normalizeWhatsAppNumber } from "./whatsapp.js";
 import { fabricationArtifacts, fingerprint, safeReference, sheetQuestions, technicalArtifacts } from "./fabrication.js";
 import { QualityError, failedPoints, readQualityResults } from "./quality-control.js";
@@ -52,17 +53,76 @@ import { QualityError, failedPoints, readQualityResults } from "./quality-contro
 const PROJECT_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 export const DEFAULT_WORKSHOP_PATH = join(PROJECT_ROOT, "data", "atelier.json");
 
-export const WORKSHOP_STEPS = Object.freeze([
-  Object.freeze({ id: "etude_technique", label: "Étude technique", detail: "plans et fiche de fabrication" }),
-  Object.freeze({ id: "dessin_cnc", label: "Dessin CNC", detail: "DXF validés, puis G-code simulé et validé par l'atelier" }),
-  Object.freeze({ id: "approvisionnement", label: "Approvisionnement", detail: "vérification des matières" }),
-  Object.freeze({ id: "decoupe_cnc", label: "Découpe CNC", detail: "découpe des panneaux" }),
-  Object.freeze({ id: "assemblage", label: "Assemblage", detail: "montage en atelier" }),
-  Object.freeze({ id: "finition", label: "Peinture et finition", detail: "contrôle des finitions" }),
-  Object.freeze({ id: "controle_qualite", label: "Contrôle qualité", detail: "validation avant expédition" }),
-  Object.freeze({ id: "livraison_installation", label: "Livraison et installation", detail: "confirmation client" })
-]);
-export const WORKSHOP_STEP_IDS = Object.freeze(WORKSHOP_STEPS.map((step) => step.id));
+// The manufacturing route by trade (company/trades.js; cahier des charges
+// plateforme, section 13). Every trade has the same eight steps, in the same
+// order and under the same ids, so what is kept of an order (its steps, its
+// time, its controls, its CNC files) reads the same whatever the trade; only
+// their names change, and whether the two CNC steps are on the route of an
+// order that has no technical sheet yet. An order whose sheet names a CNC
+// operation always has them; one whose sheet names none never has them.
+const step = (id, label, detail) => Object.freeze({ id, label, detail });
+const QUALITY_STEP = step("controle_qualite", "Contrôle qualité", "validation avant expédition");
+const FURNITURE_ROUTE = [
+  step("etude_technique", "Étude technique", "plans et fiche de fabrication"),
+  step("dessin_cnc", "Dessin CNC", "DXF validés, puis G-code simulé et validé par l'atelier"),
+  step("approvisionnement", "Approvisionnement", "vérification des matières"),
+  step("decoupe_cnc", "Découpe CNC", "découpe des panneaux"),
+  step("assemblage", "Assemblage", "montage en atelier"),
+  step("finition", "Peinture et finition", "contrôle des finitions"),
+  QUALITY_STEP,
+  step("livraison_installation", "Livraison et installation", "confirmation client")
+];
+export const WORKSHOP_ROUTES = Object.freeze({
+  mobilier_enfant: Object.freeze({ cnc: true, steps: Object.freeze(FURNITURE_ROUTE) }),
+  menuiserie: Object.freeze({ cnc: true, steps: Object.freeze(FURNITURE_ROUTE.map((entry) => (entry.id === "finition" ? step("finition", "Finition", "vernis, laque ou peinture ; contrôle des finitions") : entry))) }),
+  metallerie: Object.freeze({ cnc: true, steps: Object.freeze([
+    step("etude_technique", "Étude technique", "plans et fiche de fabrication"),
+    step("dessin_cnc", "Programmation de découpe", "DXF validés, puis programme simulé et validé par l'atelier"),
+    step("approvisionnement", "Approvisionnement", "tôles, profilés et quincaillerie"),
+    step("decoupe_cnc", "Découpe numérique", "laser, plasma ou poinçonneuse"),
+    step("assemblage", "Soudure et assemblage", "montage en atelier"),
+    step("finition", "Traitement et peinture", "galvanisation, primaire ou thermolaquage"),
+    QUALITY_STEP,
+    step("livraison_installation", "Livraison et pose", "confirmation client")
+  ]) }),
+  confection: Object.freeze({ cnc: false, steps: Object.freeze([
+    step("etude_technique", "Patronage", "patron, gradation et fiche technique"),
+    step("dessin_cnc", "Placement de coupe", "fichier de placement validé pour la table de coupe"),
+    step("approvisionnement", "Tissus et fournitures", "vérification des matières"),
+    step("decoupe_cnc", "Coupe automatique", "table de coupe numérique"),
+    step("assemblage", "Coupe et couture", "montage à l'atelier"),
+    step("finition", "Finitions et repassage", "contrôle des finitions"),
+    QUALITY_STEP,
+    step("livraison_installation", "Livraison", "remise au client")
+  ]) }),
+  general: Object.freeze({ cnc: false, steps: Object.freeze([
+    step("etude_technique", "Étude technique", "plans et fiche de fabrication"),
+    step("dessin_cnc", "Programmation machine", "fichiers validés pour la machine à commande numérique"),
+    step("approvisionnement", "Approvisionnement", "vérification des matières"),
+    step("decoupe_cnc", "Usinage numérique", "machine à commande numérique"),
+    step("assemblage", "Fabrication", "en atelier"),
+    step("finition", "Finition", "contrôle des finitions"),
+    QUALITY_STEP,
+    step("livraison_installation", "Livraison", "confirmation client")
+  ]) })
+});
+
+// The route of the company, read when the cockpit starts (its trade comes from
+// the activity of its sheet; a change takes effect at the next start).
+export const WORKSHOP_TRADE = tradeOf();
+const ROUTE = WORKSHOP_ROUTES[WORKSHOP_TRADE] ?? WORKSHOP_ROUTES.general;
+export const WORKSHOP_CNC_BY_DEFAULT = ROUTE.cnc;
+export const WORKSHOP_STEPS = ROUTE.steps;
+export const WORKSHOP_STEP_IDS = Object.freeze(WORKSHOP_STEPS.map((entry) => entry.id));
+const CNC_STEPS = Object.freeze(["dessin_cnc", "decoupe_cnc"]);
+// The steps an order goes through: by its technical sheet when it has one,
+// by the trade otherwise, and with the CNC steps once a file for the machine
+// was given.
+export function routeOf(record) {
+  const sheet = record?.technicalSheets?.at(-1);
+  const cnc = sheet ? sheet.data.parts.some((part) => part.operations.some((op) => op.type === "cnc")) : WORKSHOP_CNC_BY_DEFAULT || (record?.cnc?.length ?? 0) > 0;
+  return cnc ? WORKSHOP_STEPS : WORKSHOP_STEPS.filter((entry) => !CNC_STEPS.includes(entry.id));
+}
 export const WORKSHOP_STATUSES = Object.freeze(["a_faire", "en_cours", "bloquee", "terminee"]);
 export const WORKSHOP_STATUS_LABELS = Object.freeze({ a_faire: "à faire", en_cours: "en cours", bloquee: "bloquée", terminee: "terminée" });
 
@@ -594,6 +654,9 @@ function createWorkshopStore({ load, save, clock, photoFiles, cncFiles, signatur
         const orders = await load();
         const key = String(number);
         const order = orders[key] ?? { steps: {}, journal: [] };
+        if (!routeOf(order).some((entry) => entry.id === stepId)) {
+          throw new WorkshopError(`« ${step.label} » n'est pas sur le parcours de cette commande : aucune opération à commande numérique n'y est prévue.`, "WORKSHOP_STEP_NOT_ON_ROUTE");
+        }
         const current = { status: "a_faire", responsible: "", plannedDate: null, startedDate: null, doneDate: null, note: "", ...order.steps[stepId] };
         refuseWithoutValidatedFile(order, stepId, current.status, status);
         const at = clock().toISOString();
@@ -1061,9 +1124,7 @@ export function buildWorkshopBook(issued, records, today = new Date()) {
 }
 
 function workshopOrder(order, record = { steps: {}, journal: [] }, issued, day) {
-  const sheet = record.technicalSheets?.at(-1);
-  const cncNeeded = !sheet || sheet.data.parts.some((p) => p.operations.some((op) => op.type === "cnc"));
-  const steps = WORKSHOP_STEPS.filter((step) => cncNeeded || !["dessin_cnc", "decoupe_cnc"].includes(step.id)).map((step) => {
+  const steps = routeOf(record).map((step) => {
     const state = { status: "a_faire", responsible: "", plannedDate: null, startedDate: null, doneDate: null, note: "", ...record.steps?.[step.id] };
     return Object.freeze({
       id: step.id,

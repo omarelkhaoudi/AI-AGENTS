@@ -330,7 +330,18 @@ comptée sur les versions précédentes gardées dans les archives.
 ### Clients et prospects (le fichier clients)
 
 La vue **Clients** du cockpit (et la fiche dans le menu mobile) tient le fichier
-clients de l'entreprise, dans `data/clients.json` (CDC V1, CRM) :
+clients de l'entreprise (CDC V1, CRM). Il est gardé dans la base PostgreSQL,
+table `cockpit_books`, ligne `clients`, dès que `DATABASE_URL` est réglé ; sans
+base, dans `data/clients.json` :
+
+- **Passage à la base** : au premier démarrage avec une base, le cockpit y
+  copie une seule fois `data/clients.json` et le dit dans son journal, avec le
+  nombre de fiches. Le fichier reste en place, intact, ce qui permet de revenir
+  à la version précédente ; ensuite, toutes les modifications vont dans la
+  base seulement. Ainsi, les fiches sont dans la sauvegarde nocturne de la base
+  et dans son test de restauration mensuel.
+- **L'export** des données de l'entreprise prend les fiches dans la base,
+  jamais dans l'ancien fichier.
 
 - **Une fiche par personne**, numérotée `C-001`, `C-002`… : nom, téléphone,
   e-mail, ville, adresse, ICE, source (Instagram, WhatsApp, boutique…),

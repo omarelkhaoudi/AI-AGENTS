@@ -42,6 +42,49 @@ export function createFileJsonBook(path, empty) {
   });
 }
 
+// A book kept in the database (the cockpit_books table) through the
+// repository. At its first start it takes, once, what the JSON file importFrom
+// holds, and leaves that file where it is (a way back to the previous
+// version); without a file it starts empty. onImport(count) says what came in.
+export function createRepositoryJsonBook({ repository, name, empty, importFrom = null, onImport = () => {} }) {
+  let ready = null;
+  const first = async () => {
+    if (await repository.readBook(name)) {
+      return;
+    }
+    let state = structuredClone(empty);
+    let imported = null;
+    if (importFrom) {
+      try {
+        state = { ...structuredClone(empty), ...JSON.parse(await readFile(importFrom, "utf8")) };
+        imported = importFrom;
+      } catch (error) {
+        if (error.code !== "ENOENT") {
+          throw error;
+        }
+      }
+    }
+    await repository.writeBook(name, state, { importedFrom: imported });
+    if (imported) {
+      onImport(state);
+    }
+  };
+  return withQueue({
+    load: async () => {
+      ready ??= first().catch((error) => {
+        ready = null;
+        throw error;
+      });
+      await ready;
+      const row = await repository.readBook(name);
+      return { ...structuredClone(empty), ...(row?.state ?? {}) };
+    },
+    save: async (next) => {
+      await repository.writeBook(name, next);
+    }
+  });
+}
+
 function withQueue({ load, save }) {
   let queue = Promise.resolve();
   return Object.freeze({

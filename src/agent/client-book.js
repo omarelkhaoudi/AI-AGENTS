@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { HKIDS_DOCUMENT_TYPES } from "../documents/document-schema.js";
 import { latestIssued } from "../documents/document-ledger.js";
 import { clientFolderName } from "./document-register.js";
-import { DATA_DIR, createFileJsonBook, createMemoryJsonBook } from "./json-book.js";
+import { DATA_DIR, createFileJsonBook, createMemoryJsonBook, createRepositoryJsonBook } from "./json-book.js";
 import { SALE_CHANNELS, isoDay, quotePipeline } from "./sales-book.js";
 import { normalizeWhatsAppNumber } from "./whatsapp.js";
 
@@ -42,6 +42,13 @@ export function createMemoryClientBook({ clock = () => new Date() } = {}) {
 
 export function createFileClientBook({ path = DEFAULT_CLIENT_PATH, clock = () => new Date() } = {}) {
   return clientBook(createFileJsonBook(path, EMPTY), clock);
+}
+
+// The clients kept in the database (cockpit_books, « clients »), the file of
+// data/clients.json copied in at the first start and left where it was.
+export const CLIENT_BOOK_NAME = "clients";
+export function createDatabaseClientBook({ repository, importFrom = DEFAULT_CLIENT_PATH, clock = () => new Date(), onImport = () => {} } = {}) {
+  return clientBook(createRepositoryJsonBook({ repository, name: CLIENT_BOOK_NAME, empty: EMPTY, importFrom, onImport }), clock);
 }
 
 const text = (value) => (typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "");

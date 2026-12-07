@@ -630,6 +630,26 @@ export class PrismaRepository extends AgentPlatformRepository {
     );
   }
 
+  // The company's books kept in the database (json-book.js): the whole state
+  // of one book, or null when it has never been written.
+  async readBook(name) {
+    const rows = await this.prisma.$queryRaw`
+      SELECT "state", "importedFrom" FROM "cockpit_books" WHERE "name" = ${name}
+    `;
+    return rows.length > 0 ? { state: rows[0].state, importedFrom: rows[0].importedFrom ?? null } : null;
+  }
+
+  // One statement: the book is written whole, or not at all. importedFrom is
+  // kept from the first write.
+  async writeBook(name, state, { importedFrom = null } = {}) {
+    const json = JSON.stringify(state);
+    await this.prisma.$executeRaw`
+      INSERT INTO "cockpit_books" ("name", "state", "importedFrom", "createdAt", "updatedAt")
+      VALUES (${name}, ${json}::jsonb, ${importedFrom}, (NOW() AT TIME ZONE 'UTC'), (NOW() AT TIME ZONE 'UTC'))
+      ON CONFLICT ("name") DO UPDATE SET "state" = EXCLUDED."state", "updatedAt" = (NOW() AT TIME ZONE 'UTC')
+    `;
+  }
+
   async disconnect() {
     if (typeof this.prisma.$disconnect === "function") {
       await this.prisma.$disconnect();

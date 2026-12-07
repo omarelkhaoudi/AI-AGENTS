@@ -120,6 +120,19 @@ migration on fifteen models, at the cost of sorting in application code rather
 than through an indexed `ORDER BY`. With real volume and pagination it should
 become a column.
 
+## Company books (1)
+
+| Model | Holds |
+| --- | --- |
+| `CockpitBook` | One book of the company that lived in `data/*.json`, whole, as JSONB (table `cockpit_books`, one row per book). |
+
+The clients' sheets are the first book moved there (row `clients`). The
+cockpit reads and writes a book through the repository (`readBook`,
+`writeBook`), one statement per write. At its first start with a database it
+copies the book's JSON file in, once, and records it in `importedFrom`; the
+file stays in `data/`, untouched, as the way back to the previous version.
+Without `DATABASE_URL` the books stay in their JSON files.
+
 ## Migrations
 
 | Migration | Adds |
@@ -133,6 +146,7 @@ become a column.
 | `20260929000000_add_social_publications` | `social_publications`, the state of a social post |
 | `20261105000000_add_user_credentials` | `UserCredential`, sign-in passwords |
 | `20261114000000_add_two_factor` | `UserCredential` two-step sign-in: app secret, last code step, recovery code hashes |
+| `20261207000000_add_cockpit_books` | `cockpit_books`, the company's books that lived in `data/*.json` (the clients first) |
 
 Apply them with `npm run db:migrate`. Never edit a committed migration: add a
 new one. See `docs/POSTGRESQL_SETUP.md` for the full install path and

@@ -627,6 +627,19 @@ export class InMemoryRepository extends AgentPlatformRepository {
     return callback(this);
   }
 
+  // The company's books, as the database keeps them (prisma-repository.js).
+  async readBook(name) {
+    this.books ??= new Map();
+    const found = this.books.get(name);
+    return found ? { state: structuredClone(found.state), importedFrom: found.importedFrom } : null;
+  }
+
+  async writeBook(name, state, { importedFrom = null } = {}) {
+    this.books ??= new Map();
+    const known = this.books.get(name);
+    this.books.set(name, { state: structuredClone(state), importedFrom: known?.importedFrom ?? importedFrom });
+  }
+
   async disconnect() {
     return undefined;
   }

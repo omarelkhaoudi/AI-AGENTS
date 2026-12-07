@@ -39,9 +39,14 @@ cette archive en lieu sûr.
 export async function buildDataExport({ roots, extras = [] }) {
   const zip = new yazl.ZipFile();
   const files = [];
-  for (const { dir, as } of roots) {
+  for (const { dir, as, skip = [] } of roots) {
     for (const path of await listFiles(dir)) {
-      const name = `${as}/${relative(dir, path).split(sep).join("/")}`;
+      const inside = relative(dir, path).split(sep).join("/");
+      // A book now kept in the database: its old file is not the company's data.
+      if (skip.includes(inside)) {
+        continue;
+      }
+      const name = `${as}/${inside}`;
       zip.addFile(path, name);
       files.push(name);
     }

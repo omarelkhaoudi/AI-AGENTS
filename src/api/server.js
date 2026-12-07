@@ -260,6 +260,9 @@ export function buildApi({
   // The folder of the company's books, for the export of its data. Null: the
   // project's data/ folder, as the books themselves use.
   dataDir = null,
+  // The books kept in the database instead of data/ ({ file, name }): the
+  // export takes them from there, never a stale file left in data/.
+  databaseBooks = [],
   // The platform's portal: the public key that checks its entry tickets
   // (PORTAL_PUBLIC_KEY) and its address, for « Changer d'entreprise »
   // (PORTAL_URL). Without the key nobody enters through the portal.
@@ -1641,15 +1644,23 @@ export function buildApi({
       }
       const at = clock().toISOString();
       const audit = typeof repository.listAuditEvents === "function" ? await Promise.resolve().then(() => repository.listAuditEvents({})).catch(() => []) : [];
+      const fromDatabase = [];
+      for (const entry of databaseBooks) {
+        const row = await repository.readBook?.(entry.name);
+        if (row) {
+          fromDatabase.push({ name: `donnees/${entry.file}`, content: JSON.stringify(row.state, null, 2) });
+        }
+      }
       const { stream, files } = await buildDataExport({
         roots: [
-          { dir: dataDir ?? DATA_DIR, as: "donnees" },
+          { dir: dataDir ?? DATA_DIR, as: "donnees", skip: databaseBooks.map((entry) => entry.file) },
           { dir: hkidsDocuments.outputDir, as: "documents" },
           ...(archiveDir ? [{ dir: archiveDir, as: "classement" }] : [])
         ],
         extras: [
           { name: "LISEZ-MOI.txt", content: EXPORT_README(COMPANY.name, at) },
-          { name: "journal-d-audit.json", content: JSON.stringify(audit, null, 2) }
+          { name: "journal-d-audit.json", content: JSON.stringify(audit, null, 2) },
+          ...fromDatabase
         ]
       });
       await auditSecurityEvent(repository, { type: "data_exported", actorUserId: request.principal.userId ?? null, resourceType: "company", resourceId: companyId, metadata: { files: files.length } });

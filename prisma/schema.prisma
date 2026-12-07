@@ -634,3 +634,16 @@ model SocialPublication {
   @@index([approvalId])
   @@map("social_publications")
 }
+
+// The company's books that lived in data/*.json (the clients first), one row
+// each: the whole state as JSONB, read and written by json-book.js through the
+// repository. importedFrom: the JSON file copied at the first start, kept.
+model CockpitBook {
+  name         String   @id
+  state        Json
+  importedFrom String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now())
+
+  @@map("cockpit_books")
+}

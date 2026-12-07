@@ -13,7 +13,8 @@ import { createFileAiUsageBook } from "./agent/ai-usage.js";
 import { createFileCashBook } from "./agent/cash-book.js";
 import { createFileHrBook } from "./agent/hr-book.js";
 import { createFileAdminBook } from "./agent/admin-book.js";
-import { createFileClientBook } from "./agent/client-book.js";
+import { CLIENT_BOOK_NAME, createDatabaseClientBook, createFileClientBook } from "./agent/client-book.js";
+import { isDatabaseUrlConfigured } from "./persistence/repository-factory.js";
 import { createFileStockBook } from "./agent/stock-book.js";
 import { createFileBudgetBook } from "./agent/budget-book.js";
 import { createFileCapacityBook } from "./agent/workshop-capacity.js";
@@ -116,8 +117,15 @@ const automationBook = createFileAutomationBook();
 // The team's employees, absences and leave (data/rh.json).
 const hrBook = createFileHrBook();
 const adminBook = createFileAdminBook();
-// The clients' and prospects' sheets (data/clients.json).
-const clientBook = createFileClientBook();
+// The clients' and prospects' sheets: in the database when there is one (the
+// cockpit_books table, data/clients.json copied in once and left in place),
+// else in data/clients.json.
+const booksInDatabase = isDatabaseUrlConfigured(process.env.DATABASE_URL);
+const clientBook = booksInDatabase
+  ? createDatabaseClientBook({ repository, onImport: (state) => console.log(`Fiches clients copiées de data/clients.json dans la base : ${state.clients?.length ?? 0} (le fichier reste en place).`) })
+  : createFileClientBook();
+// What the export takes from the database instead of data/.
+const databaseBooks = booksInDatabase ? [{ file: "clients.json", name: CLIENT_BOOK_NAME }] : [];
 // The company's sheet, applied to the cockpit each time it is saved.
 // Inside its container, the cockpit is started again by Docker when it ends:
 // the direction applies the plans of its sheet so (POST /api/company/restart).
@@ -138,7 +146,7 @@ const subscriptionBook = createFileSubscriptionBook();
 // DocumentsH-KIDS Administratif unless HKIDS_ARCHIVE_DIR says where.
 const archiveDir = process.env.HKIDS_ARCHIVE_DIR?.trim() || DEFAULT_ARCHIVE_DIR;
 
-const app = buildApi({ repository, companyId: process.env.HKIDS_COMPANY_ID?.trim() || "hkids", config, toolRegistry, planStore, conversationStore, workshopStore, designProfileBook, aiUsageBook, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, companySettingsBook, onboardingBook, rightsBook, restart: restartable ? () => app.close().catch(() => {}).finally(() => process.exit(0)) : null, stockBook, budgetBook, capacityBook, qualityGridBook, reportBook, subscriptionBook, autoAnalyseAnomalies, whatsAppStore, emailOutbox, emailInbox, imapReader, socialStore, agentConfigStore, automationBook, archiveDir });
+const app = buildApi({ repository, companyId: process.env.HKIDS_COMPANY_ID?.trim() || "hkids", config, toolRegistry, planStore, conversationStore, workshopStore, designProfileBook, aiUsageBook, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, companySettingsBook, onboardingBook, rightsBook, restart: restartable ? () => app.close().catch(() => {}).finally(() => process.exit(0)) : null, stockBook, budgetBook, capacityBook, qualityGridBook, reportBook, subscriptionBook, autoAnalyseAnomalies, whatsAppStore, emailOutbox, emailInbox, imapReader, databaseBooks, socialStore, agentConfigStore, automationBook, archiveDir });
 
 // Every half hour, the workshop book is read for steps that became late, and
 // the quotes for follow-ups that became due.

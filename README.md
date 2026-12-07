@@ -168,7 +168,7 @@ doivent jamais y aller.
 | --- | --- | --- |
 | `data/catalogue-hkids.xlsx` | Produits et prix TTC de base : le Commercial s'en sert quand Hiba ne donne pas le prix, et pour bâtir les ventes d'un objectif. Relu à chaque demande, sans redémarrage. | [`docs/catalogue-hkids.xlsx`](docs/catalogue-hkids.xlsx) |
 | `data/plans-director.json` | Les plans d'action du Director, créés et mis à jour automatiquement. | — |
-| `data/caisse.json` | Le journal de caisse tenu par le Directeur financier : chaque entrée ou sortie annoncée au Director, d'où viennent le bilan du jour et celui du mois. Un mouvement annulé reste écrit avec son motif. | — |
+| `data/caisse.json` | Le journal de caisse tenu par le Directeur financier : chaque entrée ou sortie annoncée au Director, d'où viennent le bilan du jour et celui du mois. Un mouvement annulé reste écrit avec son motif. Avec une base (`DATABASE_URL`), il est dans la table `cockpit_books` (ligne `caisse`), recopié une fois depuis ce fichier, qui reste en place. | — |
 | `data/justificatifs/` | Les justificatifs des dépenses (photo du reçu, facture PDF), un fichier par pièce, reliés à leur mouvement de caisse. | — |
 | `data/amelioration.json` | Les anomalies (étape d'atelier bloquée ou en retard, ou signalée) et les règles proposées par les agents pour qu'elles ne se répètent pas. Une règle ne s'applique qu'une fois validée. | — |
 | `data/equipe.json` | Le responsable humain relié à chaque agent et le fil d'équipe (missions, caisse, atelier, documents, comptes rendus reçus par WhatsApp), que chaque agent relit avant de travailler. | — |

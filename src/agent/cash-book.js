@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { roundMoney } from "../documents/document-calculations.js";
-import { DATA_DIR, createFileJsonBook, createMemoryJsonBook } from "./json-book.js";
+import { DATA_DIR, createFileJsonBook, createMemoryJsonBook, createRepositoryJsonBook } from "./json-book.js";
 import { createFileReceiptStore, createMemoryReceiptStore } from "./receipt-store.js";
 
 // The cash book of H KIDS (Hiba's request of 09/11/2026): the boss announces
@@ -81,6 +81,14 @@ export function createMemoryCashBook({ clock = () => new Date(), expenseThreshol
 
 export function createFileCashBook({ path = DEFAULT_CASH_PATH, receiptsDir = undefined, clock = () => new Date(), expenseThreshold = DEFAULT_EXPENSE_THRESHOLD } = {}) {
   return createCashBook({ book: createFileJsonBook(path, { entries: [] }), receipts: createFileReceiptStore(receiptsDir ? { dir: receiptsDir } : {}), clock, expenseThreshold });
+}
+
+// The cash book kept in the database (cockpit_books, « caisse »): data/caisse.json
+// copied in once at the first start and left where it was. The receipts (photos,
+// PDFs) stay files beside it, in the nightly backup of data/.
+export const CASH_BOOK_NAME = "caisse";
+export function createDatabaseCashBook({ repository, importFrom = DEFAULT_CASH_PATH, receiptsDir = undefined, clock = () => new Date(), expenseThreshold = DEFAULT_EXPENSE_THRESHOLD, onImport = () => {} } = {}) {
+  return createCashBook({ book: createRepositoryJsonBook({ repository, name: CASH_BOOK_NAME, empty: { entries: [] }, importFrom, onImport }), receipts: createFileReceiptStore(receiptsDir ? { dir: receiptsDir } : {}), clock, expenseThreshold });
 }
 
 function createCashBook({ book, receipts, clock, expenseThreshold }) {

@@ -10,7 +10,7 @@ import { createFileConversationStore } from "./agent/conversation-store.js";
 import { createFileWorkshopStore } from "./agent/workshop-book.js";
 import { createFileDesignProfileBook } from "./agent/design-office.js";
 import { createFileAiUsageBook } from "./agent/ai-usage.js";
-import { createFileCashBook } from "./agent/cash-book.js";
+import { CASH_BOOK_NAME, createDatabaseCashBook, createFileCashBook } from "./agent/cash-book.js";
 import { createFileHrBook } from "./agent/hr-book.js";
 import { createFileAdminBook } from "./agent/admin-book.js";
 import { CLIENT_BOOK_NAME, createDatabaseClientBook, createFileClientBook } from "./agent/client-book.js";
@@ -86,7 +86,11 @@ const aiUsageBook = createFileAiUsageBook();
 // (data/amelioration.json), and the team with its feed (data/equipe.json).
 // An expense of HKIDS_EXPENSE_ALERT_DH or more (2 000 DH by default) waits
 // for the direction's approval; its receipts go to data/justificatifs/.
-const cashBook = createFileCashBook(Number(process.env.HKIDS_EXPENSE_ALERT_DH) > 0 ? { expenseThreshold: Number(process.env.HKIDS_EXPENSE_ALERT_DH) } : {});
+// In the database when there is one (cockpit_books, « caisse »), as the clients.
+const cashOptions = Number(process.env.HKIDS_EXPENSE_ALERT_DH) > 0 ? { expenseThreshold: Number(process.env.HKIDS_EXPENSE_ALERT_DH) } : {};
+const cashBook = isDatabaseUrlConfigured(process.env.DATABASE_URL)
+  ? createDatabaseCashBook({ repository, ...cashOptions, onImport: (state) => console.log(`Mouvements de caisse copiés de data/caisse.json dans la base : ${state.entries?.length ?? 0} (le fichier reste en place).`) })
+  : createFileCashBook(cashOptions);
 const improvementBook = createFileImprovementBook();
 const teamBook = createFileTeamBook({ agents: SPECIALIST_IDS });
 
@@ -125,7 +129,7 @@ const clientBook = booksInDatabase
   ? createDatabaseClientBook({ repository, onImport: (state) => console.log(`Fiches clients copiées de data/clients.json dans la base : ${state.clients?.length ?? 0} (le fichier reste en place).`) })
   : createFileClientBook();
 // What the export takes from the database instead of data/.
-const databaseBooks = booksInDatabase ? [{ file: "clients.json", name: CLIENT_BOOK_NAME }] : [];
+const databaseBooks = booksInDatabase ? [{ file: "clients.json", name: CLIENT_BOOK_NAME }, { file: "caisse.json", name: CASH_BOOK_NAME }] : [];
 // The company's sheet, applied to the cockpit each time it is saved.
 // Inside its container, the cockpit is started again by Docker when it ends:
 // the direction applies the plans of its sheet so (POST /api/company/restart).

@@ -747,7 +747,7 @@ de novembre ». La direction seule accepte ou refuse un congé : dans la vue, ou
 au Director. L'agent RH ne décide d'aucun congé.
 
 Le motif d'une absence n'est montré qu'à qui voit le confidentiel (loi 09-08).
-Tout est gardé dans `data/rh.json`.
+Tout est gardé dans `data/rh.json`, ou, avec une base (`DATABASE_URL`), dans la table `cockpit_books` (ligne `rh`), recopié une fois depuis ce fichier, qui reste en place.
 
 ### Contrats, recrutement et formations
 

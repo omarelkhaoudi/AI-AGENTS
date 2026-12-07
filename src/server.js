@@ -11,7 +11,7 @@ import { createFileWorkshopStore } from "./agent/workshop-book.js";
 import { createFileDesignProfileBook } from "./agent/design-office.js";
 import { createFileAiUsageBook } from "./agent/ai-usage.js";
 import { CASH_BOOK_NAME, createDatabaseCashBook, createFileCashBook } from "./agent/cash-book.js";
-import { createFileHrBook } from "./agent/hr-book.js";
+import { HR_BOOK_NAME, createDatabaseHrBook, createFileHrBook } from "./agent/hr-book.js";
 import { createFileAdminBook } from "./agent/admin-book.js";
 import { CLIENT_BOOK_NAME, createDatabaseClientBook, createFileClientBook } from "./agent/client-book.js";
 import { isDatabaseUrlConfigured } from "./persistence/repository-factory.js";
@@ -119,7 +119,10 @@ const socialStore = createFileSocialInbox();
 const agentConfigStore = createFileAgentConfig({ agents: SPECIALIST_IDS, templateId: templateFromEnv(), plan: planFromEnv() });
 const automationBook = createFileAutomationBook();
 // The team's employees, absences and leave (data/rh.json).
-const hrBook = createFileHrBook();
+// In the database when there is one (cockpit_books, « rh »), as the clients.
+const hrBook = isDatabaseUrlConfigured(process.env.DATABASE_URL)
+  ? createDatabaseHrBook({ repository, onImport: (state) => console.log(`Équipe copiée de data/rh.json dans la base : ${state.employees?.length ?? 0} salarié(s), ${state.events?.length ?? 0} événement(s), ${state.leaves?.length ?? 0} congé(s) (le fichier reste en place).`) })
+  : createFileHrBook();
 const adminBook = createFileAdminBook();
 // The clients' and prospects' sheets: in the database when there is one (the
 // cockpit_books table, data/clients.json copied in once and left in place),
@@ -129,7 +132,7 @@ const clientBook = booksInDatabase
   ? createDatabaseClientBook({ repository, onImport: (state) => console.log(`Fiches clients copiées de data/clients.json dans la base : ${state.clients?.length ?? 0} (le fichier reste en place).`) })
   : createFileClientBook();
 // What the export takes from the database instead of data/.
-const databaseBooks = booksInDatabase ? [{ file: "clients.json", name: CLIENT_BOOK_NAME }, { file: "caisse.json", name: CASH_BOOK_NAME }] : [];
+const databaseBooks = booksInDatabase ? [{ file: "clients.json", name: CLIENT_BOOK_NAME }, { file: "caisse.json", name: CASH_BOOK_NAME }, { file: "rh.json", name: HR_BOOK_NAME }] : [];
 // The company's sheet, applied to the cockpit each time it is saved.
 // Inside its container, the cockpit is started again by Docker when it ends:
 // the direction applies the plans of its sheet so (POST /api/company/restart).

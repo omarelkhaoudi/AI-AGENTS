@@ -126,7 +126,7 @@ become a column.
 | --- | --- |
 | `CockpitBook` | One book of the company that lived in `data/*.json`, whole, as JSONB (table `cockpit_books`, one row per book). |
 
-The clients' sheets (row `clients`) and the cash book (row `caisse`, its receipts staying files in `data/justificatifs/`) are the books moved there so far. The
+The clients' sheets (row `clients`), the cash book (row `caisse`, its receipts staying files in `data/justificatifs/`) and the team's book (row `rh`) are the books moved there so far. The
 cockpit reads and writes a book through the repository (`readBook`,
 `writeBook`), one statement per write. At its first start with a database it
 copies the book's JSON file in, once, and records it in `importedFrom`; the

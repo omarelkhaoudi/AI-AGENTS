@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { DATA_DIR, createFileJsonBook, createMemoryJsonBook } from "./json-book.js";
+import { DATA_DIR, createFileJsonBook, createMemoryJsonBook, createRepositoryJsonBook } from "./json-book.js";
 import { isoDay } from "./sales-book.js";
 
 // The team's book (CDC section 3, agent RH): who works at the company, their
@@ -60,6 +60,13 @@ export function createMemoryHrBook({ clock = () => new Date() } = {}) {
 
 export function createFileHrBook({ path = DEFAULT_HR_PATH, clock = () => new Date() } = {}) {
   return hrBook(createFileJsonBook(path, EMPTY), clock);
+}
+
+// The team's book kept in the database (cockpit_books, « rh »): data/rh.json
+// copied in once at the first start and left where it was.
+export const HR_BOOK_NAME = "rh";
+export function createDatabaseHrBook({ repository, importFrom = DEFAULT_HR_PATH, clock = () => new Date(), onImport = () => {} } = {}) {
+  return hrBook(createRepositoryJsonBook({ repository, name: HR_BOOK_NAME, empty: EMPTY, importFrom, onImport }), clock);
 }
 
 const text = (value) => (typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "");

@@ -9,6 +9,7 @@ import { HKIDS_FIXED_IDENTITY } from "../documents/hkids-template.js";
 import { parseReferenceImage } from "../documents/purchase-order.js";
 import { renderSignedPdf } from "../documents/signed-pdf.js";
 import { tradeOf } from "../company/trades.js";
+import { createRepositoryJsonBook } from "./json-book.js";
 import { normalizeWhatsAppNumber } from "./whatsapp.js";
 import { fabricationArtifacts, fingerprint, safeReference, sheetQuestions, technicalArtifacts } from "./fabrication.js";
 import { QualityError, failedPoints, readQualityResults } from "./quality-control.js";
@@ -195,6 +196,24 @@ export function createFileWorkshopStore({ path = DEFAULT_WORKSHOP_PATH, photosDi
       await writeFile(temporary, JSON.stringify(orders, null, 2));
       await rename(temporary, path);
     }
+  });
+}
+
+// The workshop book kept in the database (cockpit_books, « atelier »):
+// data/atelier.json copied in once at the first start and left where it was.
+// The photos, machine files, signatures and fabrication files stay files
+// beside it, in the nightly backup of data/.
+export const WORKSHOP_BOOK_NAME = "atelier";
+export function createDatabaseWorkshopStore({ repository, path = DEFAULT_WORKSHOP_PATH, photosDir = join(dirname(path), "atelier-photos"), cncDir = join(dirname(path), "atelier-cnc"), signaturesDir = join(dirname(path), "atelier-signatures"), clock = () => new Date(), onImport = () => {} } = {}) {
+  const book = createRepositoryJsonBook({ repository, name: WORKSHOP_BOOK_NAME, empty: {}, importFrom: path, onImport });
+  return createWorkshopStore({
+    clock,
+    photoFiles: diskFolder(photosDir),
+    cncFiles: diskFolder(cncDir),
+    signatureFiles: diskFolder(signaturesDir),
+    manufacturingFiles: diskFolder(join(dirname(path), "commandes")),
+    load: () => book.load(),
+    save: (orders) => repository.writeBook(WORKSHOP_BOOK_NAME, orders)
   });
 }
 

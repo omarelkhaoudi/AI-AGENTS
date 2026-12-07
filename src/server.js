@@ -7,7 +7,7 @@ import { createRepository } from "./persistence/repository-factory.js";
 import { createMvpToolRegistry } from "./tools/mvp-tools.js";
 import { createFilePlanStore } from "./agent/plan-store.js";
 import { createFileConversationStore } from "./agent/conversation-store.js";
-import { createFileWorkshopStore } from "./agent/workshop-book.js";
+import { WORKSHOP_BOOK_NAME, createDatabaseWorkshopStore, createFileWorkshopStore } from "./agent/workshop-book.js";
 import { createFileDesignProfileBook } from "./agent/design-office.js";
 import { createFileAiUsageBook } from "./agent/ai-usage.js";
 import { CASH_BOOK_NAME, createDatabaseCashBook, createFileCashBook } from "./agent/cash-book.js";
@@ -15,7 +15,7 @@ import { HR_BOOK_NAME, createDatabaseHrBook, createFileHrBook } from "./agent/hr
 import { createFileAdminBook } from "./agent/admin-book.js";
 import { CLIENT_BOOK_NAME, createDatabaseClientBook, createFileClientBook } from "./agent/client-book.js";
 import { isDatabaseUrlConfigured } from "./persistence/repository-factory.js";
-import { createFileStockBook } from "./agent/stock-book.js";
+import { STOCK_BOOK_NAME, createDatabaseStockBook, createFileStockBook } from "./agent/stock-book.js";
 import { createFileBudgetBook } from "./agent/budget-book.js";
 import { createFileCapacityBook } from "./agent/workshop-capacity.js";
 import { DEFAULT_SETTINGS_PATH, createCompanySettingsBook } from "./company/company-settings.js";
@@ -72,7 +72,10 @@ const planStore = createFilePlanStore(process.env.HKIDS_PLANS_PATH ? { path: pro
 const conversationStore = createFileConversationStore();
 
 // The workshop book, in data/atelier.json: what happened to each order.
-const workshopStore = createFileWorkshopStore();
+// In the database when there is one (cockpit_books, « atelier »), as the clients.
+const workshopStore = isDatabaseUrlConfigured(process.env.DATABASE_URL)
+  ? createDatabaseWorkshopStore({ repository, onImport: (orders) => console.log(`Carnet d'atelier copié de data/atelier.json dans la base : ${Object.keys(orders ?? {}).length} commande(s) (le fichier reste en place).`) })
+  : createFileWorkshopStore();
 
 // The workshop profile the dessinateur méthodes draws with, in
 // data/atelier-profil.json: real thicknesses, assembly clearances.
@@ -132,13 +135,16 @@ const clientBook = booksInDatabase
   ? createDatabaseClientBook({ repository, onImport: (state) => console.log(`Fiches clients copiées de data/clients.json dans la base : ${state.clients?.length ?? 0} (le fichier reste en place).`) })
   : createFileClientBook();
 // What the export takes from the database instead of data/.
-const databaseBooks = booksInDatabase ? [{ file: "clients.json", name: CLIENT_BOOK_NAME }, { file: "caisse.json", name: CASH_BOOK_NAME }, { file: "rh.json", name: HR_BOOK_NAME }] : [];
+const databaseBooks = booksInDatabase ? [{ file: "clients.json", name: CLIENT_BOOK_NAME }, { file: "caisse.json", name: CASH_BOOK_NAME }, { file: "rh.json", name: HR_BOOK_NAME }, { file: "stock.json", name: STOCK_BOOK_NAME }, { file: "atelier.json", name: WORKSHOP_BOOK_NAME }] : [];
 // The company's sheet, applied to the cockpit each time it is saved.
 // Inside its container, the cockpit is started again by Docker when it ends:
 // the direction applies the plans of its sheet so (POST /api/company/restart).
 const restartable = existsSync("/.dockerenv") || process.env.COCKPIT_CAN_RESTART === "true";
 const companySettingsBook = createCompanySettingsBook({ path: process.env.COMPANY_SETTINGS_PATH?.trim() || DEFAULT_SETTINGS_PATH, apply: applyCompanySettings });
-const stockBook = createFileStockBook();
+// In the database when there is one (cockpit_books, « stock »), as the clients.
+const stockBook = isDatabaseUrlConfigured(process.env.DATABASE_URL)
+  ? createDatabaseStockBook({ repository, onImport: (state) => console.log(`Stock copié de data/stock.json dans la base : ${state.items?.length ?? 0} matière(s), ${state.movements?.length ?? 0} mouvement(s) (le fichier reste en place).`) })
+  : createFileStockBook();
 const budgetBook = createFileBudgetBook();
 const reportBook = createFileReportBook();
 const capacityBook = createFileCapacityBook();

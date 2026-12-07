@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { DATA_DIR, createFileJsonBook, createMemoryJsonBook } from "./json-book.js";
+import { DATA_DIR, createFileJsonBook, createMemoryJsonBook, createRepositoryJsonBook } from "./json-book.js";
 import { frenchDay, isoDay } from "./sales-book.js";
 
 // The register of the materials in stock (CDC V1 section 1, V2 section 9):
@@ -32,6 +32,13 @@ export function createMemoryStockBook({ clock = () => new Date() } = {}) {
 
 export function createFileStockBook({ path = DEFAULT_STOCK_PATH, clock = () => new Date() } = {}) {
   return stockBook(createFileJsonBook(path, EMPTY), clock);
+}
+
+// The stock kept in the database (cockpit_books, « stock »): data/stock.json
+// copied in once at the first start and left where it was.
+export const STOCK_BOOK_NAME = "stock";
+export function createDatabaseStockBook({ repository, importFrom = DEFAULT_STOCK_PATH, clock = () => new Date(), onImport = () => {} } = {}) {
+  return stockBook(createRepositoryJsonBook({ repository, name: STOCK_BOOK_NAME, empty: EMPTY, importFrom, onImport }), clock);
 }
 
 const text = (value) => (typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "");

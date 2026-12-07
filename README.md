@@ -235,7 +235,8 @@ indicateurs du pilote. Celles qui ne sont plus vraies sont levées toutes seules
 
 Le registre de stock (CDC V1 section 1, V2 section 9) suit les matières que
 l'entreprise garde en stock : ce qui entre, ce qui sort pour chaque bon de
-commande, et les inventaires. Il est gardé dans `data/stock.json` et se tient
+commande, et les inventaires. Il est gardé dans `data/stock.json` (dans la base,
+table `cockpit_books`, ligne `stock`, dès que `DATABASE_URL` est réglé) et se tient
 en parlant au Director, à l'agent Achats ou à l'agent Production :
 « livraison de 20 panneaux MDF 18 mm à 300 DH HT », « 6 panneaux sortis pour
 le BC 164 », « on a compté 14 panneaux ». L'onglet **Stock** du cockpit le
@@ -1930,7 +1931,9 @@ Ce que fait le modèle et ce qu'il ne fait pas :
 - la chaîne d'une vente (devis → bon de commande → factures) est lue sur les
   documents générés (`src/documents/document-ledger.js`) : une facture qui
   dépasserait le montant de la vente est refusée ;
-- le carnet d'atelier (`src/agent/workshop-book.js`, fichier `data/atelier.json`)
+- le carnet d'atelier (`src/agent/workshop-book.js`, fichier `data/atelier.json`,
+  ou la base, table `cockpit_books`, ligne `atelier`, dès que `DATABASE_URL` est
+  réglé ; ses photos, fichiers machine et signatures restent des fichiers)
   suit chaque bon de commande validé à travers les 8 étapes de fabrication ;
   l'avancement est calculé sur les étapes terminées, jamais estimé. Les étapes
   portent les noms du métier de l'entreprise, lu dans l'activité de sa fiche

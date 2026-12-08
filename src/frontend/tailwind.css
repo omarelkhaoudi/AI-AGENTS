@@ -2111,6 +2111,10 @@
     @apply max-h-24 max-w-[220px] rounded-xl border border-line bg-white object-contain p-2;
   }
 
+  .company-logo + .company-logo {
+    @apply mt-3;
+  }
+
   .company-logo-actions {
     @apply flex flex-wrap gap-2;
   }

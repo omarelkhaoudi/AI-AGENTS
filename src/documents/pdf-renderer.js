@@ -6,7 +6,10 @@ import { DELIVERY_NOTE_PROFILES, HKIDS_DOCUMENT_TYPES } from "./document-schema.
 import {
   HKIDS_FIXED_IDENTITY,
   companyLogoPath,
+  companySeal,
   documentAccent,
+  documentFontFamily,
+  documentSecondAccent,
   embedLogo,
   invoiceBankLine,
   deliveryNoteReferences,
@@ -54,6 +57,24 @@ const FONT_CANDIDATES = Object.freeze({
   ])
 });
 
+// A serif face for a company that chose one (its sheet): Times New Roman on
+// Windows and macOS, Liberation Serif, its metric twin, on Linux. Without one,
+// the sans-serif candidates.
+const SERIF_CANDIDATES = Object.freeze({
+  regular: Object.freeze([
+    "C:\\Windows\\Fonts\\times.ttf",
+    "/System/Library/Fonts/Supplemental/Times New Roman.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+    "/usr/share/fonts/liberation/LiberationSerif-Regular.ttf"
+  ]),
+  bold: Object.freeze([
+    "C:\\Windows\\Fonts\\timesbd.ttf",
+    "/System/Library/Fonts/Supplemental/Times New Roman Bold.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf",
+    "/usr/share/fonts/liberation/LiberationSerif-Bold.ttf"
+  ])
+});
+
 export class DocumentFontError extends Error {
   constructor(message, code, details = {}) {
     super(message);
@@ -84,7 +105,8 @@ export async function resolveDocumentFontPath(variant, configuredPath = null) {
     );
   }
 
-  for (const candidate of FONT_CANDIDATES[variant]) {
+  const candidates = documentFontFamily() === "serif" ? [...SERIF_CANDIDATES[variant], ...FONT_CANDIDATES[variant]] : FONT_CANDIDATES[variant];
+  for (const candidate of candidates) {
     if (await isReadableFile(candidate)) {
       return candidate;
     }
@@ -207,8 +229,12 @@ export async function renderHkidsPdf(document, {
   const files = {
     font: await readFile(resolvedFontPath),
     bold: await readFile(resolvedBoldFontPath),
-    logo: await readFile(logoPath())
+    logo: await readFile(logoPath()),
+    // The company's stamp and signature (its sheet), read when there is one.
+    seal: companySeal()
   };
+  files.stamp = files.seal.stampFile ? await readFile(files.seal.stampFile).catch(() => null) : null;
+  files.signature = files.seal.signatureFile ? await readFile(files.seal.signatureFile).catch(() => null) : null;
 
   // A document that only just spills onto a second page — the signature block
   // alone, say — is drawn again a little tighter, and kept that way if it then
@@ -237,6 +263,12 @@ async function drawDocument(document, files, { compact }) {
   const bold = await pdf.embedFont(files.bold, { subset: true });
   const logo = await embedLogo(pdf, files.logo);
   const writer = createWriter(pdf, document, { font, bold, logo, compact });
+  writer.seal = {
+    mode: files.stamp || files.seal.mode === "genere" ? files.seal.mode : "aucun",
+    lines: files.seal.lines,
+    stamp: files.stamp ? await embedLogo(pdf, files.stamp) : null,
+    signature: files.signature ? await embedLogo(pdf, files.signature) : null
+  };
 
   drawFirstPageHeader(writer, document);
   drawItems(writer, document);
@@ -578,7 +610,10 @@ function drawClosing(w, document) {
     [HKIDS_DOCUMENT_TYPES.PAYMENT_RECEIPT]: { title: "POUR ACQUIT", left: `Reçu par ${HKIDS_FIXED_IDENTITY.signatureName}`, right: "Versé par le client", leftSign: "Signature / Cachet :", rightSign: "Signature :" }
   }[document.documentType];
 
-  w.ensure(block ? 110 : 20);
+  // The company's stamp and signature, when it has them: a taller box.
+  const sealed = Boolean(block) && Boolean(w.seal) && (w.seal.mode !== "aucun" || w.seal.signature);
+  const boxHeight = sealed ? 62 : 33;
+  w.ensure(block ? 110 + boxHeight - 33 : 20);
   if (TAGLINE) {
     w.text(TAGLINE, L, w.y + 4, { size: 8, color: COLORS.gray });
     w.y += 16;
@@ -594,9 +629,49 @@ function drawClosing(w, document) {
   w.text(`Nom : ${document.client.name}`, 310, w.y + 56, { size: 8 });
   w.text(block.leftSign, L, w.y + 72, { size: 8 });
   w.text(block.rightSign, 310, w.y + 72, { size: 8 });
-  w.box(L, w.y + 80, 245, 33);
-  w.box(310, w.y + 80, R - 310, 33);
-  w.y += 120;
+  w.box(L, w.y + 80, 245, boxHeight);
+  w.box(310, w.y + 80, R - 310, boxHeight);
+  if (sealed) {
+    drawSeal(w, L, w.y + 80, 245, boxHeight);
+  }
+  w.y += 120 + boxHeight - 33;
+}
+
+// The company's box: its signature on the left, its stamp on the right (the
+// image imported, or one drawn from its sheet in its second colour).
+function drawSeal(w, x, top, width, height) {
+  const fit = (image, left, room) => {
+    const scale = Math.min((room - 8) / image.width, (height - 8) / image.height);
+    const drawnWidth = image.width * scale;
+    const drawnHeight = image.height * scale;
+    w.page.drawImage(image, { x: left + (room - drawnWidth) / 2, y: PAGE.height - top - (height + drawnHeight) / 2, width: drawnWidth, height: drawnHeight });
+  };
+  const half = width / 2;
+  if (w.seal.signature) {
+    fit(w.seal.signature, x, half);
+  }
+  if (w.seal.mode === "image" && w.seal.stamp) {
+    fit(w.seal.stamp, x + half, half);
+  } else if (w.seal.mode === "genere") {
+    const ink = rgb(...documentSecondAccent());
+    const stampWidth = half - 10;
+    const stampHeight = height - 10;
+    const left = x + half + 5;
+    w.page.drawRectangle({ x: left, y: PAGE.height - top - 5 - stampHeight, width: stampWidth, height: stampHeight, borderColor: ink, borderWidth: 1.2 });
+    w.page.drawRectangle({ x: left + 2.5, y: PAGE.height - top - 7.5 - (stampHeight - 5), width: stampWidth - 5, height: stampHeight - 5, borderColor: ink, borderWidth: 0.4 });
+    const lines = w.seal.lines.slice(0, 3);
+    const lineHeight = 10;
+    const first = top + 5 + (stampHeight - lines.length * lineHeight) / 2 + 7.5;
+    lines.forEach((line, index) => {
+      const size = index === 0 ? 7.5 : 6.5;
+      const face = index === 0 ? w.bold : w.font;
+      let shown = String(line);
+      while (shown.length > 3 && face.widthOfTextAtSize(shown, size) > stampWidth - 10) {
+        shown = `${shown.slice(0, -2)}…`;
+      }
+      w.page.drawText(shown, { x: left + (stampWidth - face.widthOfTextAtSize(shown, size)) / 2, y: PAGE.height - (first + index * lineHeight), size, font: face, color: ink });
+    });
+  }
 }
 
 function drawReferenceImagePage(w, document, image) {

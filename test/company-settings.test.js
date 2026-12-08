@@ -8,7 +8,10 @@ import { crc32, deflateSync } from "node:zlib";
 import { HkidsDocumentService, InMemoryRepository } from "../src/index.js";
 import { COMPANY, PILOT_COMPANY, applyCompanySettings, missingForIssue, profileWithSettings } from "../src/company/company-profile.js";
 import { composeLegalLine, createCompanySettingsBook, imageSize, parseLegalLine, readLogoUpload, readSettings } from "../src/company/company-settings.js";
-import { HKIDS_FIXED_IDENTITY, documentAccent, invoiceBankLine } from "../src/documents/hkids-template.js";
+import { HKIDS_FIXED_IDENTITY, companySeal, documentAccent, documentFontFamily, documentSecondAccent, invoiceBankLine } from "../src/documents/hkids-template.js";
+import { renderHkidsPdf, resolveDocumentFontPath } from "../src/documents/pdf-renderer.js";
+import { pdfText } from "../test-support/document-text.js";
+import { PDFDocument, PDFName } from "pdf-lib";
 import { renderHkidsDocx } from "../src/documents/docx-renderer.js";
 import { buildAuthenticatedApi } from "../test-support/api-auth.js";
 
@@ -302,4 +305,126 @@ test("a cockpit started with the sheet's plans keeps the pilot's ids for the sam
   assert.match(seen.active[1], /^plan-50-50-/);
   assert.deepEqual(seen.retired.sort(), ["hkids-100-exception", "hkids-40-40-20-exception", "hkids-50-30-20-exception"]);
   assert.equal(seen.oldOrderPlan, true, "an order issued with the pilot's 50/50 is still read");
+});
+
+// The company's look (cahier des charges plateforme, Lot 1, identité visuelle):
+// a second colour, a typeface, a stamp drawn from the sheet or imported, and a
+// signature imported, printed in its box of the documents.
+test("the look of the documents is checked: a typeface and a stamp among those offered, a second colour as a code", () => {
+  assert.deepEqual(readSettings({ secondaryColor: "#1D4E89", fontFamily: "serif", stampMode: "genere" }), { secondaryColor: "#1d4e89", fontFamily: "serif", stampMode: "genere" });
+  const code = (input) => {
+    try {
+      readSettings(input);
+      return null;
+    } catch (error) {
+      return [error.code, error.field];
+    }
+  };
+  assert.deepEqual(code({ secondaryColor: "bleu" }), ["COLOR_INVALID", "secondaryColor"]);
+  assert.deepEqual(code({ fontFamily: "comic" }), ["CHOICE_INVALID", "fontFamily"]);
+  assert.deepEqual(code({ stampMode: "tampon" }), ["CHOICE_INVALID", "stampMode"]);
+  const plain = profileWithSettings(PILOT_COMPANY, {});
+  assert.equal(plain.fontFamily, "sans");
+  assert.equal(plain.stampMode, "aucun");
+  const looked = profileWithSettings(PILOT_COMPANY, { fields: { fontFamily: "serif", stampMode: "genere", secondaryColor: "#1d4e89" } });
+  assert.equal(looked.customized, false, "the look alone does not change what the documents say");
+});
+
+async function pdfImages(bytes) {
+  const pdf = await PDFDocument.load(bytes);
+  return pdf.context.enumerateIndirectObjects().filter(([, object]) => String(object?.dict?.get?.(PDFName.of("Subtype"))) === "/Image").length;
+}
+
+async function pdfFontNames(bytes) {
+  const pdf = await PDFDocument.load(bytes);
+  return pdf.context.enumerateIndirectObjects()
+    .filter(([, object]) => String(object?.get?.(PDFName.of("Type"))) === "/FontDescriptor")
+    .map(([, object]) => String(object.get(PDFName.of("FontName"))));
+}
+
+test("the company's box prints the stamp drawn from its sheet, or the stamp and signature it imported", async (t) => {
+  t.after(() => applyCompanySettings({ fields: {} }));
+  const dir = await tempDir(t);
+  const book = createCompanySettingsBook({ path: join(dir, "entreprise.json"), apply: applyCompanySettings });
+
+  const plain = await renderHkidsPdf({ ...quote, documentTitle: "Devis" });
+  const plainImages = await pdfImages(plain);
+  assert.equal(companySeal().mode, "aucun");
+  assert.ok(!(await pdfText(plain)).includes("ICE 002635757000066"), "no stamp unless chosen");
+
+  await book.update({ stampMode: "genere", secondaryColor: "#1d4e89" });
+  assert.deepEqual(companySeal().lines, ["H KIDS", "Marrakech — 0524018420", "ICE 002635757000066"]);
+  assert.deepEqual(documentSecondAccent().map((value) => Math.round(value * 255)), [0x1d, 0x4e, 0x89]);
+  const generated = await pdfText(await renderHkidsPdf({ ...quote, documentTitle: "Devis" }));
+  assert.ok(generated.includes("ICE 002635757000066"), "the stamp carries the company's ICE");
+
+  // An image stamp chosen before any is imported prints none.
+  await book.update({ stampMode: "image" });
+  assert.equal(companySeal().mode, "aucun");
+  await book.setImage("cachet", dataUrl(png(160, 120)));
+  await book.setImage("signature", dataUrl(png(200, 60)));
+  assert.deepEqual(await readFile(join(dir, "entreprise-cachet.png")), (await book.image("cachet")).bytes, "kept as a file beside the sheet");
+  assert.equal(companySeal().mode, "image");
+  const sealed = await renderHkidsPdf({ ...quote, documentTitle: "Devis" });
+  assert.equal(await pdfImages(sealed), plainImages + 2, "the stamp and the signature are in the document");
+
+  await book.removeImage("signature");
+  await book.removeImage("cachet");
+  assert.equal(companySeal().mode, "aucun");
+  assert.equal(companySeal().signatureFile, null);
+  assert.equal(await pdfImages(await renderHkidsPdf({ ...quote, documentTitle: "Devis" })), plainImages);
+});
+
+test("a company that chose a serif typeface gets its documents in one, where the server has it", async (t) => {
+  t.after(() => applyCompanySettings({ fields: {} }));
+  applyCompanySettings({ fields: { fontFamily: "serif" } });
+  assert.equal(documentFontFamily(), "serif");
+  const path = await resolveDocumentFontPath("regular");
+  if (!/times|serif/i.test(path)) {
+    t.skip("no serif font on this machine: the sans-serif one is kept");
+    return;
+  }
+  const names = await pdfFontNames(await renderHkidsPdf({ ...quote, documentTitle: "Devis" }));
+  assert.ok(names.some((name) => /Times|Serif/i.test(name)), names.join(", "));
+  applyCompanySettings({ fields: {} });
+  assert.ok(!/times|serif/i.test(await resolveDocumentFontPath("regular")), "back to the sans-serif");
+});
+
+test("the direction imports and removes the stamp and the signature in the cockpit; the others only see them", async (t) => {
+  t.after(() => applyCompanySettings({ fields: {} }));
+  const repository = new InMemoryRepository();
+  // One sheet for both, as in one cockpit.
+  const companySettingsBook = createCompanySettingsBook({ apply: applyCompanySettings });
+  const { app, inject } = await buildAuthenticatedApi({ repository, companySettingsBook });
+  t.after(() => app.close());
+  const operator = await buildAuthenticatedApi({ repository, companySettingsBook, role: "operator", userId: "operateur" });
+  t.after(() => operator.app.close());
+
+  const read = JSON.parse((await inject({ method: "GET", url: "/api/company/profile" })).body);
+  assert.equal(read.profile.fontFamily, "sans");
+  assert.equal(read.profile.stampMode, "aucun");
+  assert.equal(read.cachet, null);
+  assert.ok(read.stampModes.genere);
+
+  assert.equal((await inject({ method: "GET", url: "/api/company/images/cachet" })).statusCode, 404, "none imported yet");
+  assert.equal((await inject({ method: "GET", url: "/api/company/images/autre" })).statusCode, 404);
+  assert.equal((await operator.inject({ method: "POST", url: "/api/company/images/cachet", payload: { image: dataUrl(png(160, 120)) } })).statusCode, 403);
+  const tooSmall = await inject({ method: "POST", url: "/api/company/images/signature", payload: { image: dataUrl(png(30, 10)) } });
+  assert.equal(tooSmall.statusCode, 400);
+  assert.match(JSON.parse(tooSmall.body).error, /^La signature est trop petite pour/);
+
+  const imported = await inject({ method: "POST", url: "/api/company/images/cachet", payload: { image: dataUrl(png(160, 120)) } });
+  assert.equal(imported.statusCode, 201);
+  assert.equal(JSON.parse(imported.body).cachet.width, 160);
+  const served = await operator.inject({ method: "GET", url: "/api/company/images/cachet" });
+  assert.equal(served.statusCode, 200);
+  assert.equal(served.headers["content-type"], "image/png");
+
+  const chosen = JSON.parse((await inject({ method: "PUT", url: "/api/company/profile", payload: { stampMode: "image", fontFamily: "serif", secondaryColor: "#1d4e89" } })).body);
+  assert.equal(chosen.profile.stampMode, "image");
+  assert.equal(chosen.profile.fontFamily, "serif");
+  assert.equal((await operator.inject({ method: "DELETE", url: "/api/company/images/cachet" })).statusCode, 403);
+  const removed = JSON.parse((await inject({ method: "DELETE", url: "/api/company/images/cachet" })).body);
+  assert.equal(removed.cachet, null);
+  assert.equal((await inject({ method: "GET", url: "/api/company/images/cachet" })).statusCode, 404);
 });

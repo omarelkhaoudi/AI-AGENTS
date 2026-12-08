@@ -38,7 +38,7 @@ import { PlanStoreError, createMemoryPlanStore } from "../agent/plan-store.js";
 import { ORDER_ROLE_IDS, WORKSHOP_STEPS, WorkshopError, createMemoryWorkshopStore, createWorkshop } from "../agent/workshop-book.js";
 import { COMPANY, FILE_TAG, applyCompanySettings, brandPage, isPilotCompany, missingForIssue, setAgentBrief } from "../company/company-profile.js";
 import { OnboardingError, agentBrief, createMemoryOnboardingBook, onboardingProgress, sectionsFor, sectorOf } from "../company/onboarding.js";
-import { CONFIDENTIAL_FIELDS, CompanySettingsError, MAX_LOGO_BYTES, SETTING_FIELDS, createCompanySettingsBook } from "../company/company-settings.js";
+import { COMPANY_IMAGES, CONFIDENTIAL_FIELDS, CompanySettingsError, FONT_FAMILIES, MAX_LOGO_BYTES, SETTING_FIELDS, STAMP_MODES, createCompanySettingsBook } from "../company/company-settings.js";
 import { ACTIVE_PAYMENT_SCHEDULE_RULES, STANDARD_PAYMENT_SCHEDULE_RULE_ID } from "../documents/payment-schedule.js";
 import { PURCHASE_ORDER_PAYMENT_PLANS } from "../documents/purchase-order.js";
 import { companyLogoPath } from "../documents/hkids-template.js";
@@ -2992,6 +2992,11 @@ export function buildApi({
         legalLine: COMPANY.legalLine,
         saved: Object.keys(state.fields ?? {}),
         logo: state.logo ? { format: state.logo.format, width: state.logo.width, height: state.logo.height, uploadedAt: state.logo.uploadedAt } : null,
+        // The stamp and the signature imported, and the choices of the look.
+        cachet: state.cachet ? { format: state.cachet.format, width: state.cachet.width, height: state.cachet.height, uploadedAt: state.cachet.uploadedAt } : null,
+        signature: state.signature ? { format: state.signature.format, width: state.signature.width, height: state.signature.height, uploadedAt: state.signature.uploadedAt } : null,
+        fontFamilies: FONT_FAMILIES,
+        stampModes: STAMP_MODES,
         missing: missingForIssue(),
         updatedAt: state.updatedAt,
         updatedBy: state.updatedBy,
@@ -3051,6 +3056,55 @@ export function buildApi({
       reply.code(202).send({ ok: true });
       setTimeout(() => restart(), 300);
       return reply;
+    });
+
+    // The stamp and the signature the documents print in the company's box:
+    // read by everyone signed in, imported and removed by the direction.
+    const sealKind = (kind) => (kind === "cachet" || kind === "signature" ? kind : null);
+    app.get("/api/company/images/:kind", readRouteOptions(), async (request, reply) => {
+      const kind = sealKind(request.params.kind);
+      if (!kind) {
+        return reply.code(404).send({ error: "Image inconnue." });
+      }
+      try {
+        const uploaded = await companySettings.image(kind);
+        if (!uploaded) {
+          return reply.code(404).send({ error: `${COMPANY_IMAGES[kind].label} n'est pas importé${kind === "signature" ? "e" : ""}.` });
+        }
+        return reply.type(uploaded.format === "png" ? "image/png" : "image/jpeg").header("Cache-Control", "private, no-store").header("X-Content-Type-Options", "nosniff").send(uploaded.bytes);
+      } catch (error) {
+        return sendDomainError(reply, "Company image unavailable.", error);
+      }
+    });
+    app.post("/api/company/images/:kind", { ...decisionRouteOptions(), bodyLimit: Math.max(securityConfig.bodyLimitBytes, Math.ceil(MAX_LOGO_BYTES * 1.4) + 4096) }, async (request, reply) => {
+      const kind = sealKind(request.params.kind);
+      if (!kind) {
+        return reply.code(404).send({ error: "Image inconnue." });
+      }
+      const by = request.principal.userId ?? "direction";
+      try {
+        await companySettings.setImage(kind, request.body?.image, { by });
+        await auditSecurityEvent(repository, { type: "company_profile_changed", actorUserId: request.principal.userId, resourceType: "company", resourceId: companyId, metadata: { fields: [kind] } });
+        await teamFeed.log({ agent: "administration", kind: "equipe", text: `${COMPANY_IMAGES[kind].label} de l'entreprise importé${kind === "signature" ? "e" : ""} par la direction (cockpit).`, by });
+        return reply.code(201).send(await companyView(request));
+      } catch (error) {
+        return sendCompanySettingsError(reply, error, "Company image upload failed.");
+      }
+    });
+    app.delete("/api/company/images/:kind", decisionRouteOptions(), async (request, reply) => {
+      const kind = sealKind(request.params.kind);
+      if (!kind) {
+        return reply.code(404).send({ error: "Image inconnue." });
+      }
+      const by = request.principal.userId ?? "direction";
+      try {
+        await companySettings.removeImage(kind);
+        await auditSecurityEvent(repository, { type: "company_profile_changed", actorUserId: request.principal.userId, resourceType: "company", resourceId: companyId, metadata: { fields: [kind] } });
+        await teamFeed.log({ agent: "administration", kind: "equipe", text: `${COMPANY_IMAGES[kind].label} de l'entreprise retiré${kind === "signature" ? "e" : ""} par la direction (cockpit).`, by });
+        return await companyView(request);
+      } catch (error) {
+        return sendDomainError(reply, "Company image removal failed.", error);
+      }
     });
 
     app.delete("/api/company/logo", decisionRouteOptions(), async (request, reply) => {

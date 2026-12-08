@@ -125,9 +125,17 @@ export function profileWithSettings(base, settings = {}) {
     printBankOnInvoices: given("printBankOnInvoices") === true,
     primaryColor: given("primaryColor") ?? null,
     logoFile: settings.logo?.file ?? null,
+    // The look of the documents: a second colour (the stamp drawn from the
+    // sheet), the typeface, and the stamp with the signature beside it.
+    secondaryColor: given("secondaryColor") || null,
+    fontFamily: given("fontFamily") || "sans",
+    stampMode: given("stampMode") || "aucun",
+    stampFile: settings.cachet?.file ?? null,
+    signatureFile: settings.signature?.file ?? null,
     // The sheet changed something: the agents' texts, written for the pilot,
-    // are told the company's own words.
-    customized: Object.keys(fields).length > 0,
+    // are told the company's own words. The look of the documents is no word
+    // of theirs.
+    customized: Object.keys(fields).some((field) => !["secondaryColor", "fontFamily", "stampMode"].includes(field)),
     pilot: PILOT_INSTANCE
   };
 }

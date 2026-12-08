@@ -918,10 +918,26 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
 - **Ce qu'elle contient** : raison sociale, nom commercial, activité,
   adresse (3 lignes), ville, téléphone, e-mail, site, identifiants (ICE à 15
   chiffres, IF, RC, patente, CNSS), ligne au-dessus des signatures, mention de
-  pied de page, prénoms de la direction, couleur principale.
+  pied de page, prénoms de la direction, couleur principale et secondaire,
+  police et cachet.
 - **Le logo** : PNG ou JPEG, 1 Mo au plus, 80 × 40 pixels au moins ; le vrai
   type est vérifié, pas le nom du fichier. Il est gardé à côté de la fiche
   (`data/entreprise-logo.png` ou `.jpg`) et imprimé à ses proportions.
+- **L'identité visuelle des documents** : une couleur secondaire, une police
+  (sans empattement, Arial ou Liberation Sans ; avec empattement, Times New
+  Roman ou Liberation Serif, installée dans l'image Docker) et un cachet,
+  imprimés dans le cadre « Pour … » des devis, bons de commande, factures et
+  bons de livraison. Le cachet vaut « Aucun » (signé à la main, le défaut),
+  « Généré depuis la fiche » (un double cadre dans la couleur secondaire avec
+  le nom, la ville, le téléphone et l'ICE) ou « Image importée ». Le panneau
+  « Cachet et signature » importe l'image du cachet et celle de la signature
+  (PNG ou JPEG, 1 Mo au plus, gardées à côté de la fiche :
+  `data/entreprise-cachet.*`, `data/entreprise-signature.*`) : la signature
+  à gauche du cadre, le cachet à droite. « Image importée » sans image
+  importée n'imprime rien. Ce n'est pas une signature électronique certifiée.
+  Routes : `GET|POST|DELETE /api/company/images/cachet` et `…/signature`
+  (la direction importe et retire ; chaque changement est au journal d'audit
+  et au fil de l'équipe). Le Word garde sa ligne de signature manuscrite.
 - **Ce qui la suit** : les prochains devis, bons de commande, factures, bons
   de livraison, avoirs et reçus (PDF et Word), les notes PDF, les consignes des
   agents et les pages du cockpit. Ils la lisent à jour, sans redémarrer. Les

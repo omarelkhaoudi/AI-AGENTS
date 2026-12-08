@@ -46,6 +46,34 @@ export function documentAccent() {
   return [1, 3, 5].map((index) => Number.parseInt(hex.slice(index, index + 2), 16) / 255);
 }
 
+// The typeface the company chose for its documents: sans (Arial) or serif.
+export function documentFontFamily() {
+  return COMPANY.fontFamily === "serif" ? "serif" : "sans";
+}
+
+// The second colour (the stamp drawn from the sheet), as red, green and blue
+// from 0 to 1: the company's own, else its main colour.
+export function documentSecondAccent() {
+  const hex = /^#[0-9a-f]{6}$/i.test(COMPANY.secondaryColor ?? "") ? COMPANY.secondaryColor : null;
+  return hex ? [1, 3, 5].map((index) => Number.parseInt(hex.slice(index, index + 2), 16) / 255) : documentAccent();
+}
+
+// What the company's box of a document carries beside « Signature / Cachet » :
+// the stamp (none, drawn from the sheet, or the image imported) and the
+// signature imported. Drawn from the sheet: its name, its city and its ICE.
+// Neither is a certified electronic signature.
+export function companySeal() {
+  const mode = ["genere", "image"].includes(COMPANY.stampMode) ? COMPANY.stampMode : "aucun";
+  const stampFile = mode === "image" ? COMPANY.stampFile ?? null : null;
+  const ice = COMPANY.identifiers?.ice ?? "";
+  return Object.freeze({
+    mode: mode === "image" && !stampFile ? "aucun" : mode,
+    stampFile,
+    signatureFile: COMPANY.signatureFile ?? null,
+    lines: Object.freeze([COMPANY.name, [COMPANY.city, COMPANY.phone].filter(Boolean).join(" — "), ice ? `ICE ${ice}` : ""].filter(Boolean))
+  });
+}
+
 // The identity printed on every document: the company of this instance
 // (src/company/company-profile.js), H-KIDS by default. H-KIDS' address is the
 // one of the company register, as on the purchase orders and quotes: DOUAR

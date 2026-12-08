@@ -2153,7 +2153,9 @@ const companyLogoImg = document.querySelector("#company-logo-img");
 const companyLogoInput = document.querySelector("#company-logo-input");
 const companyLogoRemove = document.querySelector("#company-logo-remove");
 const companyColorPicker = document.querySelector("#company-color-picker");
+const companyColor2Picker = document.querySelector("#company-color2-picker");
 let companyLogoUrl = null;
+const companySealUrls = {};
 // The sheet as last shown, to send only what the direction changed.
 let companyShown = null;
 
@@ -2325,6 +2327,42 @@ async function showCompanyLogo() {
   }
 }
 
+// The stamp and the signature imported, shown beside their buttons.
+async function showCompanySeal(kind, present) {
+  const img = document.querySelector(`[data-seal="${kind}"] img`);
+  if (companySealUrls[kind]) {
+    URL.revokeObjectURL(companySealUrls[kind]);
+    companySealUrls[kind] = null;
+  }
+  img.hidden = true;
+  img.removeAttribute("src");
+  if (!present) {
+    return;
+  }
+  try {
+    const response = await fetch(`/api/company/images/${kind}`, { headers: await authHeaders() });
+    if (response.ok) {
+      companySealUrls[kind] = URL.createObjectURL(await response.blob());
+      img.src = companySealUrls[kind];
+      img.hidden = false;
+    }
+  } catch {
+    // Left empty: the buttons still work.
+  }
+}
+
+function readImageFile(file, label) {
+  if (file.size > 1024 * 1024) {
+    return Promise.reject(new Error(`${label} dépasse 1 Mo : réduisez-le avant de l'envoyer.`));
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("Le fichier n'a pas pu être lu."));
+    reader.readAsDataURL(file);
+  });
+}
+
 function renderCompany(data) {
   const badge = document.querySelector("#company-count");
   badge.textContent = String(data.missing.length);
@@ -2343,6 +2381,7 @@ function renderCompany(data) {
       }
     }
     companyColorPicker.value = /^#[0-9a-f]{6}$/i.test(data.profile.primaryColor ?? "") ? data.profile.primaryColor : "#80a697";
+    companyColor2Picker.value = /^#[0-9a-f]{6}$/i.test(data.profile.secondaryColor ?? "") ? data.profile.secondaryColor : companyColorPicker.value;
   }
   document.querySelector("#company-legal").textContent = data.legalLine || "—";
   // The bank details are the direction's: hidden from the others.
@@ -2372,11 +2411,17 @@ function renderCompany(data) {
   document.querySelector("#company-logo-actions").hidden = !data.canDecide;
   companyLogoRemove.hidden = !data.logo;
   showCompanyLogo();
+  for (const kind of ["cachet", "signature"]) {
+    const block = document.querySelector(`[data-seal="${kind}"]`);
+    block.querySelector("[data-seal-actions]").hidden = !data.canDecide;
+    block.querySelector("[data-seal-remove]").hidden = !data[kind];
+    showCompanySeal(kind, Boolean(data[kind]));
+  }
 }
 
 companyForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const fields = Object.fromEntries(["name", "shortName", "activity", "addressLines", "city", "phone", "email", "website", "ice", "if", "rc", "patente", "cnss", "tagline", "footerMention", "leaders", "primaryColor", "paymentPlans", "bankName", "rib"]
+  const fields = Object.fromEntries(["name", "shortName", "activity", "addressLines", "city", "phone", "email", "website", "ice", "if", "rc", "patente", "cnss", "tagline", "footerMention", "leaders", "primaryColor", "secondaryColor", "fontFamily", "stampMode", "paymentPlans", "bankName", "rib"]
     .filter((field) => field in (companyShown ?? {}))
     .map((field) => [field, companyForm.elements[field].value.trim()]));
   if ("printBankOnInvoices" in (companyShown ?? {})) {
@@ -2405,6 +2450,43 @@ companyForm.addEventListener("submit", async (event) => {
 companyColorPicker.addEventListener("input", () => {
   companyForm.elements.primaryColor.value = companyColorPicker.value;
 });
+companyColor2Picker.addEventListener("input", () => {
+  companyForm.elements.secondaryColor.value = companyColor2Picker.value;
+});
+
+for (const kind of ["cachet", "signature"]) {
+  const block = document.querySelector(`[data-seal="${kind}"]`);
+  const label = kind === "cachet" ? "Le cachet" : "La signature";
+  const input = block.querySelector('input[type="file"]');
+  input.addEventListener("change", async () => {
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) {
+      return;
+    }
+    try {
+      const image = await readImageFile(file, label);
+      const data = await companyRequest("POST", `/api/company/images/${kind}`, { image });
+      renderCompany(data);
+      showToast(kind === "cachet" && data.profile.stampMode !== "image"
+        ? "Cachet importé. Pour l'imprimer, choisir « Image importée » dans Cachet (fiche, Documents)."
+        : `${label} importé${kind === "signature" ? "e" : ""} : les prochains documents l'impriment.`);
+    } catch (error) {
+      showToast(error.message, "warn");
+    }
+  });
+  block.querySelector("[data-seal-remove]").addEventListener("click", async () => {
+    if (!globalThis.confirm?.(`Retirer ${label.toLowerCase()} importé${kind === "signature" ? "e" : ""} ? Les prochains documents ne l'impriment plus.`)) {
+      return;
+    }
+    try {
+      renderCompany(await companyRequest("DELETE", `/api/company/images/${kind}`));
+      showToast(`${label} retiré${kind === "signature" ? "e" : ""}.`);
+    } catch (error) {
+      showToast(error.message, "warn");
+    }
+  });
+}
 
 companyLogoInput.addEventListener("change", async () => {
   const file = companyLogoInput.files?.[0];

@@ -623,6 +623,28 @@
               </div>
             </div>
           </section>
+          <section class="panel company-logo-panel" aria-labelledby="company-seal-title">
+            <div class="panel-heading">
+              <div>
+                <h2 id="company-seal-title"><svg class="i" aria-hidden="true"><use href="#i-image"/></svg>Cachet et signature</h2>
+                <p>Imprimés dans le cadre « Pour … » des devis, bons de commande, factures et bons de livraison : la signature à gauche, le cachet à droite. PNG ou JPEG, 1 Mo au plus, fond blanc ou transparent. Le cachet importé s'imprime quand « Cachet » vaut « Image importée » dans la fiche. Ce n'est pas une signature électronique certifiée.</p>
+              </div>
+            </div>
+            <div class="company-logo" data-seal="cachet">
+              <img alt="Cachet imprimé sur les documents" hidden>
+              <div class="company-logo-actions" data-seal-actions>
+                <label class="button secondary">Importer un cachet<input type="file" accept="image/png,image/jpeg" hidden></label>
+                <button type="button" class="secondary" data-seal-remove hidden>Retirer le cachet</button>
+              </div>
+            </div>
+            <div class="company-logo" data-seal="signature">
+              <img alt="Signature imprimée sur les documents" hidden>
+              <div class="company-logo-actions" data-seal-actions>
+                <label class="button secondary">Importer une signature<input type="file" accept="image/png,image/jpeg" hidden></label>
+                <button type="button" class="secondary" data-seal-remove hidden>Retirer la signature</button>
+              </div>
+            </div>
+          </section>
           <form id="company-form" class="company-settings">
             <fieldset>
               <legend>Identité</legend>
@@ -654,6 +676,15 @@
               <label class="wide">Direction <small>prénoms séparés par des virgules ; le premier signe les messages préparés</small><input name="leaders" maxlength="200"></label>
               <label>Couleur principale <small>bandeaux des documents</small>
                 <span class="company-color"><input type="color" id="company-color-picker" aria-label="Choisir la couleur"><input name="primaryColor" maxlength="7" placeholder="#80a697"></span>
+              </label>
+              <label>Couleur secondaire <small>cachet généré ; vide : la principale</small>
+                <span class="company-color"><input type="color" id="company-color2-picker" aria-label="Choisir la couleur secondaire"><input name="secondaryColor" maxlength="7" placeholder="#1d4e89"></span>
+              </label>
+              <label>Police des documents
+                <select name="fontFamily"><option value="sans">Sans empattement (Arial)</option><option value="serif">Avec empattement (Times)</option></select>
+              </label>
+              <label>Cachet <small>dans le cadre « Pour … » des documents</small>
+                <select name="stampMode"><option value="aucun">Aucun (signé à la main)</option><option value="genere">Généré depuis la fiche</option><option value="image">Image importée</option></select>
               </label>
             </fieldset>
             <fieldset>

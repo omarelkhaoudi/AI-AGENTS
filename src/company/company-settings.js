@@ -30,6 +30,7 @@ const ADDRESS_LINE = 120;
 export const SETTING_FIELDS = Object.freeze([
   "name", "shortName", "addressLines", "city", "email", "phone", "website",
   "ice", "if", "rc", "patente", "cnss", "activity", "tagline", "footerMention", "leaders", "primaryColor",
+  "secondaryColor", "fontFamily", "stampMode",
   "paymentPlans", "bankName", "rib", "printBankOnInvoices"
 ]);
 // What only the direction reads: the bank details.
@@ -86,8 +87,30 @@ export function whiteContrast(hex) {
   return 1.05 / (relativeLuminance(hex) + 0.05);
 }
 
+// The typefaces the documents are drawn in: a sans-serif (Arial, or its
+// metric twin Liberation Sans) and a serif (Times New Roman, or Liberation
+// Serif), both on the server. The company's stamp: none (signed by hand), drawn
+// from its sheet, or the image it imported.
+export const FONT_FAMILIES = Object.freeze({ sans: "Sans empattement (Arial)", serif: "Avec empattement (Times)" });
+export const STAMP_MODES = Object.freeze({ aucun: "Aucun (signé à la main)", genere: "Généré depuis la fiche", image: "Image importée" });
+
 // One field as typed, checked; "" clears it.
 function cleanField(field, value) {
+  if (field === "fontFamily" || field === "stampMode") {
+    const choices = field === "fontFamily" ? FONT_FAMILIES : STAMP_MODES;
+    const chosen = text(value);
+    if (chosen !== "" && !Object.hasOwn(choices, chosen)) {
+      throw new CompanySettingsError(`Choix inconnu : ${Object.values(choices).join(", ")}.`, "CHOICE_INVALID", field);
+    }
+    return chosen;
+  }
+  if (field === "secondaryColor") {
+    const color = text(value).toLowerCase();
+    if (color !== "" && !/^#[0-9a-f]{6}$/.test(color)) {
+      throw new CompanySettingsError("Couleur illisible : écrire un code comme #1f6b4f.", "COLOR_INVALID", field);
+    }
+    return color;
+  }
   if (field === "printBankOnInvoices") {
     return value === true || value === "true" || value === "on";
   }
@@ -167,9 +190,36 @@ export function readSettings(input = {}) {
   return fields;
 }
 
+// The images of the company's sheet, each a real PNG or JPEG of 1 Mo at most,
+// kept as a file beside the sheet: its logo, its stamp and its signature.
+export const COMPANY_IMAGES = Object.freeze({
+  logo: Object.freeze({ file: "entreprise-logo", label: "Le logo", minWidth: 80, minHeight: 40 }),
+  cachet: Object.freeze({ file: "entreprise-cachet", label: "Le cachet", minWidth: 60, minHeight: 40 }),
+  signature: Object.freeze({ file: "entreprise-signature", label: "La signature", minWidth: 60, minHeight: 20 })
+});
+
+// An image as sent from the page (a data: URL or bytes): a real PNG or JPEG,
+// 1 Mo at most, whatever its name says.
+export function readImageUpload(content, kind = "logo") {
+  const spec = COMPANY_IMAGES[kind];
+  if (!spec) {
+    throw new CompanySettingsError(`Image inconnue : ${kind}.`, "IMAGE_KIND_UNKNOWN");
+  }
+  try {
+    return readLogoUpload(content, spec);
+  } catch (error) {
+    if (error instanceof CompanySettingsError) {
+      // « La signature est trop petite », not « petit ».
+      const message = error.message.replace(/^Le logo/, spec.label);
+      throw new CompanySettingsError(kind === "signature" ? message.replace("trop petit ", "trop petite ") : message, error.code, error.field);
+    }
+    throw error;
+  }
+}
+
 // A logo as sent from the page (a data: URL or bytes): a real PNG or JPEG,
 // 1 Mo at most, whatever its name says.
-export function readLogoUpload(content) {
+export function readLogoUpload(content, { minWidth = 80, minHeight = 40 } = {}) {
   let bytes = content;
   if (typeof content === "string") {
     const match = /^data:image\/(?:png|jpe?g);base64,([A-Za-z0-9+/=]+)$/.exec(content.trim());
@@ -188,8 +238,8 @@ export function readLogoUpload(content) {
   if (!size) {
     throw new CompanySettingsError("Le logo doit être une image PNG ou JPEG lisible.", "LOGO_INVALID");
   }
-  if (size.width < 80 || size.height < 40) {
-    throw new CompanySettingsError("Le logo est trop petit pour être imprimé net (80 × 40 pixels au moins).", "LOGO_TOO_SMALL");
+  if (size.width < minWidth || size.height < minHeight) {
+    throw new CompanySettingsError(`Le logo est trop petit pour être imprimé net (${minWidth} × ${minHeight} pixels au moins).`, "LOGO_TOO_SMALL");
   }
   return { bytes, ...size };
 }
@@ -217,7 +267,7 @@ export function imageSize(bytes) {
   return null;
 }
 
-const EMPTY = Object.freeze({ fields: {}, logo: null, fileTag: null, updatedAt: null, updatedBy: null });
+const EMPTY = Object.freeze({ fields: {}, logo: null, cachet: null, signature: null, fileTag: null, updatedAt: null, updatedBy: null });
 
 export function readSettingsFileSync(path = DEFAULT_SETTINGS_PATH) {
   try {
@@ -257,8 +307,9 @@ export function createCompanySettingsBook({ path = null, clock = () => new Date(
     await writeFile(`${path}.tmp`, JSON.stringify(state, null, 2));
     await rename(`${path}.tmp`, path);
   };
-  const logoFile = (format) => (path ? join(dirname(path), `entreprise-logo.${format === "png" ? "png" : "jpg"}`) : null);
-  let logoBytes = null;
+  const imageFile = (kind, format) => (path ? join(dirname(path), `${COMPANY_IMAGES[kind].file}.${format === "png" ? "png" : "jpg"}`) : null);
+  const logoFile = (format) => imageFile("logo", format);
+  const memoryImages = new Map();
   const exclusive = (work) => {
     const run = queue.then(work, work);
     queue = run.catch(() => {});
@@ -293,38 +344,43 @@ export function createCompanySettingsBook({ path = null, clock = () => new Date(
       });
     },
 
-    async setLogo(content, { by = "direction" } = {}) {
-      const logo = readLogoUpload(content);
+    // One image of the sheet (logo, cachet, signature): it replaces the one
+    // before, whatever its format.
+    async setImage(kind, content, { by = "direction" } = {}) {
+      const image = readImageUpload(content, kind);
       return exclusive(async () => {
         const state = await load();
-        const file = logoFile(logo.format);
+        const file = imageFile(kind, image.format);
         if (file) {
           for (const format of ["png", "jpeg"]) {
-            if (logoFile(format) !== file) {
-              await unlink(logoFile(format)).catch(() => {});
+            if (imageFile(kind, format) !== file) {
+              await unlink(imageFile(kind, format)).catch(() => {});
             }
           }
-          await writeFile(`${file}.tmp`, logo.bytes);
+          await writeFile(`${file}.tmp`, image.bytes);
           await rename(`${file}.tmp`, file);
         } else {
-          logoBytes = logo.bytes;
+          memoryImages.set(kind, image.bytes);
         }
-        state.logo = { format: logo.format, width: logo.width, height: logo.height, size: logo.bytes.length, file, uploadedAt: clock().toISOString(), by: text(by) || "direction" };
-        state.updatedAt = state.logo.uploadedAt;
+        state[kind] = { format: image.format, width: image.width, height: image.height, size: image.bytes.length, file, uploadedAt: clock().toISOString(), by: text(by) || "direction" };
+        state.updatedAt = state[kind].uploadedAt;
         await save(state);
         apply(state);
         return state;
       });
     },
 
-    async removeLogo() {
+    async removeImage(kind) {
+      if (!COMPANY_IMAGES[kind]) {
+        throw new CompanySettingsError(`Image inconnue : ${kind}.`, "IMAGE_KIND_UNKNOWN");
+      }
       return exclusive(async () => {
         const state = await load();
-        if (state.logo?.file) {
-          await unlink(state.logo.file).catch(() => {});
+        if (state[kind]?.file) {
+          await unlink(state[kind].file).catch(() => {});
         }
-        logoBytes = null;
-        state.logo = null;
+        memoryImages.delete(kind);
+        state[kind] = null;
         state.updatedAt = clock().toISOString();
         await save(state);
         apply(state);
@@ -332,14 +388,26 @@ export function createCompanySettingsBook({ path = null, clock = () => new Date(
       });
     },
 
-    // The bytes of the logo uploaded, or null.
-    async logo() {
+    // The bytes of one image uploaded, or null.
+    async image(kind) {
       const state = await load();
-      if (!state.logo) {
+      if (!state[kind]) {
         return null;
       }
-      const bytes = state.logo.file ? await readFile(state.logo.file).catch(() => null) : logoBytes;
-      return bytes ? { bytes, format: state.logo.format } : null;
+      const bytes = state[kind].file ? await readFile(state[kind].file).catch(() => null) : memoryImages.get(kind) ?? null;
+      return bytes ? { bytes, format: state[kind].format } : null;
+    },
+
+    setLogo(content, options) {
+      return this.setImage("logo", content, options);
+    },
+
+    removeLogo() {
+      return this.removeImage("logo");
+    },
+
+    logo() {
+      return this.image("logo");
     }
   });
 }

@@ -681,6 +681,7 @@
             <form id="rights-form" class="rights-form">
               <label>Rôle<select id="rights-role" name="role"></select></label>
               <label>Périmètre <small>ce qu'il voit des clients, devis, documents et commandes</small><select id="rights-scope" name="scope"></select></label>
+              <label>Seuil de remise (%) <small>au-delà, le devis, le bon de commande ou la facture attend l'accord de la direction ; vide : sans limite</small><input id="rights-discount" name="discountLimit" type="number" min="0" max="100" step="0.5" inputmode="decimal"></label>
               <div class="answer-table"><table id="rights-table"></table></div>
               <fieldset class="rights-agents"><legend>Agents qu'il peut solliciter</legend><div id="rights-agents"></div></fieldset>
               <div class="flex flex-wrap gap-2">

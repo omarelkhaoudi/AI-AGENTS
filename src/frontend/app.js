@@ -2477,6 +2477,7 @@ function renderRights() {
   const current = rightsData.matrix[role];
   const scope = document.querySelector("#rights-scope");
   scope.replaceChildren(...Object.entries(rightsData.scopes ?? {}).map(([id, label]) => new Option(label, id, false, id === current.scope)));
+  document.querySelector("#rights-discount").value = current.discountLimit === null || current.discountLimit === undefined ? "" : String(current.discountLimit);
   const modules = Object.entries(rightsData.modules).filter(([id]) => id !== "parametres");
   const actions = Object.entries(rightsData.actions);
   document.querySelector("#rights-table").innerHTML = `<thead><tr><th>Module</th>${actions.map(([, label]) => `<th class="num">${escapeHtml(label)}</th>`).join("")}</tr></thead><tbody>${modules.map(([module, label]) => `<tr><td>${escapeHtml(label)}</td>${actions.map(([action, actionLabel]) => `<td class="num"><input type="checkbox" data-module="${module}" data-action="${action}" aria-label="${escapeHtml(`${label} : ${actionLabel}`)}" ${(current.modules[module] ?? []).includes(action) ? "checked" : ""}></td>`).join("")}</tr>`).join("")}</tbody>`;
@@ -2519,7 +2520,8 @@ rightsForm.addEventListener("submit", (event) => {
     (modules[box.dataset.module] ??= []).push(box.dataset.action);
   });
   const agents = [...rightsForm.querySelectorAll("[data-agent]:checked")].map((box) => box.dataset.agent);
-  saveRights({ [rightsRole.value]: { modules, agents, scope: document.querySelector("#rights-scope").value } }, `Droits du rôle « ${rightsData.roles[rightsRole.value]} » enregistrés : ils s'appliquent à la prochaine action de chacun.`);
+  const discount = document.querySelector("#rights-discount").value.trim();
+  saveRights({ [rightsRole.value]: { modules, agents, scope: document.querySelector("#rights-scope").value, discountLimit: discount === "" ? null : Number(discount) } }, `Droits du rôle « ${rightsData.roles[rightsRole.value]} » enregistrés : ils s'appliquent à la prochaine action de chacun.`);
 });
 
 document.querySelector("#rights-reset").addEventListener("click", () => {
@@ -5882,6 +5884,15 @@ async function validateAgentDocument(entry, button) {
       userConfirmation: true,
       replaceExisting: entry.replaces === true
     });
+    // Past the person's discount limit, the direction decides first.
+    if (payload.status === "pending_approval") {
+      status.className = "tag warning doc-status";
+      status.textContent = "En attente d'accord";
+      button.remove();
+      files.innerHTML = `<p class="muted">${escapeHtml(payload.message)}</p>`;
+      showToast(payload.message, "warn");
+      return;
+    }
     status.className = "tag ok doc-status";
     status.textContent = "Généré";
     button.remove();
@@ -6143,7 +6154,7 @@ function renderApprovals() {
       <header>
         <div>
           <h3>${escapeHtml(approval.action)}</h3>
-          <p>${escapeHtml(approval.reason ?? "Validation humaine requise.")}</p>
+          <p class="whitespace-pre-line">${escapeHtml(approval.reason ?? "Validation humaine requise.")}</p>
         </div>
         <span class="tag warning">${escapeHtml(approval.status)}</span>
       </header>
@@ -6827,6 +6838,7 @@ function renderDocumentPreview(payload) {
         <li><strong>Client</strong><span>${escapeHtml(document.client.name)}</span></li>
         <li><strong>Adresse</strong><span>${escapeHtml(document.client.address)}</span></li>
       </ul>
+      ${payload.discountApproval ? `<p class="progress-label late">Remise de ${escapeHtml(String(payload.discountApproval.percent))} % : au-delà de votre seuil de ${escapeHtml(String(payload.discountApproval.limit))} %, ce document attendra l'accord de la direction (Validations) avant d'être émis.</p>` : ""}
       <table class="document-table">
         <thead><tr>${
           invoice
@@ -6887,6 +6899,13 @@ async function generateHkidsDocument() {
       previewToken: lastDocumentPreview.previewToken,
       userConfirmation: true
     });
+    // Past the person's discount limit, the direction decides first.
+    if (payload.status === "pending_approval") {
+      documentState.textContent = payload.message;
+      filesTarget.innerHTML = `<p class="muted">${escapeHtml(payload.message)}</p>`;
+      showToast(payload.message, "warn");
+      return;
+    }
     filesTarget.innerHTML = `
       <ul class="summary-list">
         <li><strong>PDF</strong><button type="button" class="link-button" data-download-url="${escapeHtml(payload.files.pdf.downloadUrl)}" data-download-name="${escapeHtml(payload.files.pdf.name)}">${escapeHtml(payload.files.pdf.name)}</button></li>

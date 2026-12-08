@@ -57,6 +57,12 @@ export const COMPANY_ROLE_LABELS = Object.freeze({
   viewer: "Consultation"
 });
 
+// The largest discount a role grants on its own, in percent of the gross
+// amount (cahier des charges plateforme, section 7: « soumet les remises
+// dépassant son seuil au dirigeant »). Past it, the document waits for the
+// direction in Validations. The owner sets it per role; null: no limit.
+export const DEFAULT_DISCOUNT_LIMIT = 10;
+
 // The roles that hold everything, and those the owner adjusts.
 export const FULL_ROLES = Object.freeze(["owner", "admin"]);
 export const ADJUSTABLE_ROLES = Object.freeze(["sales", "production", "finance", "marketing", "viewer"]);
@@ -209,17 +215,18 @@ export function toolModule(name) {
 // The matrix as the cockpit holds it: the owner's changes over the defaults.
 function rightsOf(state, role) {
   if (FULL_ROLES.includes(role)) {
-    return { modules: Object.fromEntries(Object.keys(MODULES).map((module) => [module, [...ALL_ACTIONS]])), agents: Object.keys(AGENT_LABELS), scope: "entreprise" };
+    return { modules: Object.fromEntries(Object.keys(MODULES).map((module) => [module, [...ALL_ACTIONS]])), agents: Object.keys(AGENT_LABELS), scope: "entreprise", discountLimit: null };
   }
   const base = DEFAULT_RIGHTS[role];
   if (!base) {
-    return { modules: {}, agents: [] };
+    return { modules: {}, agents: [], discountLimit: 0 };
   }
   const own = state?.roles?.[role];
   return {
     modules: structuredClone(own?.modules ?? base.modules),
     agents: [...(own?.agents ?? base.agents)],
-    scope: own?.scope ?? base.scope ?? "entreprise"
+    scope: own?.scope ?? base.scope ?? "entreprise",
+    discountLimit: own && "discountLimit" in own ? own.discountLimit : DEFAULT_DISCOUNT_LIMIT
   };
 }
 
@@ -237,6 +244,8 @@ export function rightsFor(state, companyRole) {
     modules: rights.modules,
     agents: rights.agents,
     scope: rights.scope,
+    // The largest discount granted without the direction; null: no limit.
+    discountLimit: rights.discountLimit ?? null,
     // Held to its own clients, quotes, documents and orders.
     ownOnly: rights.scope === "propres",
     can,
@@ -279,7 +288,16 @@ function readRole(role, input) {
   if (input?.scope !== undefined && !Object.hasOwn(SCOPES, input.scope)) {
     throw new RightsError(`Périmètre inconnu : ${input.scope}.`);
   }
-  return { modules, agents, scope: input?.scope ?? DEFAULT_RIGHTS[role].scope ?? "entreprise" };
+  let discountLimit = DEFAULT_DISCOUNT_LIMIT;
+  if (input?.discountLimit === null || input?.discountLimit === "") {
+    discountLimit = null;
+  } else if (input?.discountLimit !== undefined) {
+    discountLimit = Number(input.discountLimit);
+    if (!Number.isFinite(discountLimit) || discountLimit < 0 || discountLimit > 100) {
+      throw new RightsError("Seuil de remise : un pourcentage de 0 à 100, ou vide pour sans limite.");
+    }
+  }
+  return { modules, agents, scope: input?.scope ?? DEFAULT_RIGHTS[role].scope ?? "entreprise", discountLimit };
 }
 
 export const DEFAULT_RIGHTS_PATH = join(DATA_DIR, "droits.json");

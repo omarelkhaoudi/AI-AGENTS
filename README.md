@@ -1016,6 +1016,20 @@ sollicite (`src/security/rights.js`, réglages dans `data/droits.json`).
   quelle que soit la matrice.
 - Un compte créé dans le cockpit lui-même (sans le portail) garde ses quatre
   niveaux habituels : la matrice ne s'applique qu'aux rôles venus du portail.
+- **Seuil de remise** (`src/documents/discount-approval.js`) : chaque rôle a
+  une remise maximale, en pourcentage du montant brut HT ; 10 % par défaut,
+  et pas de limite pour le propriétaire et les administrateurs. Le
+  propriétaire la règle avec les droits du rôle (« Seuil de remise », vide =
+  sans limite).
+  - Au-delà, un devis, un bon de commande ou une facture n'est pas émis :
+    l'aperçu le signale, et la demande part dans Validations avec ce que dit
+    le document (client, remise, total) et qui l'a demandé.
+  - La direction l'accepte ou le refuse. L'accord émet le document tel qu'il
+    a été demandé : son contenu est vérifié par son empreinte, et tout
+    changement exige une nouvelle demande. La même demande n'est jamais
+    posée deux fois.
+  - Chaque demande, chaque accord et chaque refus est écrit dans le fil de
+    l'équipe.
 - **Périmètre** (`src/security/ownership.js`) : chaque rôle voit « toute
   l'entreprise » ou « ses propres dossiers » ; par défaut, le commercial voit
   ses propres dossiers, les autres rôles toute l'entreprise. Sont à une

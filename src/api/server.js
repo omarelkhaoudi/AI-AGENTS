@@ -25,6 +25,7 @@ import {
 } from "../security/approval-flow.js";
 import { applyPublicationApprovalDecision, isPublicationApproval } from "../social/publication-service.js";
 import { createSocialService, isSocialReplyApproval } from "../social/social-service.js";
+import { approvedContent, isDiscountApproval, needsDiscountApproval, requestDiscountApproval } from "../documents/discount-approval.js";
 import { createMemorySocialInbox } from "../agent/social-inbox.js";
 import { createMetaSocialClient, loadMetaSocialConfig } from "../integrations/meta-social.js";
 import { AgentConfigError, checkAnswer, createMemoryAgentConfig } from "../agent/agent-config.js";
@@ -1434,6 +1435,24 @@ export function buildApi({
         if (!decision.ok) {
           return reply.code(400).send({ error: decision.error, details: { code: "IDENTITY_NOT_ACCEPTED_FROM_BODY" } });
         }
+        // A document past a discount limit is checked before the approval is
+        // recorded: its content as asked, its number still free. An approval
+        // never stands without its document.
+        const pending = await repository.getApproval(request.params.id);
+        if (isDiscountApproval(pending) && pending.status === "pending") {
+          try {
+            await hkidsDocuments.preview(approvedContent(pending));
+          } catch (error) {
+            if (error.code === "DISCOUNT_CONTENT_CHANGED") {
+              return reply.code(409).send({ error: error.message, details: { code: error.code } });
+            }
+            const normalized = normalizeDocumentError(error);
+            if (normalized) {
+              return reply.code(normalized.statusCode).send(normalized.body);
+            }
+            throw error;
+          }
+        }
         const approval = await approveApprovalRequest({
           repository,
           approvalId: request.params.id,
@@ -1458,6 +1477,15 @@ export function buildApi({
         if (isSocialReplyApproval(approval)) {
           const socialReply = await social.decideReply(approval);
           return { approval: await repository.getApproval(approval.id), socialReply };
+        }
+
+        if (isDiscountApproval(approval)) {
+          const content = approvedContent(approval);
+          const preview = await hkidsDocuments.preview(content);
+          const generated = await hkidsDocuments.generate({ ...content, previewToken: preview.previewToken, userConfirmation: true }, { createdById: approval.metadata.requestedBy ?? request.principal.userId });
+          await app.syncArchive();
+          await teamFeed.log({ agent: "commercial", kind: "document", text: `Remise de ${approval.metadata.percent} % acceptée par la direction : ${generated.document.documentType === "quote" ? "devis" : "document"} n° ${generated.document.documentNumber} émis pour ${approval.metadata.requestedByName}.`, by: request.principal.name ?? request.principal.userId ?? "direction" });
+          return { approval: await repository.getApproval(approval.id), document: generated };
         }
 
         const execution = await executeApprovedApproval({
@@ -1492,6 +1520,9 @@ export function buildApi({
         }
         if (isSocialReplyApproval(approval)) {
           return { approval, socialReply: await social.decideReply(approval) };
+        }
+        if (isDiscountApproval(approval)) {
+          await teamFeed.log({ agent: "commercial", kind: "document", text: `Remise de ${approval.metadata.percent} % refusée par la direction : document n° ${approval.metadata.input?.documentNumber} non émis${approval.decisionReason ? ` (${approval.decisionReason})` : ""}.`, by: request.principal.name ?? request.principal.userId ?? "direction" });
         }
 
         return { approval };
@@ -3974,7 +4005,10 @@ export function buildApi({
 
     app.post("/api/documents/preview", documentRouteOptions(securityConfig), async (request, reply) => {
       try {
-        return reply.code(200).send(await hkidsDocuments.preview(request.body, { replaceExisting: request.body?.replaceExisting === true }));
+        const preview = await hkidsDocuments.preview(request.body, { replaceExisting: request.body?.replaceExisting === true });
+        const limit = (await rightsOfPrincipal(request.principal))?.discountLimit ?? null;
+        const over = needsDiscountApproval(request.body, limit);
+        return reply.code(200).send(over ? { ...preview, discountApproval: { percent: over.percent, limit } } : preview);
       } catch (error) {
         const normalized = normalizeDocumentError(error);
         if (normalized) {
@@ -3986,6 +4020,15 @@ export function buildApi({
 
     app.post("/api/documents/generate", documentRouteOptions(securityConfig), async (request, reply) => {
       try {
+        const limit = (await rightsOfPrincipal(request.principal))?.discountLimit ?? null;
+        const over = needsDiscountApproval(request.body, limit);
+        if (over) {
+          const { approval, already } = await requestDiscountApproval({ repository, input: request.body, discount: over, limit, principal: request.principal });
+          if (!already) {
+            await teamFeed.log({ agent: "commercial", kind: "document", text: `Remise de ${over.percent} % au-delà du seuil de ${limit} % : ${approval.affectedResource.split(":")[1] === "quote" ? "devis" : "document"} n° ${request.body?.documentNumber} soumis à l'accord de la direction.`, by: request.principal.name ?? request.principal.userId ?? "équipe" });
+          }
+          return reply.code(202).send({ status: "pending_approval", approval: { id: approval.id, reason: approval.reason }, discount: { percent: over.percent, limit }, message: `Remise de ${over.percent} % au-delà de votre seuil de ${limit} % : le document attend l'accord de la direction (Validations). Rien n'est émis avant.` });
+        }
         const generated = await hkidsDocuments.generate(request.body, {
           createdById: request.principal.userId,
           replaceExisting: request.body?.replaceExisting === true

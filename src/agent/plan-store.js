@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createRepositoryJsonBook } from "./json-book.js";
 
 // The Director's action plans, kept from one day to the next. A plan has an
 // objective, a strategy, priorities and steps; each step belongs to an agent,
@@ -36,6 +37,14 @@ export function createMemoryPlanStore({ clock = () => new Date() } = {}) {
       plans = next;
     }
   });
+}
+
+// The plans kept in the database (cockpit_books, « plans-director »):
+// data/plans-director.json copied in once at the first start, left in place.
+export const PLANS_BOOK_NAME = "plans-director";
+export function createDatabasePlanStore({ repository, path = DEFAULT_PLANS_PATH, clock = () => new Date() } = {}) {
+  const book = createRepositoryJsonBook({ repository, name: PLANS_BOOK_NAME, empty: [], importFrom: path });
+  return createPlanStore({ clock, load: () => book.load(), save: (plans) => repository.writeBook(PLANS_BOOK_NAME, plans) });
 }
 
 export function createFilePlanStore({ path = DEFAULT_PLANS_PATH, clock = () => new Date() } = {}) {

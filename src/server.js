@@ -5,17 +5,18 @@ import { createN8nClientFromConfig } from "./integrations/n8n-runtime.js";
 import { loadDotEnvIfPresent } from "./load-dotenv.js";
 import { createRepository } from "./persistence/repository-factory.js";
 import { createMvpToolRegistry } from "./tools/mvp-tools.js";
-import { createFilePlanStore } from "./agent/plan-store.js";
-import { createFileConversationStore } from "./agent/conversation-store.js";
-import { WORKSHOP_BOOK_NAME, createDatabaseWorkshopStore, createFileWorkshopStore } from "./agent/workshop-book.js";
+import { createDatabasePlanStore, createFilePlanStore } from "./agent/plan-store.js";
+import { storeBooksInDatabase } from "./agent/json-book.js";
+import { createDatabaseConversationStore, createFileConversationStore } from "./agent/conversation-store.js";
+import { createDatabaseWorkshopStore, createFileWorkshopStore } from "./agent/workshop-book.js";
 import { createFileDesignProfileBook } from "./agent/design-office.js";
 import { createFileAiUsageBook } from "./agent/ai-usage.js";
-import { CASH_BOOK_NAME, createDatabaseCashBook, createFileCashBook } from "./agent/cash-book.js";
-import { HR_BOOK_NAME, createDatabaseHrBook, createFileHrBook } from "./agent/hr-book.js";
+import { createDatabaseCashBook, createFileCashBook } from "./agent/cash-book.js";
+import { createDatabaseHrBook, createFileHrBook } from "./agent/hr-book.js";
 import { createFileAdminBook } from "./agent/admin-book.js";
-import { CLIENT_BOOK_NAME, createDatabaseClientBook, createFileClientBook } from "./agent/client-book.js";
+import { createDatabaseClientBook, createFileClientBook } from "./agent/client-book.js";
 import { isDatabaseUrlConfigured } from "./persistence/repository-factory.js";
-import { STOCK_BOOK_NAME, createDatabaseStockBook, createFileStockBook } from "./agent/stock-book.js";
+import { createDatabaseStockBook, createFileStockBook } from "./agent/stock-book.js";
 import { createFileBudgetBook } from "./agent/budget-book.js";
 import { createFileCapacityBook } from "./agent/workshop-capacity.js";
 import { DEFAULT_SETTINGS_PATH, createCompanySettingsBook } from "./company/company-settings.js";
@@ -54,6 +55,12 @@ const port = Number.parseInt(process.env.PORT ?? "3000", 10);
 const host = process.env.HOST ?? "127.0.0.1";
 const config = loadFoundationConfig();
 const repository = await createRepository();
+// With a database, every book of data/ is kept in it (json-book.js): each file
+// is copied in once at its first reading and left in place.
+const booksInDatabase = isDatabaseUrlConfigured(process.env.DATABASE_URL);
+if (booksInDatabase) {
+  storeBooksInDatabase(repository);
+}
 
 // The workflow bridge is opened here or nowhere. With WORKFLOW_ENABLED off there
 // is no client, so no registry is injected and buildApi keeps exactly the
@@ -65,11 +72,11 @@ const toolRegistry = workflowClient
 
 // The Director's action plans are kept in data/ (ignored by git), so they
 // survive a restart and can be followed over several days.
-const planStore = createFilePlanStore(process.env.HKIDS_PLANS_PATH ? { path: process.env.HKIDS_PLANS_PATH } : {});
+const planStore = booksInDatabase ? createDatabasePlanStore({ repository }) : createFilePlanStore(process.env.HKIDS_PLANS_PATH ? { path: process.env.HKIDS_PLANS_PATH } : {});
 
 // The Director's conversations, under data/conversations/, so a restart does
 // not make it forget what it was just told.
-const conversationStore = createFileConversationStore();
+const conversationStore = booksInDatabase ? createDatabaseConversationStore({ repository }) : createFileConversationStore();
 
 // The workshop book, in data/atelier.json: what happened to each order.
 // In the database when there is one (cockpit_books, « atelier »), as the clients.
@@ -130,12 +137,10 @@ const adminBook = createFileAdminBook();
 // The clients' and prospects' sheets: in the database when there is one (the
 // cockpit_books table, data/clients.json copied in once and left in place),
 // else in data/clients.json.
-const booksInDatabase = isDatabaseUrlConfigured(process.env.DATABASE_URL);
 const clientBook = booksInDatabase
   ? createDatabaseClientBook({ repository, onImport: (state) => console.log(`Fiches clients copiées de data/clients.json dans la base : ${state.clients?.length ?? 0} (le fichier reste en place).`) })
   : createFileClientBook();
-// What the export takes from the database instead of data/.
-const databaseBooks = booksInDatabase ? [{ file: "clients.json", name: CLIENT_BOOK_NAME }, { file: "caisse.json", name: CASH_BOOK_NAME }, { file: "rh.json", name: HR_BOOK_NAME }, { file: "stock.json", name: STOCK_BOOK_NAME }, { file: "atelier.json", name: WORKSHOP_BOOK_NAME }] : [];
+
 // The company's sheet, applied to the cockpit each time it is saved.
 // Inside its container, the cockpit is started again by Docker when it ends:
 // the direction applies the plans of its sheet so (POST /api/company/restart).
@@ -159,7 +164,7 @@ const subscriptionBook = createFileSubscriptionBook();
 // DocumentsH-KIDS Administratif unless HKIDS_ARCHIVE_DIR says where.
 const archiveDir = process.env.HKIDS_ARCHIVE_DIR?.trim() || DEFAULT_ARCHIVE_DIR;
 
-const app = buildApi({ repository, companyId: process.env.HKIDS_COMPANY_ID?.trim() || "hkids", config, toolRegistry, planStore, conversationStore, workshopStore, designProfileBook, aiUsageBook, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, companySettingsBook, onboardingBook, rightsBook, restart: restartable ? () => app.close().catch(() => {}).finally(() => process.exit(0)) : null, stockBook, budgetBook, capacityBook, qualityGridBook, reportBook, subscriptionBook, autoAnalyseAnomalies, whatsAppStore, emailOutbox, emailInbox, imapReader, databaseBooks, socialStore, agentConfigStore, automationBook, archiveDir });
+const app = buildApi({ repository, companyId: process.env.HKIDS_COMPANY_ID?.trim() || "hkids", config, toolRegistry, planStore, conversationStore, workshopStore, designProfileBook, aiUsageBook, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, companySettingsBook, onboardingBook, rightsBook, restart: restartable ? () => app.close().catch(() => {}).finally(() => process.exit(0)) : null, stockBook, budgetBook, capacityBook, qualityGridBook, reportBook, subscriptionBook, autoAnalyseAnomalies, whatsAppStore, emailOutbox, emailInbox, imapReader, booksInDatabase, socialStore, agentConfigStore, automationBook, archiveDir });
 
 // Every half hour, the workshop book is read for steps that became late, and
 // the quotes for follow-ups that became due.

@@ -1,5 +1,5 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Where the books of the company are kept: one JSON file each under data/
@@ -21,11 +21,34 @@ export function createMemoryJsonBook(empty) {
   });
 }
 
+// A book's state read with what an empty one holds: an object takes the
+// missing keys of empty; a list (the plans) is taken as it is.
+const filled = (empty, state) => (Array.isArray(empty) ? (Array.isArray(state) ? state : structuredClone(empty)) : { ...structuredClone(empty), ...(state ?? {}) });
+
+// With a database (storeBooksInDatabase, called once by the server process),
+// every book of data/ is kept in it, one row each, named after its file
+// (data/equipe.json → « equipe »): the file is copied in once and left where it
+// was. Without one, the books are their files, as always.
+let BOOKS_REPOSITORY = null;
+export function storeBooksInDatabase(repository) {
+  BOOKS_REPOSITORY = repository;
+}
+
+// « equipe » for data/equipe.json, « dossier/x » for data/dossier/x.json.
+export function bookNameOf(path) {
+  const inside = relative(DATA_DIR, path);
+  const name = inside.startsWith("..") ? basename(path) : inside.split(sep).join("/");
+  return name.replace(/\.json$/i, "");
+}
+
 export function createFileJsonBook(path, empty) {
+  if (BOOKS_REPOSITORY) {
+    return createRepositoryJsonBook({ repository: BOOKS_REPOSITORY, name: bookNameOf(path), empty, importFrom: path });
+  }
   return withQueue({
     load: async () => {
       try {
-        return { ...structuredClone(empty), ...JSON.parse(await readFile(path, "utf8")) };
+        return filled(empty, JSON.parse(await readFile(path, "utf8")));
       } catch (error) {
         if (error.code === "ENOENT") {
           return structuredClone(empty);
@@ -56,7 +79,7 @@ export function createRepositoryJsonBook({ repository, name, empty, importFrom =
     let imported = null;
     if (importFrom) {
       try {
-        state = { ...structuredClone(empty), ...JSON.parse(await readFile(importFrom, "utf8")) };
+        state = filled(empty, JSON.parse(await readFile(importFrom, "utf8")));
         imported = importFrom;
       } catch (error) {
         if (error.code !== "ENOENT") {
@@ -77,7 +100,7 @@ export function createRepositoryJsonBook({ repository, name, empty, importFrom =
       });
       await ready;
       const row = await repository.readBook(name);
-      return { ...structuredClone(empty), ...(row?.state ?? {}) };
+      return filled(empty, row?.state);
     },
     save: async (next) => {
       await repository.writeBook(name, next);

@@ -126,12 +126,7 @@ become a column.
 | --- | --- |
 | `CockpitBook` | One book of the company that lived in `data/*.json`, whole, as JSONB (table `cockpit_books`, one row per book). |
 
-The clients' sheets (row `clients`), the cash book (row `caisse`, its receipts staying files in `data/justificatifs/`) the team's book (row `rh`), the stock (row `stock`) and the workshop book (row `atelier`, its photos, machine files and signatures staying files in `data/`) are the books moved there so far. The
-cockpit reads and writes a book through the repository (`readBook`,
-`writeBook`), one statement per write. At its first start with a database it
-copies the book's JSON file in, once, and records it in `importedFrom`; the
-file stays in `data/`, untouched, as the way back to the previous version.
-Without `DATABASE_URL` the books stay in their JSON files.
+With a database, every book of `data/` is kept there, one row named after its file (`data/equipe.json` is row `equipe`): the clients, the cash book, the team, the stock, the workshop, the Director's plans (`plans-director`, a list) and each conversation (`conversations/<id>`), among others. The receipts, photos, machine files and signatures stay files in `data/`, and so do the company's sheet (`entreprise.json`, with its logo) and the agents' settings.
 
 ## Migrations
 

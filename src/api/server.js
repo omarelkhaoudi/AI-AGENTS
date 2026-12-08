@@ -260,9 +260,9 @@ export function buildApi({
   // The folder of the company's books, for the export of its data. Null: the
   // project's data/ folder, as the books themselves use.
   dataDir = null,
-  // The books kept in the database instead of data/ ({ file, name }): the
-  // export takes them from there, never a stale file left in data/.
-  databaseBooks = [],
+  // The books kept in the database instead of data/: the export takes them
+  // from there, never a stale file left in data/.
+  booksInDatabase = false,
   // The platform's portal: the public key that checks its entry tickets
   // (PORTAL_PUBLIC_KEY) and its address, for « Changer d'entreprise »
   // (PORTAL_URL). Without the key nobody enters through the portal.
@@ -1644,16 +1644,11 @@ export function buildApi({
       }
       const at = clock().toISOString();
       const audit = typeof repository.listAuditEvents === "function" ? await Promise.resolve().then(() => repository.listAuditEvents({})).catch(() => []) : [];
-      const fromDatabase = [];
-      for (const entry of databaseBooks) {
-        const row = await repository.readBook?.(entry.name);
-        if (row) {
-          fromDatabase.push({ name: `donnees/${entry.file}`, content: JSON.stringify(row.state, null, 2) });
-        }
-      }
+      const rows = booksInDatabase && typeof repository.listBooks === "function" ? await repository.listBooks() : [];
+      const fromDatabase = rows.map((row) => ({ name: `donnees/${row.name}.json`, content: JSON.stringify(row.state, null, 2) }));
       const { stream, files } = await buildDataExport({
         roots: [
-          { dir: dataDir ?? DATA_DIR, as: "donnees", skip: databaseBooks.map((entry) => entry.file) },
+          { dir: dataDir ?? DATA_DIR, as: "donnees", skip: rows.map((row) => `${row.name}.json`) },
           { dir: hkidsDocuments.outputDir, as: "documents" },
           ...(archiveDir ? [{ dir: archiveDir, as: "classement" }] : [])
         ],

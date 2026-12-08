@@ -634,6 +634,11 @@ export class InMemoryRepository extends AgentPlatformRepository {
     return found ? { state: structuredClone(found.state), importedFrom: found.importedFrom } : null;
   }
 
+  async listBooks() {
+    this.books ??= new Map();
+    return [...this.books.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, row]) => ({ name, state: structuredClone(row.state) }));
+  }
+
   async writeBook(name, state, { importedFrom = null } = {}) {
     this.books ??= new Map();
     const known = this.books.get(name);

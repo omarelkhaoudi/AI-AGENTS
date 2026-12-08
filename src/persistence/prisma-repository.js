@@ -639,6 +639,11 @@ export class PrismaRepository extends AgentPlatformRepository {
     return rows.length > 0 ? { state: rows[0].state, importedFrom: rows[0].importedFrom ?? null } : null;
   }
 
+  // Every book kept in the database, for the company's export.
+  async listBooks() {
+    return this.prisma.$queryRaw`SELECT "name", "state" FROM "cockpit_books" ORDER BY "name"`;
+  }
+
   // One statement: the book is written whole, or not at all. importedFrom is
   // kept from the first write.
   async writeBook(name, state, { importedFrom = null } = {}) {

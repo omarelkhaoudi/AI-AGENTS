@@ -164,6 +164,14 @@ sur ses tâches en darija : « mohima 4 salat », « ana 3liha, tache 4 »,
 Le dossier `data/` est **ignoré par Git** : le dépôt est public, ces fichiers ne
 doivent jamais y aller.
 
+Avec une base PostgreSQL (`DATABASE_URL`), ces carnets sont gardés dans la base
+(table `cockpit_books`, une ligne par fichier, du même nom) : chaque fichier y est
+recopié une seule fois, à sa première lecture, et reste en place, intact, ce qui
+permet de revenir à une version précédente. Ensuite, tout va dans la base, donc
+dans la sauvegarde nocturne et son test de restauration. Restent des fichiers :
+les justificatifs, photos, fichiers machine et signatures, la fiche de
+l'entreprise avec son logo, et les réglages des agents.
+
 | Fichier | Rôle | Modèle |
 | --- | --- | --- |
 | `data/catalogue-hkids.xlsx` | Produits et prix TTC de base : le Commercial s'en sert quand Hiba ne donne pas le prix, et pour bâtir les ventes d'un objectif. Relu à chaque demande, sans redémarrage. | [`docs/catalogue-hkids.xlsx`](docs/catalogue-hkids.xlsx) |

@@ -26,6 +26,43 @@ export function createMemoryConversationStore() {
   });
 }
 
+// The conversations kept in the database, one row each
+// (cockpit_books, « conversations/<id> »): a conversation still in
+// data/conversations/ is copied in the first time it is read, and its file left
+// in place.
+export function createDatabaseConversationStore({ repository, dir = DEFAULT_CONVERSATIONS_DIR } = {}) {
+  const nameOf = (id) => (CONVERSATION_ID.test(id) ? `conversations/${id}` : null);
+  return Object.freeze({
+    async get(id) {
+      const name = nameOf(id);
+      if (!name) {
+        return null;
+      }
+      const row = await repository.readBook(name);
+      if (row) {
+        return row.state;
+      }
+      const path = join(dir, `${id}.json`);
+      try {
+        const conversation = JSON.parse(await readFile(path, "utf8"));
+        await repository.writeBook(name, conversation, { importedFrom: path });
+        return conversation;
+      } catch (error) {
+        if (error.code === "ENOENT") {
+          return null;
+        }
+        throw error;
+      }
+    },
+    async save(id, conversation) {
+      const name = nameOf(id);
+      if (name) {
+        await repository.writeBook(name, conversation);
+      }
+    }
+  });
+}
+
 export function createFileConversationStore({ dir = DEFAULT_CONVERSATIONS_DIR } = {}) {
   // The id comes from the browser: only a UUID is ever turned into a path.
   const pathOf = (id) => (CONVERSATION_ID.test(id) ? join(dir, `${id}.json`) : null);

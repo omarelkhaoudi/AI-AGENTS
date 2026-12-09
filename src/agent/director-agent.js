@@ -21,6 +21,7 @@ import { createMemoryImprovementBook } from "./improvement-book.js";
 import { createMemoryTeamBook } from "./team-book.js";
 import { createMemoryFollowUpBook } from "./sales-book.js";
 import { brandKitTools, socialTools } from "./social-tools.js";
+import { toolHasAmount } from "./held-actions.js";
 import { configTools } from "./config-tools.js";
 import { COMPANY, brandPayload, isPilotCompany } from "../company/company-profile.js";
 import { AUTOMATION_TOOL_NAMES, CREATE_AUTOMATION_TOOL, LIST_AUTOMATIONS_TOOL, runAutomationTool } from "./automation-tools.js";
@@ -1022,7 +1023,10 @@ export function createDirectorAgent({
         locked: LOCKED_TOOLS.includes(tool.name),
         forbidden: !LOCKED_TOOLS.includes(tool.name) && settings.forbiddenTools.includes(tool.name),
         holdable: holdable.has(tool.name),
-        held: holdable.has(tool.name) && settings.heldTools.includes(tool.name)
+        held: holdable.has(tool.name) && settings.heldTools.includes(tool.name),
+        // A held tool that states an amount may run alone up to a threshold.
+        hasAmount: holdable.has(tool.name) && toolHasAmount(tool),
+        threshold: settings.heldThresholds?.[tool.name] ?? null
       }));
     },
 
@@ -2622,6 +2626,7 @@ async function runAgent(agentId, mission, context) {
     // person asking may not open (the intersection of their rights).
     forbiddenTools: personForbids(settings?.forbiddenTools ?? [], context.rights),
     heldTools: settings?.heldTools ?? [],
+    heldThresholds: settings?.heldThresholds ?? {},
     holdCall: agentConfig ? async (tool, args) => {
       const action = await agentConfig.holdAction(agentId, { tool, args, mission, by: context.userId ?? "director" });
       await books?.team.log({ agent: agentId, kind: "validation", text: `Action « ${tool} » gardée pour la validation de la direction (n° ${action.number}).`, ref: `validation:${action.number}`, by: agentId });

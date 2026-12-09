@@ -1077,6 +1077,18 @@ sollicite (`src/security/rights.js`, réglages dans `data/droits.json`).
   quelle que soit la matrice.
 - Un compte créé dans le cockpit lui-même (sans le portail) garde ses quatre
   niveaux habituels : la matrice ne s'applique qu'aux rôles venus du portail.
+- **Exécution automatique par action et par seuil** (`src/agent/held-actions.js`,
+  réglages de chaque agent dans la vue Équipe IA) : chaque outil d'un agent est
+  « autorisé » (il s'exécute), « validation requise » (l'action attend
+  l'accord dans la vue Équipe IA, puis s'exécute telle qu'elle a été
+  demandée) ou « interdit ». Un outil soumis à validation qui porte un montant
+  (caisse, budget, contrat) peut s'exécuter seul jusqu'à un seuil (« Sans
+  validation jusqu'à … DH ») ; au-dessus, ou sans montant, il attend. Une
+  nouvelle entreprise démarre avec ses actions sensibles soumises à
+  validation (annulations de caisse et de stock, corrections RH, décisions de
+  congé, budgets, automatisations : `DEFAULT_HELD_TOOLS`) ; H-KIDS garde ses
+  réglages. Les envois, publications, documents et coordonnées bancaires ont
+  toujours leur propre validation.
 - **Seuil de remise** (`src/documents/discount-approval.js`) : chaque rôle a
   une remise maximale, en pourcentage du montant brut HT ; 10 % par défaut,
   et pas de limite pour le propriétaire et les administrateurs. Le
@@ -1092,8 +1104,13 @@ sollicite (`src/security/rights.js`, réglages dans `data/droits.json`).
   - Chaque demande, chaque accord et chaque refus est écrit dans le fil de
     l'équipe.
 - **Périmètre** (`src/security/ownership.js`) : chaque rôle voit « toute
-  l'entreprise » ou « ses propres dossiers » ; par défaut, le commercial voit
-  ses propres dossiers, les autres rôles toute l'entreprise. Sont à une
+  l'entreprise », « son équipe ou service » ou « ses propres dossiers » ; par
+  défaut, le commercial voit ses propres dossiers, les autres rôles toute
+  l'entreprise. Les services se déclarent sous les droits des rôles (« Ventes
+  Fès : Sara Alami, karim@exemple.ma », un par ligne ; `PUT
+  /api/rights/services`) : avec « son équipe ou service », une personne voit
+  les dossiers de toutes les personnes de ses services, avec les mêmes limites
+  que pour ses propres dossiers ; dans aucun service, les siens seulement. Sont à une
   personne :
   - la fiche client dont « suivi par » la nomme, ou qu'elle a ouverte (une
     fiche ouverte par elle porte son nom) ;

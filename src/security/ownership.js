@@ -28,9 +28,33 @@ export function personKeys(principal) {
   return keys;
 }
 
-// The records of one person, read from the client sheets and the sales book.
-export function createOwnership({ principal, clients = [], salesState = {} }) {
+// The people of a person's services (rights.js): those of every service whose
+// members name them, by name, first name or e-mail. Empty when they are in
+// none: they then see their own records only.
+export function teamOf(principal, services = []) {
+  const own = personKeys(principal);
+  const memberKeys = (member) => (member.includes("@") ? personKeys({ email: member }) : personKeys({ name: member }));
+  const team = new Set();
+  for (const service of services) {
+    const members = service.members ?? [];
+    if (members.some((member) => [...memberKeys(member)].some((key) => own.has(key)))) {
+      for (const member of members) {
+        team.add(member);
+      }
+    }
+  }
+  return [...team];
+}
+
+// The records of one person (and of their team, when held to it), read from
+// the client sheets and the sales book.
+export function createOwnership({ principal, clients = [], salesState = {}, team = [] }) {
   const keys = personKeys(principal);
+  for (const member of team) {
+    for (const key of member.includes("@") ? personKeys({ email: member }) : personKeys({ name: member })) {
+      keys.add(key);
+    }
+  }
   const isPerson = (value) => keys.size > 0 && keys.has(fold(value));
   const userId = principal?.userId ?? null;
   const ownSheets = clients.filter((client) => isPerson(client.seller) || (userId && client.history?.[0]?.by === userId));

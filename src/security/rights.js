@@ -41,11 +41,47 @@ export const ACTIONS = Object.freeze({
 });
 
 // What a role sees of the clients, quotes, documents and orders: those of the
-// whole company, or only its own (ownership.js).
+// whole company, those of its team or service (the people the owner put in the
+// same service), or only its own (ownership.js).
 export const SCOPES = Object.freeze({
   entreprise: "Toute l'entreprise",
+  equipe: "Son équipe ou service",
   propres: "Ses propres dossiers"
 });
+
+// The services of the company: a name and its people, each written as on a
+// client sheet's « suivi par » (« Sara Alami », « Sara ») or by e-mail.
+export const MAX_SERVICES = 30;
+export const MAX_SERVICE_MEMBERS = 50;
+
+export function readServices(input) {
+  const list = Array.isArray(input) ? input : [];
+  const services = [];
+  const names = new Set();
+  for (const [index, entry] of list.entries()) {
+    const name = String(entry?.name ?? "").trim().replace(/\s+/g, " ").slice(0, 80);
+    const members = [...new Set((Array.isArray(entry?.members) ? entry.members : String(entry?.members ?? "").split(","))
+      .map((member) => String(member).trim().replace(/\s+/g, " ").slice(0, 120)).filter(Boolean))];
+    if (!name && members.length === 0) {
+      continue;
+    }
+    if (!name) {
+      throw new RightsError(`Service ${index + 1} : un nom est attendu.`, "SERVICE_INVALID");
+    }
+    if (names.has(name.toLowerCase())) {
+      throw new RightsError(`Le service « ${name} » est écrit deux fois.`, "SERVICE_INVALID");
+    }
+    if (members.length > MAX_SERVICE_MEMBERS) {
+      throw new RightsError(`Le service « ${name} » compte ${MAX_SERVICE_MEMBERS} personnes au plus.`, "SERVICE_INVALID");
+    }
+    names.add(name.toLowerCase());
+    services.push({ name, members });
+  }
+  if (services.length > MAX_SERVICES) {
+    throw new RightsError(`${MAX_SERVICES} services au plus.`, "SERVICE_INVALID");
+  }
+  return services;
+}
 
 export const COMPANY_ROLE_LABELS = Object.freeze({
   owner: "Propriétaire",
@@ -246,13 +282,14 @@ export function rightsFor(state, companyRole) {
     scope: rights.scope,
     // The largest discount granted without the direction; null: no limit.
     discountLimit: rights.discountLimit ?? null,
-    // Held to its own clients, quotes, documents and orders.
-    ownOnly: rights.scope === "propres",
+    // Held to its own clients, quotes, documents and orders, or to those of
+    // its team or service.
+    ownOnly: rights.scope === "propres" || rights.scope === "equipe",
     can,
     canUseAgent: (agent) => rights.agents.includes(agent === "director" || !agent ? "director" : agent),
     allowsTool: (name) => {
       const module = toolModule(name);
-      if (rights.scope === "propres" && (COMPANY_FIGURES.has(name) || (["clients", "ventes", "atelier"].includes(module) && !SCOPED_TOOLS.has(name)))) {
+      if ((rights.scope === "propres" || rights.scope === "equipe") && (COMPANY_FIGURES.has(name) || (["clients", "ventes", "atelier"].includes(module) && !SCOPED_TOOLS.has(name)))) {
         return false;
       }
       return can(module, "consulter") && (READING_TOOLS.has(name) || module === "pilotage" || can(module, "modifier"));
@@ -301,7 +338,7 @@ function readRole(role, input) {
 }
 
 export const DEFAULT_RIGHTS_PATH = join(DATA_DIR, "droits.json");
-const EMPTY = Object.freeze({ roles: {}, updatedAt: null, updatedBy: null });
+const EMPTY = Object.freeze({ roles: {}, services: [], updatedAt: null, updatedBy: null });
 
 function rightsBook(book, clock) {
   return Object.freeze({
@@ -312,6 +349,17 @@ function rightsBook(book, clock) {
     async matrix() {
       const state = await book.load();
       return Object.fromEntries(Object.keys(COMPANY_ROLE_LABELS).map((role) => [role, rightsOf(state, role)]));
+    },
+
+    // The company's services, replaced whole.
+    async setServices(input, { by = "direction" } = {}) {
+      const services = readServices(input);
+      return book.change((state) => {
+        state.services = services;
+        state.updatedAt = clock().toISOString();
+        state.updatedBy = String(by ?? "direction");
+        return structuredClone(state);
+      });
     },
 
     // { role: { modules, agents } } for the roles given; a role set back to

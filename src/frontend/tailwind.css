@@ -3253,6 +3253,14 @@
     @apply flex! flex-row! items-start gap-2;
   }
 
+  .tool-threshold {
+    @apply mt-1 flex! flex-row! items-center gap-1.5 text-[12px] font-normal text-ink-2;
+  }
+
+  .tool-threshold input {
+    @apply w-24 rounded-lg border border-line px-2 py-1 text-[12px];
+  }
+
   .agent-tool input {
     @apply mt-1 w-auto! shrink-0;
   }

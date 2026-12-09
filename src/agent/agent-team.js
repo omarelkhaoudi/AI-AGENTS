@@ -14,6 +14,7 @@
 // document is a preview she validates.
 
 import { WHATSAPP_MESSAGE_TOOL } from "./whatsapp.js";
+import { needsValidation } from "./held-actions.js";
 import { PILOT_COMPANY } from "../company/company-profile.js";
 import { TEAM_LANGUAGE_RULE } from "./languages.js";
 import { WORKSHOP_STEPS } from "./workshop-book.js";
@@ -319,6 +320,8 @@ export async function runSpecialist({
   // The tools whose calls wait for the direction's validation: holdCall keeps
   // the call and says so to the agent.
   heldTools = [],
+  // Up to which amount a held tool runs alone (agent-config.js).
+  heldThresholds = {},
   holdCall = null,
   // A response test: the agent reads what it needs, but nothing it would
   // write is written.
@@ -358,7 +361,7 @@ export async function runSpecialist({
         result = { ok: false, erreur: `Outil non autorisé pour l'agent ${specialist.label}.` };
       } else if (dryRun && !reads) {
         result = { ok: true, mode_test: "Mode test : l'action n'est pas exécutée. Réponds comme si elle avait réussi, sans inventer de numéro." };
-      } else if (heldTools.includes(call.name) && !LOCKED_TOOLS.includes(call.name) && holdCall) {
+      } else if (!LOCKED_TOOLS.includes(call.name) && holdCall && needsValidation({ heldTools, heldThresholds }, call.name, parseArguments(call.arguments))) {
         result = await holdCall(call.name, parseArguments(call.arguments));
       } else if (call.name === WHATSAPP_MESSAGE_TOOL.name && prepareMessage) {
         result = prepareMessage(parseArguments(call.arguments), agentId);

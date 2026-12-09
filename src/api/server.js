@@ -86,7 +86,7 @@ import { assertCapability, roleSatisfiesCapability } from "../security/authoriza
 import { DEFAULT_RATE_LIMITS, createSecurityConfig } from "../security/security-config.js";
 import { createApiTokenMaterial, hashApiTokenSecret } from "../security/api-token.js";
 import { burnPasswordCheck, hashPassword, verifyPassword } from "../security/password.js";
-import { createOwnership } from "../security/ownership.js";
+import { createOwnership, teamOf } from "../security/ownership.js";
 import { COMPANY_ROLE_LABELS, SCOPES as RIGHT_SCOPES, RightsError, MODULES as RIGHT_MODULES, ACTIONS as RIGHT_ACTIONS, AGENT_LABELS as RIGHT_AGENTS, ADJUSTABLE_ROLES, createMemoryRightsBook, rightsFor, routeRight } from "../security/rights.js";
 import { COCKPIT_ROLE_OF, PortalTokenError, createUsedTicketBook, publicKeyFrom, verifyPortalNotice, verifyPortalTicket } from "../security/portal-token.js";
 import QRCode from "qrcode";
@@ -488,13 +488,17 @@ export function buildApi({
   const rightsSummary = (allowed) => (allowed ? { role: allowed.role, roleLabel: COMPANY_ROLE_LABELS[allowed.role] ?? allowed.role, modules: allowed.modules, agents: allowed.agents, scope: allowed.scope } : null);
   // What one person held to « ses propres dossiers » owns (ownership.js);
   // null for a person who sees the whole company.
+  // A person held to « son équipe ou service » owns what the people of their
+  // services own.
   const ownershipFor = async (principal) => {
-    const allowed = principal?.companyRole ? rightsFor(await rights.state(), principal.companyRole) : null;
+    const rightsState = principal?.companyRole ? await rights.state() : null;
+    const allowed = rightsState ? rightsFor(rightsState, principal.companyRole) : null;
     if (!allowed?.ownOnly) {
       return null;
     }
     const [list, state] = await Promise.all([clients.list(), followUps.state()]);
-    return createOwnership({ principal, clients: list, salesState: state });
+    const team = allowed.scope === "equipe" ? teamOf(principal, rightsState.services ?? []) : [];
+    return createOwnership({ principal, clients: list, salesState: state, team });
   };
 // The routes a person held to their own records reaches only for those: an
   // order by its number, a document issued on someone else's quote. The
@@ -2575,10 +2579,14 @@ export function buildApi({
         const holdable = new Set(tools.filter((tool) => tool.holdable).map((tool) => tool.name));
         const forbidden = Array.isArray(request.body?.forbiddenTools) ? request.body.forbiddenTools.filter((name) => known.size === 0 || known.has(name)) : undefined;
         const held = Array.isArray(request.body?.heldTools) ? request.body.heldTools.filter((name) => holdable.has(name)) : undefined;
+        const thresholds = request.body?.heldThresholds && typeof request.body.heldThresholds === "object"
+          ? Object.fromEntries(Object.entries(request.body.heldThresholds).filter(([name]) => holdable.has(name)))
+          : undefined;
         await agentSettings.save(request.params.agent, {
           instructions: typeof request.body?.instructions === "string" ? request.body.instructions : undefined,
           forbiddenTools: forbidden,
           heldTools: held,
+          heldThresholds: thresholds,
           tone: typeof request.body?.tone === "string" ? request.body.tone : undefined,
           by: request.principal.userId ?? "direction"
         });
@@ -3806,6 +3814,7 @@ export function buildApi({
       actions: RIGHT_ACTIONS,
       agents: RIGHT_AGENTS,
       scopes: RIGHT_SCOPES,
+      services: (await rights.state()).services ?? [],
       updatedAt: (await rights.state()).updatedAt ?? null
     });
     app.get("/api/rights", decisionRouteOptions(), async (_request, reply) => {
@@ -3813,6 +3822,19 @@ export function buildApi({
         return await rightsView();
       } catch (error) {
         return sendDomainError(reply, "Rights unavailable.", error);
+      }
+    });
+    // The company's services, for the scope « son équipe ou service ».
+    app.put("/api/rights/services", decisionRouteOptions(), async (request, reply) => {
+      try {
+        await rights.setServices(request.body?.services, { by: request.principal.userId ?? "direction" });
+        await auditSecurityEvent(repository, { type: "rights_changed", actorUserId: request.principal.userId, resourceType: "company", resourceId: companyId, metadata: { services: true } });
+        return await rightsView();
+      } catch (error) {
+        if (error instanceof RightsError) {
+          return reply.code(400).send({ error: error.message, details: { code: error.code } });
+        }
+        return sendDomainError(reply, "Services update failed.", error);
       }
     });
     app.put("/api/rights", decisionRouteOptions(), async (request, reply) => {

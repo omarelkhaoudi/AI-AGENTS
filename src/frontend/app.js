@@ -2639,7 +2639,33 @@ function renderRights() {
   const actions = Object.entries(rightsData.actions);
   document.querySelector("#rights-table").innerHTML = `<thead><tr><th>Module</th>${actions.map(([, label]) => `<th class="num">${escapeHtml(label)}</th>`).join("")}</tr></thead><tbody>${modules.map(([module, label]) => `<tr><td>${escapeHtml(label)}</td>${actions.map(([action, actionLabel]) => `<td class="num"><input type="checkbox" data-module="${module}" data-action="${action}" aria-label="${escapeHtml(`${label} : ${actionLabel}`)}" ${(current.modules[module] ?? []).includes(action) ? "checked" : ""}></td>`).join("")}</tr>`).join("")}</tbody>`;
   document.querySelector("#rights-agents").innerHTML = Object.entries(rightsData.agents).map(([agent, label]) => `<label class="company-check"><input type="checkbox" data-agent="${agent}" ${current.agents.includes(agent) ? "checked" : ""} ${agent === "director" ? "disabled" : ""}> ${escapeHtml(label)}</label>`).join("");
+  const servicesField = document.querySelector("#rights-services");
+  if (document.activeElement !== servicesField) {
+    servicesField.value = (rightsData.services ?? []).map((service) => `${service.name} : ${service.members.join(", ")}`).join("\n");
+  }
 }
+
+// « Ventes Fès : Sara Alami, karim@exemple.ma », one service a line.
+document.querySelector("#rights-services-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const services = document.querySelector("#rights-services").value.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+    const at = line.indexOf(":");
+    return at < 0 ? { name: line, members: [] } : { name: line.slice(0, at).trim(), members: line.slice(at + 1).split(",").map((member) => member.trim()).filter(Boolean) };
+  });
+  try {
+    const response = await fetch("/api/rights/services", { method: "PUT", headers: { "content-type": "application/json", ...(await authHeaders()) }, body: JSON.stringify({ services }) });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(payload.error ?? "Les services n'ont pas été enregistrés.");
+    }
+    rightsData = payload;
+    document.activeElement?.blur?.();
+    renderRights();
+    showToast("Services enregistrés : le périmètre « Son équipe ou service » les suit dès maintenant.");
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+});
 
 rightsRole.addEventListener("change", () => renderRights());
 // Any action opens the module for reading too.
@@ -4005,9 +4031,13 @@ async function saveAgentSettings(formNode) {
   const rights = [...formNode.querySelectorAll("select[name='tool-right']")];
   const forbiddenTools = rights.filter((select) => select.value === "interdit").map((select) => select.dataset.tool);
   const heldTools = rights.filter((select) => select.value === "validation").map((select) => select.dataset.tool);
+  // « Sans validation jusqu'à … » of each held tool; empty: always validated.
+  const heldThresholds = Object.fromEntries([...formNode.querySelectorAll("input[name='tool-threshold']")]
+    .filter((input) => heldTools.includes(input.dataset.tool) && input.value.trim() !== "")
+    .map((input) => [input.dataset.tool, Number(input.value)]));
   const instructions = formNode.querySelector("[name='instructions']")?.value ?? "";
   const tone = formNode.querySelector("[name='tone']")?.value ?? "";
-  await agentRequest(`/api/agents/${encodeURIComponent(agentId)}/config`, { method: "PUT", body: { instructions, forbiddenTools, heldTools, tone } }, `Réglages de l'agent ${formatAgent(agentId)} enregistrés : ils s'appliquent dès sa prochaine mission.`);
+  await agentRequest(`/api/agents/${encodeURIComponent(agentId)}/config`, { method: "PUT", body: { instructions, forbiddenTools, heldTools, heldThresholds, tone } }, `Réglages de l'agent ${formatAgent(agentId)} enregistrés : ils s'appliquent dès sa prochaine mission.`);
 }
 
 async function uploadAgentDocument(formNode) {
@@ -4116,7 +4146,7 @@ function agentSettingsBlock(agentId) {
                 ${tool.holdable ? `<option value="validation" ${tool.held ? "selected" : ""}>Validation requise</option>` : ""}
                 <option value="interdit" ${tool.forbidden ? "selected" : ""}>Interdit</option>
               </select>`}
-              <span><code>${escapeHtml(tool.name)}</code><small>${escapeHtml(tool.description)}${tool.locked ? " (toujours actif)" : ""}</small></span>
+              <span><code>${escapeHtml(tool.name)}</code><small>${escapeHtml(tool.description)}${tool.locked ? " (toujours actif)" : ""}</small>${tool.hasAmount ? `<label class="tool-threshold">Sans validation jusqu'à <input name="tool-threshold" data-tool="${escapeHtml(tool.name)}" type="number" min="0" step="1" inputmode="decimal" value="${tool.threshold ?? ""}" placeholder="toujours" aria-label="Montant sous lequel ${escapeHtml(tool.name)} s'exécute sans validation"> DH</label>` : ""}</span>
             </div>`).join("")}
         </fieldset>
         <div class="flex flex-wrap gap-2"><button type="submit" class="primary">${icon("check")}Enregistrer les réglages</button></div>

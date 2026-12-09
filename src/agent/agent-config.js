@@ -5,6 +5,7 @@ import { DATA_DIR, createFileJsonBook, createMemoryJsonBook } from "./json-book.
 import { queryTerms, rankPassages } from "./passage-search.js";
 import { fuseRankings, passageVectors, rankByMeaning } from "./semantic-search.js";
 import { DEFAULT_TEMPLATE_ID, TeamTemplateError, allowedAgents, changeTeam, defaultTeam } from "./team-templates.js";
+import { isPilotCompany } from "../company/company-profile.js";
 
 // Each agent as the direction configures it, without programming (CDC V2,
 // section 9): five things of its own.
@@ -40,6 +41,15 @@ const PASSAGE_CHARS = 1200;
 const DOCUMENT_STATUSES = Object.freeze(["en_vigueur", "perime"]);
 const MAX_TESTS = 20;
 const MAX_HELD = 300;
+
+// The actions a new company's agents leave for a person's validation until its
+// direction decides otherwise (cahier des charges plateforme, section 9): what
+// cancels, decides for a person, commits money or sets the company's own
+// automations. H-KIDS keeps the settings it always had. Sending, publishing,
+// issuing a document and the bank details have their own validation anyway.
+export const DEFAULT_HELD_TOOLS = Object.freeze(["annuler_mouvement_caisse", "annuler_mouvement_stock", "corriger_rh", "creer_automatisation", "decider_conge", "fixer_budget"]);
+
+export { actionAmount, needsValidation, toolHasAmount } from "./held-actions.js";
 
 // The tones the direction may choose for an agent: what the agent is told.
 export const AGENT_TONES = Object.freeze({
@@ -172,7 +182,7 @@ function createAgentConfig({ book, texts, vectors = null, clock, agents, templat
     },
 
     // A tool is allowed, held for validation, or forbidden: forbidden wins.
-    async save(agent, { instructions, forbiddenTools, heldTools, tone, by = "direction" }) {
+    async save(agent, { instructions, forbiddenTools, heldTools, heldThresholds, tone, by = "direction" }) {
       known(agent);
       const consignes = typeof instructions === "string" ? instructions.trim() : undefined;
       if (consignes !== undefined && consignes.length > MAX_INSTRUCTIONS_CHARS) {
@@ -186,11 +196,26 @@ function createAgentConfig({ book, texts, vectors = null, clock, agents, templat
         const current = settingsOf(state, agent);
         const forbidden = Array.isArray(forbiddenTools) ? names(forbiddenTools) : current.forbiddenTools;
         const held = (Array.isArray(heldTools) ? names(heldTools) : current.heldTools).filter((name) => !forbidden.includes(name));
+        // Up to which amount a held tool runs alone: a number of 0 or more,
+        // only for a tool still held; empty, always validated.
+        const thresholds = {};
+        const given = heldThresholds && typeof heldThresholds === "object" ? heldThresholds : current.heldThresholds;
+        for (const [name, value] of Object.entries(given ?? {})) {
+          if (!held.includes(name) || value === null || value === "" || value === undefined) {
+            continue;
+          }
+          const amount = Number(value);
+          if (!Number.isFinite(amount) || amount < 0) {
+            throw new AgentConfigError(`Seuil de « ${name} » : un montant de 0 ou plus, ou vide.`, "AGENT_CONFIG_THRESHOLD_INVALID");
+          }
+          thresholds[name] = Math.round(amount * 100) / 100;
+        }
         const next = {
           ...(state.agents[agent] ?? {}),
           instructions: consignes ?? current.instructions,
           forbiddenTools: forbidden,
           heldTools: held,
+          heldThresholds: thresholds,
           tone: tone ?? current.tone,
           updatedAt: clock().toISOString(),
           updatedBy: by
@@ -483,7 +508,10 @@ function createAgentConfig({ book, texts, vectors = null, clock, agents, templat
 
 function settingsOf(state, agent) {
   const saved = state.agents[agent] ?? {};
-  return { instructions: saved.instructions ?? "", forbiddenTools: saved.forbiddenTools ?? [], heldTools: saved.heldTools ?? [], tone: saved.tone ?? "", tests: saved.tests ?? [], updatedAt: saved.updatedAt ?? null, updatedBy: saved.updatedBy ?? null };
+  // Never saved: the defaults of a new company (DEFAULT_HELD_TOOLS), none for
+  // H-KIDS.
+  const heldTools = saved.heldTools ?? (isPilotCompany() ? [] : [...DEFAULT_HELD_TOOLS]);
+  return { instructions: saved.instructions ?? "", forbiddenTools: saved.forbiddenTools ?? [], heldTools, heldThresholds: saved.heldThresholds ?? {}, tone: saved.tone ?? "", tests: saved.tests ?? [], updatedAt: saved.updatedAt ?? null, updatedBy: saved.updatedBy ?? null };
 }
 
 // A test answer checked against its words, without accents or case: every

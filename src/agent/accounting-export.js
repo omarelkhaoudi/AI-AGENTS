@@ -1,5 +1,6 @@
 import { HKIDS_DOCUMENT_TYPES } from "../documents/document-schema.js";
 import { roundMoney } from "../documents/document-calculations.js";
+import { moneySymbol } from "../company/company-profile.js";
 
 // The accounting export (CDC section 7: « données nécessaires à l'export
 // comptable », CGNC): the entries the books of the cockpit imply, one line per
@@ -130,7 +131,7 @@ export function journalRows(journal) {
 }
 
 function money(value) {
-  return `${value.toFixed(2).replace(".", ",")} DH`;
+  return `${value.toFixed(2).replace(".", ",")} ${moneySymbol()}`;
 }
 
 function frenchDate(day) {

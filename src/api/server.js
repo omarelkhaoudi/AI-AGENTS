@@ -36,7 +36,7 @@ import { createMvpToolRegistry } from "../tools/mvp-tools.js";
 import { CONSISTENCY_DOMAINS, checkConsistency } from "../agent/consistency.js";
 import { PlanStoreError, createMemoryPlanStore } from "../agent/plan-store.js";
 import { ORDER_ROLE_IDS, WORKSHOP_STEPS, WorkshopError, createMemoryWorkshopStore, createWorkshop } from "../agent/workshop-book.js";
-import { COMPANY, FILE_TAG, applyCompanySettings, brandPage, isPilotCompany, missingForIssue, setAgentBrief } from "../company/company-profile.js";
+import { COMPANY, FILE_TAG, applyCompanySettings, brandPage, currencyText, isPilotCompany, missingForIssue, moneySymbol, setAgentBrief } from "../company/company-profile.js";
 import { OnboardingError, agentBrief, createMemoryOnboardingBook, onboardingProgress, sectionsFor, sectorOf } from "../company/onboarding.js";
 import { COMPANY_IMAGES, CONFIDENTIAL_FIELDS, CompanySettingsError, FONT_FAMILIES, MAX_LOGO_BYTES, SETTING_FIELDS, STAMP_MODES, createCompanySettingsBook } from "../company/company-settings.js";
 import { ACTIVE_PAYMENT_SCHEDULE_RULES, STANDARD_PAYMENT_SCHEDULE_RULE_ID } from "../documents/payment-schedule.js";
@@ -126,7 +126,7 @@ const DOCUMENT_EVENTS = Object.freeze({
 
 function dirhams(amount) {
   const value = Number(amount);
-  return Number.isFinite(value) ? `${value.toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, " ")} DH` : "";
+  return Number.isFinite(value) ? `${value.toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, " ")} ${moneySymbol()}` : "";
 }
 
 const FRONTEND_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "frontend");
@@ -1024,6 +1024,16 @@ export function buildApi({
     clearInterval(automationTimer);
     stopDocumentEvents?.();
     await repository.disconnect();
+  });
+
+  // A company that issues in another currency than the dirham reads its
+  // figures in it everywhere: what the agents, the books and the team feed
+  // wrote « 1 200 DH » reaches its pages as « 1 200 € ». Unchanged in dirhams.
+  app.addHook("onSend", async (_request, reply, payload) => {
+    if (typeof payload !== "string" || moneySymbol() === "DH" || !String(reply.getHeader("content-type") ?? "").includes("application/json")) {
+      return payload;
+    }
+    return currencyText(payload);
   });
 
   // Authentication and authorization hooks are added after the limiter has

@@ -1,4 +1,5 @@
 import yazl from "yazl";
+import { moneySymbol } from "../company/company-profile.js";
 
 // A table as an Excel file (.xlsx), written by hand like the Word documents:
 // no library beyond the zip. Hiba, 11/11/2026: « exporte-moi ça en Excel ».
@@ -16,7 +17,7 @@ export function parseFigure(value) {
     return Number.isFinite(value) ? { value, percent: false } : null;
   }
   const text = String(value ?? "").replace(/\*\*/g, "").replace(/[  ]/g, " ").trim();
-  const match = /^([-+]?)\s*(\d{1,3}(?:[ .]\d{3})+|\d+)(?:[,.](\d+))?\s*(DH|MAD|dhs?|%)?$/i.exec(text);
+  const match = /^([-+]?)\s*(\d{1,3}(?:[ .]\d{3})+|\d+)(?:[,.](\d+))?\s*(DH|MAD|dhs?|€|\$|EUR|USD|%)?$/i.exec(text);
   if (!match) {
     return null;
   }
@@ -92,7 +93,8 @@ ${body.length > 0 ? `<autoFilter ref="A${headerRow}:${lastColumn}${lastData}"/>`
   zip.addBuffer(Buffer.from(ROOT_RELS), "_rels/.rels");
   zip.addBuffer(Buffer.from(workbook(sheetName, body.length > 0 ? `'${safeSheetName(sheetName)}'!$A$${headerRow}:$${lastColumn}$${lastData}` : null)), "xl/workbook.xml");
   zip.addBuffer(Buffer.from(WORKBOOK_RELS), "xl/_rels/workbook.xml.rels");
-  zip.addBuffer(Buffer.from(STYLES), "xl/styles.xml");
+  // The amounts in the company's currency, read when the file is made.
+  zip.addBuffer(Buffer.from(STYLES.replace("__SYMBOL__", xml(moneySymbol()))), "xl/styles.xml");
   zip.addBuffer(Buffer.from(sheet), "xl/worksheets/sheet1.xml");
   zip.end();
   return new Promise((resolve, reject) => {
@@ -120,7 +122,7 @@ function valueCell(cell, value, identifier) {
   }
   const figure = identifier ? null : parseFigure(value);
   if (figure) {
-    const style = figure.percent ? STYLE.percent : Number.isInteger(figure.value) && !/[,.]\d|DH|MAD|dh/i.test(text) ? STYLE.integer : STYLE.amount;
+    const style = figure.percent ? STYLE.percent : Number.isInteger(figure.value) && !/[,.]\d|DH|MAD|dh|€|\$|EUR|USD/i.test(text) ? STYLE.integer : STYLE.amount;
     return `<c r="${cell}" s="${style}"><v>${figure.value}</v></c>`;
   }
   return textCell(cell, text, STYLE.text);
@@ -181,7 +183,7 @@ const WORKBOOK_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 // Arial throughout; the header in the green of the H-KIDS documents.
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0.00&quot; DH&quot;"/><numFmt numFmtId="165" formatCode="dd/mm/yyyy"/></numFmts>
+<numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0.00&quot; __SYMBOL__&quot;"/><numFmt numFmtId="165" formatCode="dd/mm/yyyy"/></numFmts>
 <fonts count="4">
 <font><sz val="10"/><name val="Arial"/><family val="2"/></font>
 <font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/><family val="2"/></font>

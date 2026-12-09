@@ -933,9 +933,11 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
   que la fiche n'accepte pas est refusé (`TVA_RATE_NOT_ALLOWED`) ; les
   montants s'impriment avec le symbole de la devise, et les sommes en lettres
   (reçus, avoirs) dans ses mots (« un million d'euros »). H-KIDS garde le
-  dirham et 20 %. Les pages du cockpit et les textes des agents affichent
-  encore « DH » ; le franc CFA et le dinar tunisien attendent leur propre
-  arrondi (0 et 3 décimales).
+  dirham et 20 %. Les pages du cockpit, les réponses du serveur, le fil
+  de l'équipe, les exports Excel et tout ce qui part aux agents (consignes,
+  outils, réponses des outils) suivent la devise : « 1 200 DH » s'y lit
+  « 1 200 € » ; ce que la personne écrit reste tel quel. Le franc CFA et
+  le dinar tunisien attendent leur propre arrondi (0 et 3 décimales).
 - **L'identité visuelle des documents** : une couleur secondaire, une police
   (sans empattement, Arial ou Liberation Sans ; avec empattement, Times New
   Roman ou Liberation Serif, installée dans l'image Docker) et un cachet,

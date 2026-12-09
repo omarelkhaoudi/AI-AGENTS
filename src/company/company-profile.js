@@ -296,6 +296,25 @@ export function documentCurrency(company = COMPANY) {
   return currencyOf(company.currency) ?? currencyOf("MAD");
 }
 
+// A text written in dirhams, told in the company's currency: « 1 200 DH »
+// becomes « 1 200 € », « dirhams » « euros ». Unchanged for a company in
+// dirhams, H-KIDS among them.
+export function currencyText(text, company = COMPANY) {
+  const currency = documentCurrency(company);
+  if (typeof text !== "string" || currency.symbol === "DH") {
+    return text;
+  }
+  return text
+    .replace(/(?<=[\s(\d>"'«])DH\b/g, currency.symbol)
+    .replace(/\bdirhams\b/g, currency.many)
+    .replace(/\bdirham\b/g, currency.one);
+}
+
+// The symbol the amounts of the company's pages and exports carry.
+export function moneySymbol(company = COMPANY) {
+  return documentCurrency(company).symbol;
+}
+
 export function defaultVatRate(company = COMPANY) {
   return company.vatRates?.length ? rateOfPercent(company.vatRates[0]) : 0.2;
 }
@@ -315,7 +334,7 @@ export function senderName(company = COMPANY) {
 // runs it and its commercial rules. Applied to every call to the model.
 export function brandText(text, company = COMPANY) {
   if (asPilot(company) || typeof text !== "string") {
-    return text;
+    return currencyText(text, company);
   }
   const where = company.city ? ` (${company.city})` : "";
   const leaders = [...company.leaders.map((name) => `« ${name} »`), "« la direction »"].join(", ");
@@ -329,7 +348,8 @@ export function brandText(text, company = COMPANY) {
     .replaceAll("(Hiba, Omar)", company.leaders.length > 0 ? `(${company.leaders.join(", ")})` : "")
     .replaceAll("Hiba", senderName(company))
     .replaceAll("H KIDS", company.name)
-    .replaceAll("H-KIDS", company.shortName);
+    .replaceAll("H-KIDS", company.shortName)
+    .replace(/[\s\S]*/, (written) => currencyText(written, company));
 }
 
 // The examples of the agents' texts taken from the pilot's trade (its
@@ -378,14 +398,19 @@ function brandPlans(text, company) {
 }
 
 export function brandPayload(payload, company = COMPANY) {
+  // What the tools answered, in the company's currency.
+  const input = Array.isArray(payload.input) && documentCurrency(company).symbol !== "DH"
+    ? payload.input.map((item) => (item?.type === "function_call_output" && typeof item.output === "string" ? { ...item, output: currencyText(item.output, company) } : item))
+    : payload.input;
+  const told = input === payload.input ? payload : { ...payload, input };
   // The company's own words are added after, as they were written.
-  if (asPilot(company)) {
-    return withBrief(payload, company);
+  if (asPilot(company) && documentCurrency(company).symbol === "DH") {
+    return withBrief(told, company);
   }
   return withBrief({
-    ...payload,
-    instructions: brandText(payload.instructions, company),
-    ...(Array.isArray(payload.tools) ? { tools: payload.tools.map((tool) => brandDescriptions(tool, company)) } : {})
+    ...told,
+    instructions: brandText(told.instructions, company),
+    ...(Array.isArray(told.tools) ? { tools: told.tools.map((tool) => brandDescriptions(tool, company)) } : {})
   }, company);
 }
 
@@ -419,9 +444,9 @@ function brandDescriptions(value, company) {
 // them with its own.
 export function brandPage(text, company = COMPANY) {
   if (asPilot(company)) {
-    return text;
+    return currencyText(text, company);
   }
-  return text
+  return currencyText(text, company)
     .replaceAll("H-KIDS · Marrakech", company.city ? `${company.shortName} · ${company.city}` : company.shortName)
     // Written with a non-breaking hyphen where the name must not be cut.
     .replaceAll("H&#8209;KIDS", company.shortName)

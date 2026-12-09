@@ -1,6 +1,7 @@
 import yazl from "yazl";
 import { HKIDS_DOCUMENT_TYPES } from "../documents/document-schema.js";
 import { roundMoney } from "../documents/document-calculations.js";
+import { moneySymbol } from "../company/company-profile.js";
 import { renderXlsx } from "../documents/xlsx-writer.js";
 import { buildJournal, JOURNAL_COLUMNS, journalRows } from "./accounting-export.js";
 
@@ -242,7 +243,7 @@ function safeName(name) {
 }
 
 function money(value) {
-  return `${roundMoney(value).toFixed(2).replace(".", ",")} DH`;
+  return `${roundMoney(value).toFixed(2).replace(".", ",")} ${moneySymbol()}`;
 }
 
 function frenchDate(day) {

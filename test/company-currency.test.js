@@ -96,3 +96,42 @@ test("a document takes the company's default rate, refuses one it does not accep
   assert.match(text, /1 100,00 €/);
   assert.doesNotMatch(text, / DH\b/);
 });
+
+test("a company in euros reads euros everywhere: its agents, its pages, its exports and its feed", async (t) => {
+  t.after(() => applyCompanySettings({ fields: {} }));
+  const { brandPayload, currencyText } = await import("../src/company/company-profile.js");
+  const { parseFigure, renderXlsx } = await import("../src/documents/xlsx-writer.js");
+  const { createMemoryTeamBook } = await import("../src/agent/team-book.js");
+  const { SPECIALIST_IDS } = await import("../src/agent/agent-team.js");
+  const { buildAuthenticatedApi } = await import("../test-support/api-auth.js");
+
+  const payload = {
+    instructions: "Une dépense de plus de 5 000 DH attend la direction.",
+    input: [{ type: "function_call_output", call_id: "1", output: "{\"total\":\"1 200,00 DH\"}" }, { role: "user", content: "100 000 DH ce mois" }]
+  };
+  assert.deepEqual(brandPayload(payload), payload, "H-KIDS: as written");
+  assert.equal(currencyText("1 200 DH, 12 dirhams"), "1 200 DH, 12 dirhams");
+
+  applyCompanySettings({ fields: { currency: "EUR", vatRates: [20] } });
+  const told = brandPayload(payload);
+  assert.equal(told.instructions, "Une dépense de plus de 5 000 € attend la direction.");
+  assert.equal(told.input[0].output, "{\"total\":\"1 200,00 €\"}");
+  assert.equal(told.input[1].content, "100 000 DH ce mois", "what the person wrote stays theirs");
+  assert.equal(currencyText("DHL livre 3 dirhams"), "DHL livre 3 euros", "a word holding DH is not touched");
+
+  // The spreadsheets read an amount in euros as a figure.
+  assert.equal(parseFigure("1 200,00 €").value, 1200);
+  assert.ok(Buffer.isBuffer(await renderXlsx({ columns: ["Montant"], rows: [["1 200,00 €"]] })));
+
+  // The pages and the API.
+  const team = createMemoryTeamBook({ agents: SPECIALIST_IDS });
+  await team.log({ agent: "finance", kind: "caisse", text: "Dépense de 1 200 DH enregistrée.", by: "finance" });
+  const repository = new InMemoryRepository();
+  const { app, inject } = await buildAuthenticatedApi({ repository, teamBook: team });
+  t.after(() => app.close());
+  const script = (await inject({ method: "GET", url: "/app/app.js" })).body;
+  assert.doesNotMatch(script, /\d DH`/, "no amount formatted in dirhams");
+  assert.match(script, /€/);
+  const feed = JSON.parse((await inject({ method: "GET", url: "/api/team" })).body);
+  assert.ok(feed.agents.find((agent) => agent.id === "finance").activity.some((entry) => entry.text === "Dépense de 1 200 € enregistrée."));
+});

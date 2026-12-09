@@ -84,6 +84,13 @@ function amountsOf(priceHt) {
   return { totalHt, tva, totalTtc: roundMoney(totalHt + tva) };
 }
 
+// The month before « AAAA-MM »: an AI pack added in it is invoiced with the
+// next month's subscription.
+export function previousMonth(period) {
+  const [year, month] = period.split("-").map(Number);
+  return month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
+}
+
 export function contractReference(slug) {
   return `ABO-${slug}`;
 }
@@ -197,10 +204,18 @@ function subscriptionBook(book, clock, overrides) {
           const plan = PLANS[text(company.offer?.cockpitPlan).toLowerCase()] ?? PLANS.starter;
           const price = Number(company.offer?.priceMad) > 0 ? roundMoney(Number(company.offer.priceMad)) : 0;
           const existing = state.clients.find((client) => client.slug === slug);
+          // The AI packs its direction added (null when its cockpit did not
+          // answer: the last ones known are kept).
+          const packs = Array.isArray(company.packs)
+            ? company.packs.filter((pack) => /^\d{4}-\d{2}$/.test(text(pack?.month)) && Number(pack?.mad) > 0).map((pack) => ({ month: text(pack.month), mad: roundMoney(Number(pack.mad)), at: text(pack.at) }))
+            : null;
+          if (existing && packs) {
+            existing.packs = packs;
+          }
           if (!existing) {
             state.clients.push({
               slug, name: text(company.legalName) || slug, address: "", ice: "", email: text(company.contactEmail),
-              plan: plan.id, offerLabel: text(company.offer?.label), priceHt: price, since: isoDay(text(company.activeSince ?? "")) ?? today(), status, source: "portail",
+              plan: plan.id, offerLabel: text(company.offer?.label), priceHt: price, since: isoDay(text(company.activeSince ?? "")) ?? today(), status, source: "portail", packs: packs ?? [],
               history: [{ at: clock().toISOString(), by: text(by), change: `venue du portail, offre ${text(company.offer?.label) || plan.label}` }]
             });
             changes.push({ slug, change: "ajoutée" });
@@ -269,7 +284,10 @@ function subscriptionBook(book, clock, overrides) {
           if (state.invoices.some((invoice) => invoice.slug === client.slug && invoice.period === period)) {
             continue;
           }
-          const invoice = { slug: client.slug, period, plan: client.plan, ...amountsOf(client.priceHt), status: "a_emettre", preparedAt: clock().toISOString(), reminders: [] };
+          // The AI packs added the month before, on this month's invoice.
+          const packs = (client.packs ?? []).filter((pack) => pack.month === previousMonth(period));
+          const packsHt = roundMoney(packs.reduce((sum, pack) => sum + pack.mad, 0));
+          const invoice = { slug: client.slug, period, plan: client.plan, subscriptionHt: roundMoney(client.priceHt), packs, packsHt, ...amountsOf(client.priceHt + packsHt), status: "a_emettre", preparedAt: clock().toISOString(), reminders: [] };
           state.invoices.push(invoice);
           prepared.push(Object.freeze({ ...invoice }));
         }
@@ -353,9 +371,17 @@ export function invoiceDocument({ client, invoice, number, date, dueDays }) {
       designation: `Abonnement Director IA, offre ${plan?.label ?? invoice.plan}, ${monthLabel(invoice.period)}`,
       unit: "Mois",
       quantity: 1,
-      unitPriceHt: invoice.totalHt,
-      amountHt: invoice.totalHt
-    }],
+      unitPriceHt: invoice.subscriptionHt ?? invoice.totalHt,
+      amountHt: invoice.subscriptionHt ?? invoice.totalHt
+    },
+    // Each AI pack the direction accepted the month before, at its price.
+    ...(invoice.packs ?? []).map((pack) => ({
+      designation: `Crédit IA supplémentaire${pack.at ? ` (pack accepté le ${frenchDay(pack.at.slice(0, 10))})` : ""}, ${monthLabel(pack.month)}`,
+      unit: "Pack",
+      quantity: 1,
+      unitPriceHt: pack.mad,
+      amountHt: pack.mad
+    }))],
     totals: { totalHt: invoice.totalHt, tva: invoice.tva, totalTtc: invoice.totalTtc },
     payment: {
       method: "virement bancaire",

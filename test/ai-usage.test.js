@@ -42,14 +42,16 @@ test("a monthly budget alerts at 80 % and at 100 %, each once, and stops the Dir
   assert.equal(await usage.overBudget(), false);
   await usage.record({ agent: "director", model: "gpt-5", usage: USAGE });
   assert.deepEqual(alerts.map((alert) => alert.level), [80], "5,60 $ of 7 $");
-  assert.match(alerts[0].text, /consommé à 80 % : 5,60 \$ sur 7,00 \$/);
+  assert.match(alerts[0].text, /utilisé à 80 % : 56 DH sur 70 DH/, "in dirhams, at the indicative 10 DH when no rate is set");
   await usage.record({ agent: "director", model: "modele-maison", usage: { input_tokens: 2_000_000, output_tokens: 0 } });
   assert.deepEqual(alerts.map((alert) => alert.level), [80, 100], "a price given in .env is used");
-  assert.match(alerts[1].text, /Budget IA du mois atteint : 7,60 \$ dépensés sur 7,00 \$.*Le Director s'arrête/);
+  assert.match(alerts[1].text, /Crédit IA du mois atteint : 76 DH utilisés sur 70 DH.*Le Director s'arrête.*ajoute un pack/);
   await usage.record({ agent: "director", model: "gpt-5", usage: USAGE });
   assert.equal(alerts.length, 2, "each level is told once a month");
   assert.equal(await usage.overBudget(), true);
-  assert.deepEqual((await usage.summary()).budget, { usd: 7, usedPercent: 149, remainingUsd: 0, reached: true, stops: true });
+  const budget = (await usage.summary()).budget;
+  assert.deepEqual([budget.usd, budget.mad, budget.usedPercent, budget.remainingUsd, budget.reached, budget.stops], [7, 70, 149, 0, true, true]);
+  assert.deepEqual(budget.pack, { usd: 7, mad: 70 }, "a pack is offered: the offer's credit again");
 
   const lenient = createAiUsage({ clock, budgetUsd: 1 });
   await lenient.record({ agent: "director", model: "gpt-5", usage: USAGE });

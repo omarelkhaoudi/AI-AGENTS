@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { AccountError } from "./accounts.js";
 import { AGENT_SCOPES } from "./offers.js";
 import { createProvisioningService } from "./provisioning.js";
+import { signPortalNotice } from "../security/portal-token.js";
 
 // The portal's side of the subscriptions' billing (cahier des charges
 // plateforme, Lot 2): H-KIDS sells the platform and invoices each company in
@@ -23,17 +24,35 @@ export function billingKeyMatches(header, key) {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-export function createBillingService({ store, clock = () => new Date() }) {
+export function createBillingService({ store, clock = () => new Date(), signingKey = null, fetchImpl = globalThis.fetch }) {
   const provisioning = createProvisioningService({ store, clock });
+  // The AI packs a company's direction added, asked of its cockpit with a
+  // notice signed for it; null when its cockpit does not answer.
+  async function packsOf(company) {
+    if (!signingKey || !company.cockpitUrl || typeof fetchImpl !== "function") {
+      return null;
+    }
+    try {
+      const response = await fetchImpl(`${company.cockpitUrl}/api/auth/portal/ai-packs`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token: signPortalNotice({ accountId: "facturation", company: company.slug, use: "packs", now: clock() }, signingKey) }),
+        signal: AbortSignal.timeout(5000)
+      });
+      return response.ok ? ((await response.json()).packs ?? []) : null;
+    } catch {
+      return null;
+    }
+  }
   return Object.freeze({
     // Every company with its cockpit, as its invoices need it.
     async companies() {
       const offers = new Map((await store.listOffers()).map((offer) => [offer.id, offer]));
-      return (await store.listCompanies())
-        .filter((company) => company.status !== "provisioning")
-        .map((company) => {
+      const companies = (await store.listCompanies()).filter((company) => company.status !== "provisioning");
+      return Promise.all(companies.map(async (company) => {
           const offer = offers.get(company.offerId) ?? null;
           return {
+            packs: company.slug === "hkids" ? [] : await packsOf(company),
             slug: company.slug,
             legalName: company.legalName,
             tradeName: company.tradeName,
@@ -44,7 +63,7 @@ export function createBillingService({ store, clock = () => new Date() }) {
             activeSince: company.status === "active" ? company.statusChangedAt ?? null : null,
             offer: offer ? { id: offer.id, label: offer.label, cockpitPlan: AGENT_SCOPES[offer.agentScope]?.cockpitPlan ?? "starter", priceMad: offer.priceMad ?? null } : null
           };
-        });
+        }));
     },
 
     // What H-KIDS' invoices decided: active again, or suspended.

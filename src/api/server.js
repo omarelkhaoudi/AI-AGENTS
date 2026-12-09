@@ -1421,6 +1421,26 @@ export function buildApi({
     // them: a notice it signed for this company and that person, used once.
     // Their account is turned off and every session of it closed; their work
     // stays. Nothing to close is no error.
+    // The portal asks which AI packs this company's direction added, with a
+    // notice it signed for this company: what H-KIDS then invoices.
+    app.post("/api/auth/portal/ai-packs", { config: { login: true } }, async (request, reply) => {
+      if (!portalPublicKey) {
+        return reply.code(404).send({ error: "Ce cockpit ne s'ouvre pas depuis le portail.", details: { code: "PORTAL_DISABLED" } });
+      }
+      try {
+        const claims = verifyPortalNotice(request.body?.token, { publicKey: portalPublicKey, audience: companyId, now: clock() });
+        if (claims.use !== "packs" || !portalTickets.consume(claims.jti, claims.exp)) {
+          return reply.code(401).send({ error: "Avis du portail invalide.", details: { code: "PORTAL_NOTICE_INVALID" } });
+        }
+      } catch (error) {
+        if (error instanceof PortalTokenError) {
+          return reply.code(401).send({ error: error.message, details: { code: error.code } });
+        }
+        throw error;
+      }
+      return { packs: await usage.packs() };
+    });
+
     app.post("/api/auth/portal/revoke", { config: { login: true } }, async (request, reply) => {
       if (!portalPublicKey) {
         return reply.code(404).send({ error: "Ce cockpit ne s'ouvre pas depuis le portail.", details: { code: "PORTAL_DISABLED" } });
@@ -1747,6 +1767,29 @@ export function buildApi({
     // What the AI cost this month (or the month asked): an estimate, by agent
     // and by day, with the budget when one is set.
     app.get("/api/ai-usage", readRouteOptions(), async (request) => usage.summary({ month: typeof request.query?.month === "string" ? request.query.month : "" }));
+
+    // An extra pack of AI credit for this month, accepted by the direction
+    // alone: the budget grows at once, and the pack is invoiced with the next
+    // subscription (the portal reads it from /api/auth/portal/ai-packs).
+    app.post("/api/ai-usage/pack", writeRouteOptions(), async (request, reply) => {
+      if (!seesConfidential(request)) {
+        return reply.code(403).send({ error: "Seule la direction ajoute un pack de crédit IA : il est facturé à l'entreprise.", details: { code: "AI_PACK_DIRECTION_ONLY" } });
+      }
+      if (request.body?.accept !== true) {
+        return reply.code(400).send({ error: "Le pack s'ajoute seulement une fois son prix accepté.", details: { code: "AI_PACK_NOT_ACCEPTED" } });
+      }
+      try {
+        const pack = await usage.addPack({ by: request.principal.userId ?? "direction" });
+        await teamFeed.log({ agent: "finance", kind: "abonnement", text: `Pack de crédit IA ajouté par la direction : +${pack.mad ?? pack.usd} ${pack.mad ? "DH" : "$"} pour ${pack.month}, facturé avec l'abonnement suivant.`, by: request.principal.userId ?? "direction" });
+        await auditSecurityEvent(repository, { type: "ai_pack_added", actorUserId: request.principal.userId ?? null, resourceType: "company", resourceId: companyId, metadata: { month: pack.month, usd: pack.usd, mad: pack.mad } });
+        return reply.code(201).send({ pack, usage: await usage.summary() });
+      } catch (error) {
+        if (error?.code === "AI_PACK_UNAVAILABLE") {
+          return reply.code(409).send({ error: error.message, details: { code: error.code } });
+        }
+        return sendDomainError(reply, "AI pack failed.", error);
+      }
+    });
 
     // The company of this instance and its subscription (none for the pilot).
     app.get("/api/company", readRouteOptions(), async (request) => ({
@@ -4434,6 +4477,8 @@ const PUBLIC_API_ROUTES = Object.freeze([
   "/api/auth/portal",
   // The portal closing a member's access: its signed notice is the credential.
   "/api/auth/portal/revoke",
+  // The portal asking which AI packs the direction added: its signed notice too.
+  "/api/auth/portal/ai-packs",
   // The client's follow-up: reached by an unguessable link, read-only.
   "/api/public/suivi/:token",
   "/api/public/suivi/:token/photos/:id",

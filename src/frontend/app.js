@@ -4254,23 +4254,54 @@ async function refreshAiUsage() {
 
 function renderAiUsage(usage) {
   const dollars = (value) => `${Number(value).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
+  // In dirhams first, at the cockpit's rate (HKIDS_USD_MAD, indicative 10 DH).
+  const money = (usd, mad) => (mad === null || mad === undefined ? dollars(usd) : formatDh(mad));
   const agentName = (id) => (id === "transcription" ? "Vocaux WhatsApp" : id === "director" ? "Director" : formatAgent(id));
   if (usage.calls === 0) {
     aiUsagePanel.innerHTML = '<p class="muted text-[13px]">Aucun appel au modèle ce mois-ci. Chaque question posée au Director sera comptée ici.</p>';
     return;
   }
   const budget = usage.budget;
+  const rate = usage.usdToMad;
   aiUsagePanel.innerHTML = `
-    <p class="text-[22px] font-semibold text-ink">${escapeHtml(dollars(usage.costUsd))}${usage.costMad === null ? "" : ` <small class="muted text-[13px] font-normal">≈ ${escapeHtml(formatDh(usage.costMad))}</small>`}</p>
+    <p class="text-[22px] font-semibold text-ink">${escapeHtml(money(usage.costUsd, usage.costMad))}${budget?.mad ? ` <small class="muted text-[13px] font-normal">utilisés sur ${escapeHtml(formatDh(budget.mad))} ${budget.packs?.length ? "(crédit de l'offre et packs)" : "inclus"}</small>` : ""}</p>
     <p class="progress-label">${escapeHtml(String(usage.calls))} appel${usage.calls > 1 ? "s" : ""} au modèle${usage.projectedUsd === null ? "" : ` · au rythme actuel, ${escapeHtml(dollars(usage.projectedUsd))} en fin de mois`}</p>
     ${budget ? `
       <div class="progress" role="img" aria-label="Budget consommé à ${escapeHtml(String(budget.usedPercent))} %"><span style="width:${Math.min(100, Math.max(0, budget.usedPercent))}%"></span></div>
-      <p class="progress-label ${budget.reached ? "late" : ""}">${escapeHtml(String(budget.usedPercent))} % du budget de ${escapeHtml(dollars(budget.usd))}${budget.reached ? (budget.stops ? " : atteint, le Director est à l'arrêt" : " : atteint") : ` · reste ${escapeHtml(dollars(budget.remainingUsd))}`}</p>` : '<p class="progress-label">Aucun budget mensuel fixé (HKIDS_AI_BUDGET_USD).</p>'}
+      <p class="progress-label ${budget.reached ? "late" : ""}">${escapeHtml(String(budget.usedPercent))} % du crédit de ${escapeHtml(money(budget.usd, budget.mad))}${budget.reached ? (budget.stops ? " : atteint, le Director est à l'arrêt" : " : atteint") : ` · reste ${escapeHtml(money(budget.remainingUsd, budget.remainingMad))}`}</p>
+      ${budget.packs?.length ? `<p class="progress-label">Packs ajoutés ce mois : ${budget.packs.map((pack) => escapeHtml(money(pack.usd, pack.mad))).join(", ")}, facturés avec l'abonnement du mois prochain.</p>` : ""}
+      ${budget.pack && budget.usedPercent >= 80 ? `<p class="progress-label late">Le crédit du mois est presque épuisé.</p>` : ""}
+      ${budget.pack ? `<div class="flex flex-wrap gap-2 mt-2"><button type="button" class="secondary" data-ai-pack data-price="${escapeHtml(money(budget.pack.usd, budget.pack.mad))}">${icon("plus")}Ajouter un pack de ${escapeHtml(money(budget.pack.usd, budget.pack.mad))}</button></div>` : ""}` : '<p class="progress-label">Aucun crédit IA mensuel fixé (HKIDS_AI_BUDGET_USD).</p>'}
+    ${rate ? `<p class="progress-label">Montants en dirhams au taux indicatif de ${escapeHtml(String(rate).replace(".", ","))} DH pour 1 $ ; estimation d'après les jetons comptés.</p>` : ""}
     ${usage.unpricedCalls > 0 ? `<p class="progress-label late">${escapeHtml(String(usage.unpricedCalls))} appel(s) sur un modèle sans tarif connu : comptés, non chiffrés (HKIDS_AI_PRICES).</p>` : ""}
     <h4 class="mt-4!">Par agent</h4>
-    <ul>${usage.byAgent.map((line) => `<li><span>${escapeHtml(agentName(line.agent))} — ${escapeHtml(dollars(line.costUsd))}</span><small>${escapeHtml(String(line.calls))} appel${line.calls > 1 ? "s" : ""} · ${escapeHtml(Math.round((line.input + line.output) / 1000).toLocaleString("fr-FR"))} k jetons</small></li>`).join("")}</ul>
+    <ul>${usage.byAgent.map((line) => `<li><span>${escapeHtml(agentName(line.agent))} — ${escapeHtml(money(line.costUsd, line.costMad))}</span><small>${escapeHtml(String(line.calls))} appel${line.calls > 1 ? "s" : ""} · ${escapeHtml(Math.round((line.input + line.output) / 1000).toLocaleString("fr-FR"))} k jetons</small></li>`).join("")}</ul>
   `;
 }
+
+// One more pack of AI credit: its price shown and accepted first, by the
+// direction alone (the server refuses anyone else).
+aiUsagePanel.addEventListener("click", async (event) => {
+  const button = event.target.closest?.("[data-ai-pack]");
+  if (!button) {
+    return;
+  }
+  if (!globalThis.confirm?.(`Ajouter un pack de ${button.dataset.price} de crédit IA pour ce mois ?\n\nIl est facturé ${button.dataset.price} HT avec l'abonnement du mois prochain. Le crédit est disponible tout de suite.`)) {
+    return;
+  }
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/ai-usage/pack", { method: "POST", headers: { "content-type": "application/json", ...(await authHeaders()) }, body: JSON.stringify({ accept: true }) });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(payload.error ?? "Le pack n'a pas été ajouté.");
+    }
+    showToast(`Pack ajouté : le crédit du mois passe à ${payload.pack.budgetMad ? formatDh(payload.pack.budgetMad) : `${payload.pack.budgetUsd} $`}.`);
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+  await refreshAiUsage();
+});
 
 async function saveMember(agentId, member) {
   try {

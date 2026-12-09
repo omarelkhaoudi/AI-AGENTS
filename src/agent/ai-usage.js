@@ -58,10 +58,28 @@ export function createAiUsageFromEnv({ env = process.env, book = createMemoryAiU
   }
   // The budget set for this instance, or the one its subscription includes.
   const { budgetUsd, stopAtBudget } = aiBudgetOf(env);
-  return createAiUsage({ book, clock, onAlert, prices, budgetUsd, usdToMad: positive("HKIDS_USD_MAD"), stopAtBudget });
+  // In dirhams for the direction (cahier des charges plateforme, Lot 2: « 120
+  // DH utilisés sur 150 DH inclus »), at HKIDS_USD_MAD or an indicative 10 DH;
+  // an extra pack is the offer's own credit again unless HKIDS_AI_PACK_USD says.
+  return createAiUsage({ book, clock, onAlert, prices, budgetUsd, usdToMad: positive("HKIDS_USD_MAD") ?? DEFAULT_USD_TO_MAD, stopAtBudget, packUsd: positive("HKIDS_AI_PACK_USD") ?? budgetUsd });
 }
 
-export function createAiUsage({ book = createMemoryAiUsageBook(), clock = () => new Date(), prices = {}, budgetUsd = null, usdToMad = null, stopAtBudget = false, onAlert = null } = {}) {
+// The indicative rate when HKIDS_USD_MAD is not set.
+export const DEFAULT_USD_TO_MAD = 10;
+
+export class AiPackError extends Error {
+  constructor(message, code) {
+    super(message);
+    this.name = "AiPackError";
+    this.code = code;
+  }
+}
+
+export function createAiUsage({ book = createMemoryAiUsageBook(), clock = () => new Date(), prices = {}, budgetUsd = null, usdToMad = null, stopAtBudget = false, onAlert = null, packUsd = null } = {}) {
+  // The month's budget: the offer's credit and the packs the direction added.
+  const packsOf = (state, month) => state.packs?.[month] ?? [];
+  const budgetOf = (state, month) => (budgetUsd === null ? null : round2(budgetUsd + packsOf(state, month).reduce((sum, pack) => sum + pack.usd, 0)));
+  const mad = (usd) => (usdToMad ? round2(usd * usdToMad) : null);
   const table = { ...MODEL_PRICES, ...Object.fromEntries(Object.entries(prices ?? {}).filter(([, value]) => Array.isArray(value) && value.length === 3 && value.every((price) => Number.isFinite(Number(price)) && Number(price) >= 0)).map(([model, value]) => [model, value.map(Number)])) };
 
   // The price of a model, by its name or the name its dated version starts with.
@@ -97,13 +115,14 @@ export function createAiUsage({ book = createMemoryAiUsageBook(), clock = () => 
       if (budgetUsd === null) {
         return null;
       }
+      const budget = budgetOf(state, month);
       const spent = monthCost(state.days, month);
-      const reached = ALERT_LEVELS.filter((level) => spent >= (budgetUsd * level) / 100 && !(state.alerts[month] ?? []).includes(level));
+      const reached = ALERT_LEVELS.filter((level) => spent >= (budget * level) / 100 && !(state.alerts[month] ?? []).includes(level));
       if (reached.length === 0) {
         return null;
       }
       state.alerts[month] = [...(state.alerts[month] ?? []), ...reached];
-      return { level: Math.max(...reached), month, spentUsd: round2(spent), budgetUsd };
+      return { level: Math.max(...reached), month, spentUsd: round2(spent), budgetUsd: budget, usdToMad };
     });
     if (alert && typeof onAlert === "function") {
       await Promise.resolve(onAlert(Object.freeze({ ...alert, text: alertText(alert, stopAtBudget) }))).catch(() => {});
@@ -114,6 +133,32 @@ export function createAiUsage({ book = createMemoryAiUsageBook(), clock = () => 
   return Object.freeze({
     budgetUsd,
     stopAtBudget,
+    packUsd,
+
+    // An extra pack of credit for this month, accepted by the direction: the
+    // month's budget grows by it at once, and it is invoiced with the next
+    // month's subscription. Never added without that acceptance.
+    async addPack({ by = "direction" } = {}) {
+      if (budgetUsd === null || !(packUsd > 0)) {
+        throw new AiPackError("Cette offre n'a pas de crédit IA mensuel : aucun pack n'est à ajouter.", "AI_PACK_UNAVAILABLE");
+      }
+      const month = dayOf(clock()).slice(0, 7);
+      return book.change((state) => {
+        state.packs ??= {};
+        const pack = { usd: round2(packUsd), mad: mad(packUsd), at: clock().toISOString(), by: String(by ?? "direction") };
+        (state.packs[month] ??= []).push(pack);
+        // The alerts start again against the larger budget.
+        state.alerts ??= {};
+        state.alerts[month] = [];
+        return Object.freeze({ month, ...pack, budgetUsd: budgetOf(state, month), budgetMad: mad(budgetOf(state, month)) });
+      });
+    },
+
+    // Every pack added, by month: what the seller of the subscriptions invoices.
+    async packs() {
+      const state = await book.load();
+      return Object.entries(state.packs ?? {}).flatMap(([month, list]) => list.map((pack) => Object.freeze({ month, ...pack })));
+    },
 
     // usage: what the Responses API returns with each answer.
     async record({ agent = "director", model = "", usage = null } = {}) {
@@ -184,7 +229,22 @@ export function createAiUsage({ book = createMemoryAiUsageBook(), clock = () => 
         unpricedCalls: unpriced,
         // At the pace of the days elapsed, what the whole month would cost.
         projectedUsd: current && elapsed > 0 ? round2((costUsd / elapsed) * daysIn(wanted)) : null,
-        budget: budgetUsd !== null ? { usd: budgetUsd, usedPercent: budgetUsd > 0 ? Math.round((costUsd / budgetUsd) * 100) : 100, remainingUsd: round2(Math.max(0, budgetUsd - costUsd)), reached: costUsd >= budgetUsd, stops: stopAtBudget } : null,
+        budget: (() => {
+          const budget = budgetOf(state, wanted);
+          if (budget === null) {
+            return null;
+          }
+          const packs = packsOf(state, wanted);
+          return {
+            usd: budget, mad: mad(budget), includedUsd: budgetUsd, includedMad: mad(budgetUsd),
+            usedPercent: budget > 0 ? Math.round((costUsd / budget) * 100) : 100,
+            remainingUsd: round2(Math.max(0, budget - costUsd)), remainingMad: mad(Math.max(0, budget - costUsd)),
+            reached: costUsd >= budget, stops: stopAtBudget,
+            packs: packs.map((pack) => ({ usd: pack.usd, mad: pack.mad, at: pack.at })),
+            // What one more pack would add, for the direction to accept.
+            pack: packUsd > 0 ? { usd: round2(packUsd), mad: mad(packUsd) } : null
+          };
+        })(),
         byAgent,
         byDay,
         note: "Estimation d'après les jetons comptés par OpenAI et le tarif public du modèle ; la facture OpenAI fait foi."
@@ -197,15 +257,22 @@ export function createAiUsage({ book = createMemoryAiUsageBook(), clock = () => 
       if (!stopAtBudget || budgetUsd === null) {
         return false;
       }
-      return monthCost((await book.load()).days ?? {}, dayOf(clock()).slice(0, 7)) >= budgetUsd;
+      const state = await book.load();
+      const month = dayOf(clock()).slice(0, 7);
+      return monthCost(state.days ?? {}, month) >= budgetOf(state, month);
     }
   });
 }
 
-function alertText({ level, spentUsd, budgetUsd }, stops) {
+function alertText({ level, spentUsd, budgetUsd, usdToMad = null }, stops) {
+  const money = (usd) => (usdToMad ? formatMad(usd * usdToMad) : formatUsd(usd));
   return level >= 100
-    ? `Budget IA du mois atteint : ${formatUsd(spentUsd)} dépensés sur ${formatUsd(budgetUsd)} (estimation).${stops ? " Le Director s'arrête jusqu'à la fin du mois ou jusqu'à ce que le budget soit relevé (HKIDS_AI_BUDGET_USD)." : " Le Director continue de répondre ; relevez ou surveillez le budget (HKIDS_AI_BUDGET_USD)."}`
-    : `Budget IA du mois consommé à ${level} % : ${formatUsd(spentUsd)} sur ${formatUsd(budgetUsd)} (estimation).`;
+    ? `Crédit IA du mois atteint : ${money(spentUsd)} utilisés sur ${money(budgetUsd)} (estimation).${stops ? " Le Director s'arrête jusqu'à la fin du mois, ou jusqu'à ce que la direction ajoute un pack (vue Équipe IA)." : " Le Director continue de répondre ; la direction peut ajouter un pack (vue Équipe IA)."}`
+    : `Crédit IA du mois utilisé à ${level} % : ${money(spentUsd)} sur ${money(budgetUsd)} (estimation). Un pack peut être ajouté dans la vue Équipe IA.`;
+}
+
+function formatMad(value) {
+  return `${new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(value).replace(/ /g, " ")} DH`;
 }
 
 function monthCost(days, month) {

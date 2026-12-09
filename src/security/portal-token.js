@@ -120,7 +120,9 @@ export function verifyPortalTicket(token, { publicKey, audience, now = new Date(
 // the portal, so the cockpit closes it at once. A notice names its company and
 // person, lasts 60 seconds, and is never accepted as a ticket (nor a ticket as
 // a notice).
-export const PORTAL_NOTICE_USES = Object.freeze(["revoke"]);
+// « packs »: the portal asks a company's cockpit which AI packs its direction
+// added, for H-KIDS to invoice them (platform/billing.js).
+export const PORTAL_NOTICE_USES = Object.freeze(["revoke", "packs"]);
 
 export function signPortalNotice({ accountId, company, use, now = new Date() }, privateKey) {
   if (!PORTAL_NOTICE_USES.includes(use)) {

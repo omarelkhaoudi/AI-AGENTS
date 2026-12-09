@@ -94,7 +94,7 @@ export function buildPlatform({
   const members = createMemberService({ store, mailer, clock, baseUrl, notifyCockpit: tellCockpit });
   const administration = createAdministration({ store, clock, adminEmails });
   const support = createSupportAccess({ store, administration, signingKey, clock });
-  const billing = createBillingService({ store, clock });
+  const billing = createBillingService({ store, clock, signingKey, fetchImpl });
   const origin = new URL(baseUrl).origin;
   const app = Fastify({ logger, bodyLimit: 64 * 1024, trustProxy });
 

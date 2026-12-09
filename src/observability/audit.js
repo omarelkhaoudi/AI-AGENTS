@@ -54,6 +54,8 @@ export const AUDIT_EVENT_TYPES = Object.freeze([
   // The support of the platform entered, let in by the direction for a few
   // hours from the portal (platform/support.js).
   "support_access_entered",
+  // The direction added an AI pack, invoiced with the next subscription.
+  "ai_pack_added",
   // A message left the company's e-mail address (POST /api/email/send).
   "email_sent"
 ]);

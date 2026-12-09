@@ -2150,6 +2150,18 @@ Ce que fait le modèle et ce qu'il ne fait pas :
   dans le fil de l'équipe et sur le WhatsApp de la direction ;
   `HKIDS_AI_BUDGET_STOP="on"` arrête aussi le Director une fois le budget
   atteint ;
+- **le crédit IA en dirhams et ses packs** (Lot 2) : la vue Équipe IA lit
+  « 120 DH utilisés sur 150 DH inclus », au taux `HKIDS_USD_MAD` ou au taux
+  indicatif de 10 DH pour 1 $ ; les alertes du fil de l'équipe le disent en
+  dirhams. La direction seule peut ajouter un **pack** pour le mois (le crédit
+  de l'offre, ou `HKIDS_AI_PACK_USD`), après avoir vu et accepté son prix
+  (`POST /api/ai-usage/pack` avec `accept: true`) : le crédit grandit tout
+  de suite, les alertes repartent, et le Director répond de nouveau. Rien
+  n'est ajouté sans cet accord. Le portail lit les packs de chaque entreprise
+  avec un avis signé (`POST /api/auth/portal/ai-packs`) et les donne à
+  H-KIDS, dont la facture du mois suivant porte une ligne par pack (« Crédit
+  IA supplémentaire »), au prix accepté. Un cockpit qui ne répond pas garde
+  ses packs déjà connus ; il n'en invente aucun.
 - le Director joint un PDF à sa réponse (outil `joindre_pdf`,
   `src/documents/note-pdf.js`) : une fiche, un mémo, une procédure ou une
   synthèse, en A4 avec l'en-tête H KIDS, à télécharger sous la réponse et

@@ -213,7 +213,46 @@ function base64Lines(buffer) {
   return buffer.toString("base64").replace(/.{1,76}/g, "$&\r\n").trimEnd();
 }
 
+// A text as quoted-printable (RFC 2045): readable as it is where it is plain
+// ASCII, each line 76 characters at most, a long line cut by a soft break.
+export function quotedPrintable(text) {
+  return String(text ?? "").split(/\r?\n/).map((line) => {
+    const bytes = Buffer.from(line, "utf8");
+    const tokens = [...bytes].map((byte, index) => {
+      const last = index === bytes.length - 1;
+      if ((byte === 0x20 || byte === 0x09) && !last) {
+        return String.fromCharCode(byte);
+      }
+      return byte >= 33 && byte <= 126 && byte !== 0x3d ? String.fromCharCode(byte) : `=${byte.toString(16).toUpperCase().padStart(2, "0")}`;
+    });
+    const out = [];
+    let current = "";
+    for (const token of tokens) {
+      if (current.length + token.length > 75) {
+        out.push(`${current}=`);
+        current = "";
+      }
+      current += token;
+    }
+    out.push(current);
+    return out.join("\r\n");
+  }).join("\r\n");
+}
+
 export function mimeMessage({ from, fromName, to, subject, text, attachments = [], messageId, date }) {
+  const head = [
+    `From: ${fromName ? `${encodedWord(fromName)} ` : ""}<${from}>`,
+    `To: <${to}>`,
+    `Subject: ${encodedWord(subject)}`,
+    `Date: ${date.toUTCString().replace("GMT", "+0000")}`,
+    `Message-ID: ${messageId}`,
+    "MIME-Version: 1.0"
+  ];
+  // A text alone (the portal's e-mails, most messages) is one plain part:
+  // an empty multipart and a base64 body are what spam filters frown on.
+  if (attachments.length === 0) {
+    return [...head, "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: quoted-printable", "", quotedPrintable(text)].join("\r\n");
+  }
   const boundary = `hkids-${randomUUID()}`;
   const body = Buffer.from(String(text ?? "").replace(/\r?\n/g, "\r\n"), "utf8");
   const parts = [
@@ -232,12 +271,7 @@ export function mimeMessage({ from, fromName, to, subject, text, attachments = [
     })
   ];
   return [
-    `From: ${fromName ? `${encodedWord(fromName)} ` : ""}<${from}>`,
-    `To: <${to}>`,
-    `Subject: ${encodedWord(subject)}`,
-    `Date: ${date.toUTCString().replace("GMT", "+0000")}`,
-    `Message-ID: ${messageId}`,
-    "MIME-Version: 1.0",
+    ...head,
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
     "",
     ...parts,

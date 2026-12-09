@@ -442,25 +442,27 @@ function drawFirstPageHeader(w, document) {
 
   // The number is part of the title, at the top of the page, where Hiba looks
   // for it first ("DEVIS N° 170"), as on the continuation pages.
-  w.text(`${titleOf(w, document)} ${w.t.number} ${document.documentNumber}`, L, 112, { size: 18, isBold: true });
+  // Below the band, on the bandeau model.
+  const dy = band ? 16 : 0;
+  w.text(`${titleOf(w, document)} ${w.t.number} ${document.documentNumber}`, L, 112 + dy, { size: 18, isBold: true });
   if (document.object) {
     w.wrap(w.rtl ? document.object : document.object.toUpperCase(), 290, 12, true).slice(0, 2)
-      .forEach((line, index) => w.text(line, L, 132 + index * 15, { size: 12, isBold: true }));
+      .forEach((line, index) => w.text(line, L, 132 + dy + index * 15, { size: 12, isBold: true }));
   }
 
-  w.text(`${w.t.date} : ${displayDate(document.date)}`, L, 166, { size: 9 });
+  w.text(`${w.t.date} : ${displayDate(document.date)}`, L, 166 + dy, { size: 9 });
   const reference = referenceLine(document, w.t);
   if (reference) {
-    w.text(reference, L, 182, { size: 8.5 });
+    w.text(reference, L, 182 + dy, { size: 8.5 });
   }
 
-  w.text(w.t.addressedTo, 350, 156, { size: 9, isBold: true });
+  w.text(w.t.addressedTo, 350, 156 + dy, { size: 9, isBold: true });
   const nameLines = w.wrap(document.client.name, R - 350, 10, true).slice(0, 2);
-  nameLines.forEach((line, index) => w.text(line, 350, 173 + index * 13, { size: 10, isBold: true }));
+  nameLines.forEach((line, index) => w.text(line, 350, 173 + dy + index * 13, { size: 10, isBold: true }));
   w.wrap(document.client.address, R - 350, 9).slice(0, 4)
-    .forEach((line, index) => w.text(line, 350, 173 + nameLines.length * 13 + 3 + index * 13, { size: 9, color: COLORS.gray }));
+    .forEach((line, index) => w.text(line, 350, 173 + dy + nameLines.length * 13 + 3 + index * 13, { size: 9, color: COLORS.gray }));
 
-  w.y = 236;
+  w.y = 236 + dy;
 }
 
 // The label follows the reference the invoice actually carries: a quote for the

@@ -7,10 +7,12 @@
 // rounded to the cent. The franc CFA (no decimals) and the Tunisian dinar
 // (three) wait for their own rounding.
 
+// « ar »: the currency's nouns in Arabic, for the amount in words of an Arabic
+// document (one, two, 3 to 10, 11 to 99), and the same for its cents.
 export const CURRENCIES = Object.freeze({
-  MAD: Object.freeze({ label: "Dirham marocain (DH)", symbol: "DH", one: "dirham", many: "dirhams", cent: "centime", cents: "centimes" }),
-  EUR: Object.freeze({ label: "Euro (€)", symbol: "€", one: "euro", many: "euros", cent: "centime", cents: "centimes" }),
-  USD: Object.freeze({ label: "Dollar américain ($)", symbol: "$", one: "dollar", many: "dollars", cent: "cent", cents: "cents" })
+  MAD: Object.freeze({ label: "Dirham marocain (DH)", symbol: "DH", one: "dirham", many: "dirhams", cent: "centime", cents: "centimes", ar: Object.freeze({ one: "درهم", two: "درهمان", few: "دراهم", acc: "درهما", cent: Object.freeze({ one: "سنتيم", two: "سنتيمان", few: "سنتيمات", acc: "سنتيما" }) }) }),
+  EUR: Object.freeze({ label: "Euro (€)", symbol: "€", one: "euro", many: "euros", cent: "centime", cents: "centimes", ar: Object.freeze({ one: "يورو", two: "يورو", few: "يورو", acc: "يورو", cent: Object.freeze({ one: "سنت", two: "سنتان", few: "سنتات", acc: "سنتا" }) }) }),
+  USD: Object.freeze({ label: "Dollar américain ($)", symbol: "$", one: "dollar", many: "dollars", cent: "cent", cents: "cents", ar: Object.freeze({ one: "دولار", two: "دولاران", few: "دولارات", acc: "دولارا", cent: Object.freeze({ one: "سنت", two: "سنتان", few: "سنتات", acc: "سنتا" }) }) })
 });
 
 export const MAX_VAT_RATES = 6;

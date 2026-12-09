@@ -7,11 +7,13 @@ import {
   HKIDS_FIXED_IDENTITY,
   companyLogoPath,
   deliveryNoteReferences,
+  documentLanguage,
   documentTitleFor,
   invoiceBankLine,
   referenceLabelFor
 } from "./hkids-template.js";
-import { SETTLEMENT_WORDING, amountInWordsSentence, formatMoney, invoiceDiscountLabel, invoiceShowsLineTaxes } from "./pdf-renderer.js";
+import { documentLabels } from "./document-labels.js";
+import { SETTLEMENT_WORDING, amountInWordsSentence, amountInWordsSentenceArabic, formatMoney, invoiceDiscountLabel, invoiceShowsLineTaxes } from "./pdf-renderer.js";
 import { createQuotePresentation } from "./quote-presentation.js";
 
 // The logo's part in the package and its height (EMU), set for each render.
@@ -19,7 +21,82 @@ const LOGO_WIDTH = 1944000;
 const LOGO_HEIGHT = 1260000;
 let logoPart = { name: "hkids-logo.jpg", cy: LOGO_HEIGHT };
 
+// The language of the copy, set for each render as its PDF's: in Arabic the
+// words the document prints of its own are said in Arabic (document-labels.js)
+// and every paragraph, run and table is written right to left; what the
+// company and its clients wrote stays as they wrote it.
+let rtl = false;
+let labels = documentLabels("fr");
+
+// The French words of the Word copy and their Arabic, taken from the labels
+// the PDF prints, so both files say the same thing.
+function arabicWords() {
+  const ar = documentLabels("ar");
+  const fr = documentLabels("fr");
+  const words = new Map();
+  for (const key of Object.keys(fr.columns)) {
+    words.set(fr.columns[key], ar.columns[key]);
+  }
+  for (const key of ["totalHt", "totalTtc", "totalBrutHt", "totalNetHt", "received", "specifications", "paymentTerms", "paymentMethod", "note", "addressedTo"]) {
+    words.set(fr[key], ar[key]);
+  }
+  for (const type of Object.keys(fr.closing)) {
+    words.set(fr.closing[type].title, ar.closing[type].title);
+  }
+  for (const type of Object.keys(fr.settlement)) {
+    words.set(fr.settlement[type].title, ar.settlement[type].title);
+    words.set(fr.settlement[type].method, ar.settlement[type].method);
+  }
+  for (const [label, arabic] of [
+    ["Pu HT", ar.columns.unitPriceHtShort], ["Pu Brut", ar.columns.unitPriceHtShort], ["Remise", "الخصم"], ["Montant TTC", "المبلغ مع الرسوم"],
+    ["Part", "الحصة"], ["Condition", "الشرط"], ["MENTIONS", "ملاحظات"], ["Objet", "الموضوع"], ["Date", ar.date],
+    ["Moyen de paiement", ar.paymentMethod], ["Conditions de règlement", ar.paymentTerms], ["Échéancier : non défini.", "جدول الأداء : غير محدد."]
+  ]) {
+    words.set(label, arabic);
+  }
+  return words;
+}
+const ARABIC_WORDS = arabicWords();
+
+// A word the copy prints of its own, in the document's language.
+function say(french) {
+  if (!rtl) {
+    return french;
+  }
+  const exact = ARABIC_WORDS.get(french);
+  if (exact) {
+    return exact;
+  }
+  // « TOTAL TVA 20 % », « TVA 20 % »
+  const vat = /^(?:TOTAL )?TVA (\d+(?:[.,]\d+)?) %$/.exec(french);
+  return vat ? labels.totalTva(vat[1]) : french;
+}
+
+// « Référence devis: 170 — Référence facture: 80 » in the document's language.
+function sayReferences(text) {
+  if (!rtl || !text) {
+    return text;
+  }
+  return Object.entries(labels.references)
+    .sort((a, b) => b[0].length - a[0].length)
+    .reduce((line, [french, arabic]) => line.split(`${french}:`).join(`${arabic} :`), text);
+}
+
+function titleOf(type) {
+  return rtl ? labels.titles[type] ?? documentTitleFor(type) : documentTitleFor(type);
+}
+
+function numberWord() {
+  return rtl ? labels.number : "N°";
+}
+
+function amountSentence(document) {
+  return rtl ? amountInWordsSentenceArabic(document) : amountInWordsSentence(document);
+}
+
 export async function renderHkidsDocx(document) {
+  rtl = documentLanguage() === "ar";
+  labels = documentLabels(rtl ? "ar" : "fr");
   const zip = new yazl.ZipFile();
   const logoBytes = await extractLogoBytes();
   // The company's logo, PNG or JPEG, at its own proportions (the pilot's is
@@ -70,11 +147,11 @@ function createDocumentXml(document) {
   // An invoice discounted by a fixed amount states its lines in HT only, as its
   // PDF does: invoiceShowsLineTaxes says why.
   const htOnly = invoice && !invoiceShowsLineTaxes(document);
-  const headers = htOnly
+  const headers = (htOnly
     ? ["Désignation", "Qté", "Unité", "PU HT", "Total HT"]
     : invoice
       ? HKIDS_FIXED_IDENTITY.invoiceColumns
-      : ["Désignation", "Qté", "Prix unitaire HT", "Montant HT"];
+      : ["Désignation", "Qté", "Prix unitaire HT", "Montant HT"]).map(say);
   const rows = document.items.map((item) => tr(htOnly
     ? [
       item.designation,
@@ -106,31 +183,32 @@ function createDocumentXml(document) {
   // A discounted invoice states the gross, the rebate and the net, as the quote
   // does. Every figure is the engine's; an invoice without a rebate keeps its
   // three usual rows.
-  const discountLabel = invoiceDiscountLabel(document);
+  const discountLabel = invoiceDiscountLabel(document) && (rtl ? labels.discount(invoiceDiscountLabel(document)) : invoiceDiscountLabel(document));
   const totalRows = discountLabel
     ? [
-      ["TOTAL BRUT HT", formatMoney(document.totals.totalBrutHt)],
+      [say("TOTAL BRUT HT"), formatMoney(document.totals.totalBrutHt)],
       [discountLabel, formatMoney(document.totals.totalDiscount)],
-      ["TOTAL NET HT", formatMoney(document.totals.totalHt)],
-      ["TOTAL TVA 20 %", formatMoney(document.totals.tva)],
-      ["TOTAL TTC", formatMoney(document.totals.totalTtc)]
+      [say("TOTAL NET HT"), formatMoney(document.totals.totalHt)],
+      [say("TOTAL TVA 20 %"), formatMoney(document.totals.tva)],
+      [say("TOTAL TTC"), formatMoney(document.totals.totalTtc)]
     ]
     : [
-      ["TOTAL HT", formatMoney(document.totals.totalHt)],
-      ["TOTAL TVA 20 %", formatMoney(document.totals.tva)],
-      ["TOTAL TTC", formatMoney(document.totals.totalTtc)]
+      [say("TOTAL HT"), formatMoney(document.totals.totalHt)],
+      [say("TOTAL TVA 20 %"), formatMoney(document.totals.tva)],
+      [say("TOTAL TTC"), formatMoney(document.totals.totalTtc)]
     ];
   const totals = totalRows.map((row, index) => tr(row, { bold: index === totalRows.length - 1 })).join("");
 
-  const objectLine = document.object ? p(`Objet : ${document.object}`) : "";
-  const noteLine = document.note ? p(`Note : ${document.note}`) : "";
+  const objectLine = document.object ? p(`${say("Objet")} : ${document.object}`) : "";
+  const noteLine = document.note ? p(`${say("Note")} : ${document.note}`) : "";
   if (document.documentType === HKIDS_DOCUMENT_TYPES.PURCHASE_ORDER) {
     return wrapDocument(purchaseOrderBody(document, { headers, rows, totals, objectLine, noteLine }));
   }
   const settlement = SETTLEMENT_WORDING[document.documentType];
+  const method = rtl ? labels.method(document.payment.method) : document.payment.method;
   const paymentLines = settlement
-    ? [p(`${amountInWordsSentence(document)}.`), p(settlement.title, { bold: true }), p(`${settlement.method} : ${document.payment.method}`), noteLine]
-    : [p("MENTIONS", { bold: true }), noteLine, p(`Moyen de paiement : ${document.payment.method}`), p(`Conditions de règlement : ${document.payment.terms}`)];
+    ? [p(`${amountSentence(document)}.`), p(say(settlement.title), { bold: true }), p(`${say(settlement.method)} : ${method}`), noteLine]
+    : [p(say("MENTIONS"), { bold: true }), noteLine, p(`${say("Moyen de paiement")} : ${method}`), p(`${say("Conditions de règlement")} : ${document.payment.terms}`)];
   if (invoiceBankLine(document)) {
     paymentLines.push(p(invoiceBankLine(document)));
   }
@@ -140,10 +218,10 @@ function createDocumentXml(document) {
     p(HKIDS_FIXED_IDENTITY.companyName, { bold: true, align: "right" }),
     p(HKIDS_FIXED_IDENTITY.addressLines.join(" "), { align: "right" }),
     ...HKIDS_FIXED_IDENTITY.contactLines.map((line) => p(line, { align: "right" })),
-    p(`${documentTitleFor(document.documentType)} N° ${document.documentNumber}`, { bold: true, size: 34 }),
-    p(`Date : ${displayDate(document.date)}`),
-    referenceLabelFor(document) ? p(referenceLabelFor(document)) : "",
-    p("Adressé à :", { bold: true }),
+    p(`${titleOf(document.documentType)} ${numberWord()} ${document.documentNumber}`, { bold: true, size: 34 }),
+    p(`${say("Date")} : ${displayDate(document.date)}`),
+    referenceLabelFor(document) ? p(sayReferences(referenceLabelFor(document))) : "",
+    p(say("Adressé à :"), { bold: true }),
     p(document.client.name),
     p(document.client.address),
     objectLine,
@@ -163,29 +241,30 @@ function createDocumentXml(document) {
 function createReceiptBody(document) {
   const rows = document.items.map((item) => tr([item.designation, formatMoney(item.amountHt)])).join("");
   const settlement = SETTLEMENT_WORDING[document.documentType];
+  const closing = labels.closing[document.documentType];
   return [
     p(HKIDS_FIXED_IDENTITY.legalLine, { align: "center", size: 15 }),
     logo(),
     p(HKIDS_FIXED_IDENTITY.companyName, { bold: true, align: "right" }),
     p(HKIDS_FIXED_IDENTITY.addressLines.join(" "), { align: "right" }),
     ...HKIDS_FIXED_IDENTITY.contactLines.map((line) => p(line, { align: "right" })),
-    p(`${documentTitleFor(document.documentType)} N° ${document.documentNumber}`, { bold: true, size: 34 }),
-    document.object ? p(`Objet : ${document.object}`) : "",
-    p(`Date : ${displayDate(document.date)}`),
-    referenceLabelFor(document) ? p(referenceLabelFor(document)) : "",
-    p("Adressé à :", { bold: true }),
+    p(`${titleOf(document.documentType)} ${numberWord()} ${document.documentNumber}`, { bold: true, size: 34 }),
+    document.object ? p(`${say("Objet")} : ${document.object}`) : "",
+    p(`${say("Date")} : ${displayDate(document.date)}`),
+    referenceLabelFor(document) ? p(sayReferences(referenceLabelFor(document))) : "",
+    p(say("Adressé à :"), { bold: true }),
     p(document.client.name),
     p(document.client.address),
-    table(tr(["Désignation", "Montant"], { bold: true, shade: "7FA696", white: true }) + rows),
+    table(tr(["Désignation", "Montant"].map(say), { bold: true, shade: "7FA696", white: true }) + rows),
     p(""),
-    table(tr(["MONTANT REÇU", formatMoney(document.totals.totalTtc)], { bold: true })),
-    p(`${amountInWordsSentence(document)}.`),
-    p(settlement.title, { bold: true }),
-    p(`${settlement.method} : ${document.payment.method}`),
-    document.note ? p(`Note : ${document.note}`) : "",
-    p("POUR ACQUIT", { bold: true }),
-    p(`Reçu par ${HKIDS_FIXED_IDENTITY.signatureName} — Nom, signature et cachet :`),
-    p(`Versé par le client — Nom : ${document.client.name} — Signature :`),
+    table(tr([say("MONTANT REÇU"), formatMoney(document.totals.totalTtc)], { bold: true })),
+    p(`${amountSentence(document)}.`),
+    p(say(settlement.title), { bold: true }),
+    p(`${say(settlement.method)} : ${rtl ? labels.method(document.payment.method) : document.payment.method}`),
+    document.note ? p(`${say("Note")} : ${document.note}`) : "",
+    p(say("POUR ACQUIT"), { bold: true }),
+    p(rtl ? `${closing.left(HKIDS_FIXED_IDENTITY.signatureName)} — ${labels.name} ${closing.leftSign}` : `Reçu par ${HKIDS_FIXED_IDENTITY.signatureName} — Nom, signature et cachet :`),
+    p(rtl ? `${closing.right} — ${labels.name} ${document.client.name} — ${closing.rightSign}` : `Versé par le client — Nom : ${document.client.name} — Signature :`),
     p(HKIDS_FIXED_IDENTITY.footerMention, { size: 17 }),
     p(HKIDS_FIXED_IDENTITY.privacyMention, { size: 14 })
   ].join("");
@@ -196,31 +275,32 @@ function createReceiptBody(document) {
 function purchaseOrderBody(document, { headers, rows, totals, objectLine, noteLine }) {
   const specifications = document.specifications ?? [];
   const instalments = document.payment.instalments ?? [];
+  const closing = labels.closing[document.documentType];
   return [
     logo(),
     p(HKIDS_FIXED_IDENTITY.companyName, { bold: true, align: "right" }),
     ...HKIDS_FIXED_IDENTITY.addressLines.map((line) => p(line, { align: "right" })),
     ...HKIDS_FIXED_IDENTITY.contactLines.map((line) => p(line, { align: "right" })),
-    p(`${documentTitleFor(document.documentType)} N° ${document.documentNumber}`, { bold: true, size: 34 }),
+    p(`${titleOf(document.documentType)} ${numberWord()} ${document.documentNumber}`, { bold: true, size: 34 }),
     objectLine,
-    p(`Date : ${displayDate(document.date)}`),
-    referenceLabelFor(document) ? p(referenceLabelFor(document)) : "",
-    p("Adressé à :", { bold: true }),
+    p(`${say("Date")} : ${displayDate(document.date)}`),
+    referenceLabelFor(document) ? p(sayReferences(referenceLabelFor(document))) : "",
+    p(say("Adressé à :"), { bold: true }),
     p(document.client.name),
     p(document.client.address),
     table(tr(headers, { bold: true, shade: "7FA696", white: true }) + rows),
     p(""),
     table(totals),
     ...(specifications.length > 0
-      ? [p("CARACTÉRISTIQUES ET FINITIONS", { bold: true }), ...specifications.map((line) => p(`• ${line}`))]
+      ? [p(say("CARACTÉRISTIQUES ET FINITIONS"), { bold: true }), ...specifications.map((line) => p(`• ${line}`))]
       : []),
-    p("CONDITIONS DE RÈGLEMENT", { bold: true }),
-    ...instalments.map((instalment) => p(`${instalment.percent} % ${instalment.due} : ${formatMoney(instalment.amount)}.`)),
-    document.payment.method ? p(`Moyen de paiement : ${document.payment.method}`) : "",
+    p(say("CONDITIONS DE RÈGLEMENT"), { bold: true }),
+    ...instalments.map((instalment) => p(`${instalment.percent} % ${rtl ? labels.due(instalment.due) : instalment.due} : ${formatMoney(instalment.amount)}.`)),
+    document.payment.method ? p(`${say("Moyen de paiement")} : ${rtl ? labels.method(document.payment.method) : document.payment.method}`) : "",
     noteLine,
-    p("BON POUR ACCORD", { bold: true }),
-    p(`Pour ${HKIDS_FIXED_IDENTITY.signatureName} — Nom, signature et cachet :`),
-    p(`Le client — Nom : ${document.client.name} — Signature :`),
+    p(say("BON POUR ACCORD"), { bold: true }),
+    p(rtl ? `${closing.left(HKIDS_FIXED_IDENTITY.signatureName)} — ${labels.name} ${closing.leftSign}` : `Pour ${HKIDS_FIXED_IDENTITY.signatureName} — Nom, signature et cachet :`),
+    p(rtl ? `${closing.right} — ${labels.name} ${document.client.name} — ${closing.rightSign}` : `Le client — Nom : ${document.client.name} — Signature :`),
     p(HKIDS_FIXED_IDENTITY.footerMention, { size: 17 }),
     p(HKIDS_FIXED_IDENTITY.privacyMention, { size: 14 }),
     p(HKIDS_FIXED_IDENTITY.legalLine, { size: 15 })
@@ -241,17 +321,17 @@ function createQuoteBody(document) {
 
   const rows = view.lines.map((item) => tr([...item.cells])).join("");
   const totals = view.totalRows
-    .map((row, index) => tr([...row], { bold: index === view.totalRows.length - 1 }))
+    .map((row, index) => tr([rtl && /^REMISE\b/.test(row[0]) ? labels.discount(row[0]) : say(row[0]), ...row.slice(1)], { bold: index === view.totalRows.length - 1 }))
     .join("");
 
   const scheduleBlock = view.scheduleAvailable
     ? table(
-      tr(["Part", "Condition", "Montant TTC"], { bold: true, shade: "7FA696", white: true })
-      + view.installments.map((installment) => tr([...installment.cells])).join("")
+      tr(["Part", "Condition", "Montant TTC"].map(say), { bold: true, shade: "7FA696", white: true })
+      + view.installments.map((installment) => tr(rtl ? [installment.cells[0], labels.due(installment.cells[1]), installment.cells[2]] : [...installment.cells])).join("")
     )
     // Not filled in with the standard plan: a schedule nobody chose is not a
     // schedule.
-    : p("Échéancier : non défini.");
+    : p(say("Échéancier : non défini."));
 
   return [
     p(view.issuer.legalLine, { align: "center", size: 15 }),
@@ -261,18 +341,18 @@ function createQuoteBody(document) {
     ...view.issuer.contactLines.map((line) => p(line, { align: "right" })),
     // An assigned number is part of the title; the register's sentence for a
     // number not given yet keeps a line of its own.
-    p(view.numberAssigned ? `${view.title} N° ${view.numberText}` : view.title, { bold: true, size: 34 }),
-    view.numberAssigned ? "" : p(`N° : ${view.numberText}`),
-    p(`Date : ${view.dateText}`),
-    p("Adressé à :", { bold: true }),
+    p(view.numberAssigned ? `${titleOf(view.documentType)} ${numberWord()} ${view.numberText}` : titleOf(view.documentType), { bold: true, size: 34 }),
+    view.numberAssigned ? "" : p(`${numberWord()} : ${view.numberText}`),
+    p(`${say("Date")} : ${view.dateText}`),
+    p(say("Adressé à :"), { bold: true }),
     p(view.client.name),
     p(view.client.address),
-    table(tr([...view.columns], { bold: true, shade: "7FA696", white: true }) + rows),
+    table(tr(view.columns.map(say), { bold: true, shade: "7FA696", white: true }) + rows),
     p(""),
     table(totals),
     p(""),
-    p("CONDITIONS DE RÈGLEMENT", { bold: true }),
-    p(`Moyen de paiement : ${view.paymentMethod}`),
+    p(say("CONDITIONS DE RÈGLEMENT"), { bold: true }),
+    p(`${say("Moyen de paiement")} : ${rtl ? labels.method(view.paymentMethod) : view.paymentMethod}`),
     p(view.paymentTerms),
     scheduleBlock,
     p(view.footerMention, { size: 17 }),
@@ -296,7 +376,7 @@ function createGoodsOnlyDeliveryNoteBody(document) {
   // Only the references the document holds. None is invented, and a missing one
   // prints nothing rather than an empty label.
   const references = deliveryNoteReferences(document)
-    .map((reference) => p(`${reference.label} : ${reference.value}`))
+    .map((reference) => p(`${rtl ? labels.references[reference.label] ?? reference.label : reference.label} : ${reference.value}`))
     .join("");
 
   return [
@@ -305,12 +385,12 @@ function createGoodsOnlyDeliveryNoteBody(document) {
     p(HKIDS_FIXED_IDENTITY.companyName, { bold: true, align: "right" }),
     p(HKIDS_FIXED_IDENTITY.addressLines.join(" "), { align: "right" }),
     ...HKIDS_FIXED_IDENTITY.contactLines.map((line) => p(line, { align: "right" })),
-    p(`${documentTitleFor(document.documentType)} N° ${document.documentNumber}`, { bold: true, size: 34 }),
-    p("Adressé à :", { bold: true }),
+    p(`${titleOf(document.documentType)} ${numberWord()} ${document.documentNumber}`, { bold: true, size: 34 }),
+    p(say("Adressé à :"), { bold: true }),
     p(document.client.name),
     p(document.client.address),
     references,
-    table(tr(["Désignation", "Qté", "Unité"], { bold: true, shade: "7FA696", white: true }) + rows),
+    table(tr(["Désignation", "Qté", "Unité"].map(say), { bold: true, shade: "7FA696", white: true }) + rows),
     p(""),
     // Written exactly as the document carries it: a delivery nobody has
     // scheduled reads "Date de livraison : à définir".
@@ -321,13 +401,23 @@ function createGoodsOnlyDeliveryNoteBody(document) {
 }
 
 function p(text = "", { bold = false, align = null, size = 20 } = {}) {
-  const b = bold ? "<w:b/>" : "";
-  const jc = align ? `<w:pPr><w:jc w:val="${align}"/></w:pPr>` : "";
-  return `<w:p>${jc}<w:r><w:rPr>${b}<w:sz w:val="${size}"/><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr><w:t>${escapeXml(text)}</w:t></w:r></w:p>`;
+  const pPr = rtl || align ? `<w:pPr>${rtl ? "<w:bidi/>" : ""}${align ? `<w:jc w:val="${align}"/>` : ""}</w:pPr>` : "";
+  return `<w:p>${pPr}<w:r>${runProperties({ bold, size })}<w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`;
+}
+
+// A run's look; in Arabic its complex-script font, size and weight too, and
+// « rtl » so Word lays it right to left.
+function runProperties({ bold = false, size = null, white = false } = {}) {
+  const b = bold ? `<w:b/>${rtl ? "<w:bCs/>" : ""}` : "";
+  const color = white ? '<w:color w:val="FFFFFF"/>' : "";
+  const sz = size ? `<w:sz w:val="${size}"/>${rtl ? `<w:szCs w:val="${size}"/>` : ""}` : "";
+  const fonts = rtl ? '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>' : '<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>';
+  const direction = rtl ? '<w:rtl/><w:lang w:bidi="ar-MA"/>' : "";
+  return `<w:rPr>${fonts}${b}${color}${sz}${direction}</w:rPr>`;
 }
 
 function table(rows) {
-  return `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders><w:top w:val="single" w:sz="6" w:space="0" w:color="D9D9D9"/><w:left w:val="single" w:sz="6" w:space="0" w:color="D9D9D9"/><w:bottom w:val="single" w:sz="6" w:space="0" w:color="D9D9D9"/><w:right w:val="single" w:sz="6" w:space="0" w:color="D9D9D9"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="E7E7E7"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="E7E7E7"/></w:tblBorders></w:tblPr>${rows}</w:tbl>`;
+  return `<w:tbl><w:tblPr>${rtl ? "<w:bidiVisual/>" : ""}<w:tblW w:w="0" w:type="auto"/><w:tblBorders><w:top w:val="single" w:sz="6" w:space="0" w:color="D9D9D9"/><w:left w:val="single" w:sz="6" w:space="0" w:color="D9D9D9"/><w:bottom w:val="single" w:sz="6" w:space="0" w:color="D9D9D9"/><w:right w:val="single" w:sz="6" w:space="0" w:color="D9D9D9"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="E7E7E7"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="E7E7E7"/></w:tblBorders></w:tblPr>${rows}</w:tbl>`;
 }
 
 function tr(values, { bold = false, shade = null, white = false } = {}) {
@@ -335,10 +425,8 @@ function tr(values, { bold = false, shade = null, white = false } = {}) {
 }
 
 function tc(value, { bold = false, shade = null, white = false, align = "left" } = {}) {
-  const b = bold ? "<w:b/>" : "";
   const shd = shade ? `<w:shd w:fill="${shade}"/>` : "";
-  const color = white ? '<w:color w:val="FFFFFF"/>' : "";
-  return `<w:tc><w:tcPr><w:tcW w:w="2300" w:type="dxa"/>${shd}</w:tcPr><w:p><w:pPr><w:jc w:val="${align}"/></w:pPr><w:r><w:rPr>${b}${color}<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr><w:t>${escapeXml(value)}</w:t></w:r></w:p></w:tc>`;
+  return `<w:tc><w:tcPr><w:tcW w:w="2300" w:type="dxa"/>${shd}</w:tcPr><w:p><w:pPr>${rtl ? "<w:bidi/>" : ""}<w:jc w:val="${align}"/></w:pPr><w:r>${runProperties({ bold, white })}<w:t xml:space="preserve">${escapeXml(value)}</w:t></w:r></w:p></w:tc>`;
 }
 
 function logo() {
@@ -365,7 +453,7 @@ function documentRels() {
 }
 
 function stylesXml() {
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="20"/></w:rPr></w:style></w:styles>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>${rtl ? "<w:pPr><w:bidi/></w:pPr>" : ""}<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="20"/><w:szCs w:val="20"/>${rtl ? '<w:lang w:bidi="ar-MA"/>' : ""}</w:rPr></w:style></w:styles>`;
 }
 
 function displayDate(value) {

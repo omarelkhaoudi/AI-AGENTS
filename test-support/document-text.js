@@ -111,6 +111,11 @@ function zipEntries(bytes) {
   return entries;
 }
 
+// The XML of the body of a Word file, as written.
+export function docxDocumentXml(bytes) {
+  return zipEntries(bytes).find((entry) => entry.name === "word/document.xml")?.read() ?? "";
+}
+
 // The text of the body, the headers, the footers and the properties.
 export function docxText(bytes) {
   return zipEntries(bytes)

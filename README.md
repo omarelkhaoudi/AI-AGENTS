@@ -1033,9 +1033,13 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
   et les dates se lisent de gauche à droite. Une police arabe est nécessaire :
   Arial sur Windows, DejaVu Sans dans l'image Docker (`fonts-dejavu-core`) ;
   sans elle, le document n'est pas émis et l'erreur le dit
-  (`DOCUMENT_FONT_ARABIC_MISSING`). Limites : le reçu et l'avoir en arabe
-  donnent la somme en chiffres (en lettres seulement en français) ; la copie
-  Word reste en français.
+  (`DOCUMENT_FONT_ARABIC_MISSING`). Le reçu et l'avoir en arabe écrivent la
+  somme en lettres arabes (`amountInArabicWords`, « ألف ومائتا درهم »,
+  « أربعة آلاف وخمسمائة درهم », le nom de la monnaie accordé au nombre : un,
+  deux, de 3 à 10, de 11 à 99, au-delà ; en dirhams, euros ou dollars). La
+  copie Word suit la langue du PDF : en arabe, mêmes libellés, paragraphes,
+  textes et tableaux de droite à gauche (`w:bidi`, `w:rtl`, `w:bidiVisual`),
+  police Arial pour l'arabe.
 - **Le kit de marque** (panneau « Kit de marque » de la même vue,
   `data/kit-marque.json`, en base comme les autres carnets) : le ton, ce
   qu'il faut éviter, les mentions à porter, les hashtags de la marque (15 au

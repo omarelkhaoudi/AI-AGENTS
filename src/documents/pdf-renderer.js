@@ -21,7 +21,7 @@ import {
   purchaseOrderQuoteReference,
   settlementReferences
 } from "./hkids-template.js";
-import { amountInWords } from "./amount-in-words.js";
+import { amountInArabicWords, amountInWords } from "./amount-in-words.js";
 import { hasArabic, visualRuns } from "./arabic-text.js";
 import { documentLabels } from "./document-labels.js";
 import { documentCurrency } from "../company/company-profile.js";
@@ -603,7 +603,7 @@ function drawReceivedAmount(w, document) {
 }
 
 function drawAmountInWords(w, document) {
-  const lines = w.wrap(`${w.rtl ? amountInFiguresArabic(document) : amountInWordsSentence(document)}.`, R - L, 9);
+  const lines = w.wrap(`${w.rtl ? amountInWordsSentenceArabic(document) : amountInWordsSentence(document)}.`, R - L, 9);
   w.ensure(lines.length * 14 + 10);
   lines.forEach((line, index) => w.text(line, L, w.y + index * 14, { size: 9 }));
   w.y += lines.length * 14 + 12;
@@ -617,11 +617,12 @@ export function amountInWordsSentence(document) {
   return `Arrêté ${subject} à la somme de : ${words.charAt(0).toUpperCase()}${words.slice(1)}${document.documentType === HKIDS_DOCUMENT_TYPES.CREDIT_NOTE ? " toutes taxes comprises" : ""}`;
 }
 
-// The sentence of a receipt or a credit note in Arabic: the sum in figures
-// (written out in words only in French).
-function amountInFiguresArabic(document) {
+// The same sentence in Arabic, the sum written out in Arabic words: « حُدد
+// هذا الوصل في مبلغ : ألف ومائتا درهم ». Shared with the Word copy.
+export function amountInWordsSentenceArabic(document) {
   const subject = document.documentType === HKIDS_DOCUMENT_TYPES.CREDIT_NOTE ? "حُدد هذا الإشعار في مبلغ" : "حُدد هذا الوصل في مبلغ";
-  return `${subject} : ${formatMoney(document.totals.totalTtc)}${document.documentType === HKIDS_DOCUMENT_TYPES.CREDIT_NOTE ? " مع احتساب الرسوم" : ""}`;
+  const words = amountInArabicWords(document.totals.totalTtc, documentCurrency().ar);
+  return `${subject} : ${words}${document.documentType === HKIDS_DOCUMENT_TYPES.CREDIT_NOTE ? " مع احتساب الرسوم" : ""}`;
 }
 
 // What a delivery note with no price says instead of amounts: the documents

@@ -1,4 +1,5 @@
-import { calculateDocumentTotals, DEFAULT_TVA_RATE } from "./document-calculations.js";
+import { calculateDocumentTotals } from "./document-calculations.js";
+import { defaultVatRate } from "../company/company-profile.js";
 import {
   validateDeliveryNoteMatchesOrder,
   validateInvoiceMatchesQuote
@@ -146,7 +147,8 @@ export function createDocumentBundle({
   client = {},
   project = {},
   items = [],
-  tvaRate = DEFAULT_TVA_RATE,
+  // The company's default rate (its sheet), 20 % for H-KIDS.
+  tvaRate = defaultVatRate(),
   discount = null,
   paymentScheduleRuleId = null,
   paymentScheduleParts = null,

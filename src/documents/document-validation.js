@@ -14,7 +14,8 @@ import {
   isDeliveryNoteProfile,
   requiredFieldsFor
 } from "./document-schema.js";
-import { COMPANY, isPilotCompany } from "../company/company-profile.js";
+import { COMPANY, defaultVatRate, isPilotCompany } from "../company/company-profile.js";
+import { percentOfRate } from "../company/currency.js";
 import { computeInstalments, parseReferenceImage, purchaseOrderPaymentPlan } from "./purchase-order.js";
 import {
   SUPPORTED_PAYMENT_PLANS,
@@ -75,7 +76,7 @@ export function normalizeDocumentInput(input = {}) {
   // is handed.
   const tvaRate = documentType === HKIDS_DOCUMENT_TYPES.PAYMENT_RECEIPT
     ? PAYMENT_RECEIPT_TVA_RATE
-    : input.tvaRate === undefined ? 0.2 : Number(input.tvaRate);
+    : input.tvaRate === undefined ? defaultVatRate() : Number(input.tvaRate);
   const normalizeLine = carriesPricing(documentType, deliveryNoteProfile)
     ? normalizePricedLine
     : normalizeDeliveredLine;
@@ -205,6 +206,11 @@ export function validateAndPrepareDocument(input = {}, { requireConfirmation = f
     validateSettlement(document, errors);
   } else {
     validatePayment(document.payment, errors, { subscription: isSubscriptionInvoice(document) });
+  }
+
+  // Only the VAT rates of the company's sheet; a receipt carries none.
+  if (document.documentType !== HKIDS_DOCUMENT_TYPES.PAYMENT_RECEIPT && COMPANY.vatRates?.length && !COMPANY.vatRates.includes(percentOfRate(document.tvaRate))) {
+    errors.push(error("tvaRate", "TVA_RATE_NOT_ALLOWED", `TVA de ${percentOfRate(document.tvaRate)} % : la fiche de l'entreprise n'accepte que ${COMPANY.vatRates.map((rate) => `${rate} %`).join(", ")}.`));
   }
 
   const calculated = recalculate(document);

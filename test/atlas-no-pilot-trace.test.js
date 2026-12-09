@@ -23,6 +23,8 @@ const ATLAS = {
   COMPANY_ACTIVITY: "fabrication et pose de menuiserie aluminium",
   COMPANY_LEADERS: "Sara Benali",
   COMPANY_PAYMENT_PLANS: "50 % à la commande ; 50 % à la livraison",
+  COMPANY_CURRENCY: "MAD",
+  COMPANY_VAT_RATES: "20",
   COMPANY_SETTINGS_PATH: "C:/nonexistent/entreprise.json",
   PILOT_INSTANCE: ""
 };

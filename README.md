@@ -923,6 +923,19 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
 - **Le logo** : PNG ou JPEG, 1 Mo au plus, 80 × 40 pixels au moins ; le vrai
   type est vérifié, pas le nom du fichier. Il est gardé à côté de la fiche
   (`data/entreprise-logo.png` ou `.jpg`) et imprimé à ses proportions.
+- **La devise et la TVA** (partie « Règles de vente ») : la devise des
+  documents (dirham, euro ou dollar américain) et les taux de TVA acceptés, le
+  premier étant celui par défaut (par exemple « 20, 14, 10, 7, 0 »). Ils
+  peuvent aussi venir de l'installation (`COMPANY_CURRENCY`,
+  `COMPANY_VAT_RATES`, ou `--currency` et `--vat-rates` de
+  `scripts/tenant.sh`). Sans eux, aucun document n'est émis : l'aperçu dit
+  « devise » et « taux de TVA » parmi ce qui manque. Un document à un taux
+  que la fiche n'accepte pas est refusé (`TVA_RATE_NOT_ALLOWED`) ; les
+  montants s'impriment avec le symbole de la devise, et les sommes en lettres
+  (reçus, avoirs) dans ses mots (« un million d'euros »). H-KIDS garde le
+  dirham et 20 %. Les pages du cockpit et les textes des agents affichent
+  encore « DH » ; le franc CFA et le dinar tunisien attendent leur propre
+  arrondi (0 et 3 décimales).
 - **L'identité visuelle des documents** : une couleur secondaire, une police
   (sans empattement, Arial ou Liberation Sans ; avec empattement, Times New
   Roman ou Liberation Serif, installée dans l'image Docker) et un cachet,

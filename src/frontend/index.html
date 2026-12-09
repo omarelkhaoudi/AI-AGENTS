@@ -691,6 +691,10 @@
               <legend>Règles de vente</legend>
               <label class="wide">Échéanciers de paiement <small>un par ligne, le premier est le standard ; chaque échéance avec ce qui la déclenche : à la commande, avant livraison, à la livraison, après installation. Exemple : 50 % à la commande ; 50 % à la livraison</small><textarea name="paymentPlans" rows="5" maxlength="1200"></textarea></label>
               <p class="wide company-plans-note" id="company-plans-note"></p>
+              <label>Devise des documents <small>obligatoire pour émettre</small>
+                <select name="currency"><option value="">À choisir</option><option value="MAD">Dirham marocain (DH)</option><option value="EUR">Euro (€)</option><option value="USD">Dollar américain ($)</option></select>
+              </label>
+              <label>Taux de TVA (%) <small>séparés par des virgules ; le premier est celui par défaut. Exemple : 20, 14, 10, 7, 0</small><input name="vatRates" maxlength="60" inputmode="decimal"></label>
               <p class="wide muted text-[12.5px]">La validité des devis et la remise maximale se règlent dans <b>Règles commerciales</b> (vue Amélioration).</p>
             </fieldset>
             <fieldset data-confidential>

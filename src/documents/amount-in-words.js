@@ -76,14 +76,24 @@ export function integerInWords(value) {
 // 12500 → « douze mille cinq cents dirhams » ; 1250.5 → « mille deux cent
 // cinquante dirhams et cinquante centimes ».
 export function dirhamsInWords(value) {
+  return amountInWords(value);
+}
+
+const DIRHAM_WORDS = Object.freeze({ one: "dirham", many: "dirhams", cent: "centime", cents: "centimes" });
+
+// The same in the company's currency (src/company/currency.js): « douze mille
+// euros », « un million d'euros », « mille dollars et cinquante cents ».
+export function amountInWords(value, words = DIRHAM_WORDS) {
   const cents = Math.round(Math.abs(Number(value)) * 100);
   if (!Number.isFinite(cents)) {
     return "";
   }
-  const dirhams = Math.floor(cents / 100);
-  const centimes = cents % 100;
-  const main = `${integerInWords(dirhams)} dirham${dirhams > 1 ? "s" : ""}`;
-  // « un million de dirhams », « deux millions de dirhams ».
-  const withDe = dirhams > 0 && dirhams % 1_000_000 === 0 ? main.replace(/ dirham/, " de dirham") : main;
-  return centimes > 0 ? `${withDe} et ${integerInWords(centimes)} centime${centimes > 1 ? "s" : ""}` : withDe;
+  const units = Math.floor(cents / 100);
+  const rest = cents % 100;
+  const unit = units > 1 ? words.many : words.one;
+  // « un million de dirhams », « deux millions d'euros ».
+  const main = units > 0 && units % 1_000_000 === 0
+    ? `${integerInWords(units)} ${/^[aeiouyéèh]/i.test(words.many) ? "d'" : "de "}${words.many}`
+    : `${integerInWords(units)} ${unit}`;
+  return rest > 0 ? `${main} et ${integerInWords(rest)} ${rest > 1 ? words.cents : words.cent}` : main;
 }

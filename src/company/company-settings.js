@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DATA_DIR } from "../agent/json-book.js";
 import { PaymentPlanError, parsePaymentPlans, writePaymentPlans } from "./payment-plans.js";
+import { CURRENCIES, VatRatesError, readVatRates } from "./currency.js";
 
 // The company's own sheet, set by its direction in the cockpit (cahier des
 // charges plateforme, sections 4 to 6): its names, address, contacts, legal
@@ -30,7 +31,7 @@ const ADDRESS_LINE = 120;
 export const SETTING_FIELDS = Object.freeze([
   "name", "shortName", "addressLines", "city", "email", "phone", "website",
   "ice", "if", "rc", "patente", "cnss", "activity", "tagline", "footerMention", "leaders", "primaryColor",
-  "secondaryColor", "fontFamily", "stampMode",
+  "secondaryColor", "fontFamily", "stampMode", "currency", "vatRates",
   "paymentPlans", "bankName", "rib", "printBankOnInvoices"
 ]);
 // What only the direction reads: the bank details.
@@ -96,6 +97,23 @@ export const STAMP_MODES = Object.freeze({ aucun: "Aucun (signé à la main)", g
 
 // One field as typed, checked; "" clears it.
 function cleanField(field, value) {
+  if (field === "currency") {
+    const code = text(value).toUpperCase();
+    if (code !== "" && !Object.hasOwn(CURRENCIES, code)) {
+      throw new CompanySettingsError(`Devise inconnue : ${Object.values(CURRENCIES).map((currency) => currency.label).join(", ")}.`, "CURRENCY_INVALID", field);
+    }
+    return code;
+  }
+  if (field === "vatRates") {
+    try {
+      return readVatRates(value);
+    } catch (error) {
+      if (error instanceof VatRatesError) {
+        throw new CompanySettingsError(error.message, error.code, field);
+      }
+      throw error;
+    }
+  }
   if (field === "fontFamily" || field === "stampMode") {
     const choices = field === "fontFamily" ? FONT_FAMILIES : STAMP_MODES;
     const chosen = text(value);

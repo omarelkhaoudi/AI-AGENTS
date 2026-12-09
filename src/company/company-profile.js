@@ -1,5 +1,6 @@
 import { composeLegalLine, parseLegalLine, readSettingsFileSync } from "./company-settings.js";
 import { PAYMENT_CONDITION_WORDS, parsePaymentPlans } from "./payment-plans.js";
+import { currencyOf, rateOfPercent, readVatRates } from "./currency.js";
 
 // The company a cockpit works for. Each company of the SaaS has its own
 // instance (deploy/tenants/). Its identity comes from that instance's
@@ -24,6 +25,9 @@ export const PILOT_COMPANY = Object.freeze({
   // The line above the signatures of a quote, an order, a delivery note.
   tagline: "H-KIDS – Mobilier et aménagement sur mesure pour enfants.",
   leaders: Object.freeze(["Hiba", "Omar"]),
+  // Its documents are in dirhams, at 20 % of VAT.
+  currency: "MAD",
+  vatRates: Object.freeze([20]),
   // What every commercial proposal must respect. The payment schedules here
   // are also the ones the documents accept.
   commercialRules: "Règles commerciales H KIDS à respecter dans toute proposition : échéanciers approuvés uniquement — 60 % à la commande / 20 % avant livraison / 20 % après installation (standard) ; en exception 50/30/20, 40/40/20 ou 100 % à la commande ; 50/50 seulement sur un bon de commande. Aucun autre échéancier. Toute remise ou promotion est soumise à la validation de la direction."
@@ -72,8 +76,20 @@ export function loadCompanyProfile(env = process.env) {
     leaders: Object.freeze(list(read(env, "COMPANY_LEADERS"))),
     // Null: the pilot's plans (60/20/20 and its exceptions).
     paymentPlans: plans,
-    commercialRules: read(env, "COMPANY_RULES") || rulesText(name, plans)
+    commercialRules: read(env, "COMPANY_RULES") || rulesText(name, plans),
+    // Empty when not given: its sheet must then say them before a document
+    // is issued.
+    currency: currencyOf(read(env, "COMPANY_CURRENCY")) ? read(env, "COMPANY_CURRENCY").toUpperCase() : "",
+    vatRates: Object.freeze(vatRatesOf(read(env, "COMPANY_VAT_RATES")))
   });
+}
+
+function vatRatesOf(value) {
+  try {
+    return readVatRates(value);
+  } catch {
+    return [];
+  }
 }
 
 function tagline(shortName, activity) {
@@ -132,10 +148,13 @@ export function profileWithSettings(base, settings = {}) {
     stampMode: given("stampMode") || "aucun",
     stampFile: settings.cachet?.file ?? null,
     signatureFile: settings.signature?.file ?? null,
+    // The currency and the VAT rates of its documents (the first the default).
+    currency: given("currency") || base.currency || "",
+    vatRates: Object.freeze([...(given("vatRates")?.length ? given("vatRates") : base.vatRates ?? [])]),
     // The sheet changed something: the agents' texts, written for the pilot,
     // are told the company's own words. The look of the documents is no word
     // of theirs.
-    customized: Object.keys(fields).some((field) => !["secondaryColor", "fontFamily", "stampMode"].includes(field)),
+    customized: Object.keys(fields).some((field) => !["secondaryColor", "fontFamily", "stampMode", "currency", "vatRates"].includes(field)),
     pilot: PILOT_INSTANCE
   };
 }
@@ -258,11 +277,27 @@ export function missingForIssue(company = COMPANY) {
   if (!company.email && !company.phone) {
     missing.push("e-mail ou téléphone");
   }
+  if (!currencyOf(company.currency)) {
+    missing.push("devise");
+  }
+  if (!company.vatRates?.length) {
+    missing.push("taux de TVA");
+  }
   // The pilot's plans are its own: another company sets its plans first.
   if (company !== PILOT_COMPANY && company.pilot !== true && !company.paymentPlans) {
     missing.push(company.paymentPlansPending ? "échéanciers de paiement (enregistrés : redémarrer le cockpit pour les appliquer)" : "échéanciers de paiement");
   }
   return missing;
+}
+
+// The currency of the documents (the dirham until one is set), and the VAT
+// rate a document takes when it states none: the first of the company's.
+export function documentCurrency(company = COMPANY) {
+  return currencyOf(company.currency) ?? currencyOf("MAD");
+}
+
+export function defaultVatRate(company = COMPANY) {
+  return company.vatRates?.length ? rateOfPercent(company.vatRates[0]) : 0.2;
 }
 
 // « la direction (Hiba, Omar) », or « la direction » when no name is given.

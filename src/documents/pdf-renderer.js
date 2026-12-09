@@ -19,7 +19,8 @@ import {
   purchaseOrderQuoteReference,
   settlementReferences
 } from "./hkids-template.js";
-import { dirhamsInWords } from "./amount-in-words.js";
+import { amountInWords } from "./amount-in-words.js";
+import { documentCurrency } from "../company/company-profile.js";
 import { computeInstalments, parseReferenceImage, purchaseOrderPaymentPlan } from "./purchase-order.js";
 
 // pdf-lib embeds a real font file, so rendering needs a .ttf that exists on the
@@ -505,7 +506,7 @@ function drawAmountInWords(w, document) {
 // the Word copy so both files say the same thing.
 export function amountInWordsSentence(document) {
   const subject = document.documentType === HKIDS_DOCUMENT_TYPES.CREDIT_NOTE ? "le présent avoir" : "le présent reçu";
-  const words = dirhamsInWords(document.totals.totalTtc);
+  const words = amountInWords(document.totals.totalTtc, documentCurrency());
   return `Arrêté ${subject} à la somme de : ${words.charAt(0).toUpperCase()}${words.slice(1)}${document.documentType === HKIDS_DOCUMENT_TYPES.CREDIT_NOTE ? " toutes taxes comprises" : ""}`;
 }
 
@@ -778,7 +779,7 @@ export function invoiceDiscountLabel(document) {
 }
 
 export function formatMoney(value) {
-  return `${formatMoneyNumber(value)} DH`;
+  return `${formatMoneyNumber(value)} ${documentCurrency().symbol}`;
 }
 
 function formatMoneyNumber(value) {

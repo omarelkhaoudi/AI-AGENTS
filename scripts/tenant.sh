@@ -9,6 +9,7 @@
 #        [--leaders="Sara"] [--activity="..."] [--address="ligne 1|ligne 2"] \
 #        [--email=...] [--phone=...] [--legal="ICE ... - RC ..."] \
 #        [--payment-plans="50 % à la commande ; 50 % à la livraison | 100 % à la commande"] \
+#        [--currency=MAD|EUR|USD] [--vat-rates="20,14,10"] \
 #        [--plan-label="Atelier"] [--max-users=5] [--max-agents=none] [--ai-budget=30]
 #                                           (an offer of the portal: its name and limits,
 #                                            « none » for no limit; scripts/provision.sh
@@ -129,7 +130,7 @@ create() {
     done
     echo "HKIDS_TEAM_TEMPLATE=$template"
     echo "COMPANY_NAME=$(quoted "$name")"
-    for pair in short-name:COMPANY_SHORT_NAME city:COMPANY_CITY leaders:COMPANY_LEADERS activity:COMPANY_ACTIVITY address:COMPANY_ADDRESS email:COMPANY_EMAIL phone:COMPANY_PHONE legal:COMPANY_LEGAL payment-plans:COMPANY_PAYMENT_PLANS; do
+    for pair in short-name:COMPANY_SHORT_NAME city:COMPANY_CITY leaders:COMPANY_LEADERS activity:COMPANY_ACTIVITY address:COMPANY_ADDRESS email:COMPANY_EMAIL phone:COMPANY_PHONE legal:COMPANY_LEGAL payment-plans:COMPANY_PAYMENT_PLANS currency:COMPANY_CURRENCY vat-rates:COMPANY_VAT_RATES; do
       value=$(option "${pair%%:*}" "$@")
       [ -z "$value" ] || echo "${pair#*:}=$(quoted "$value")"
     done

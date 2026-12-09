@@ -2448,7 +2448,7 @@ function renderCompany(data) {
       if (input?.type === "checkbox") {
         input.checked = value === true;
       } else if (input) {
-        input.value = Array.isArray(value) ? value.join(field === "leaders" ? ", " : "\n") : value ?? "";
+        input.value = Array.isArray(value) ? value.join(field === "leaders" || field === "vatRates" ? ", " : "\n") : value ?? "";
       }
     }
     companyColorPicker.value = /^#[0-9a-f]{6}$/i.test(data.profile.primaryColor ?? "") ? data.profile.primaryColor : "#80a697";
@@ -2492,7 +2492,7 @@ function renderCompany(data) {
 
 companyForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const fields = Object.fromEntries(["name", "shortName", "activity", "addressLines", "city", "phone", "email", "website", "ice", "if", "rc", "patente", "cnss", "tagline", "footerMention", "leaders", "primaryColor", "secondaryColor", "fontFamily", "stampMode", "paymentPlans", "bankName", "rib"]
+  const fields = Object.fromEntries(["name", "shortName", "activity", "addressLines", "city", "phone", "email", "website", "ice", "if", "rc", "patente", "cnss", "tagline", "footerMention", "leaders", "primaryColor", "secondaryColor", "fontFamily", "stampMode", "currency", "vatRates", "paymentPlans", "bankName", "rib"]
     .filter((field) => field in (companyShown ?? {}))
     .map((field) => [field, companyForm.elements[field].value.trim()]));
   if ("printBankOnInvoices" in (companyShown ?? {})) {
@@ -2500,6 +2500,10 @@ companyForm.addEventListener("submit", async (event) => {
   }
   fields.addressLines = fields.addressLines.split("\n").map((line) => line.trim()).filter(Boolean);
   fields.leaders = fields.leaders.split(",").map((name) => name.trim()).filter(Boolean);
+  // « 20, 14 » → [20, 14]; what is not a number goes as typed, for the server to say why.
+  if ("vatRates" in fields) {
+    fields.vatRates = fields.vatRates.split(/[\s,;]+/).filter(Boolean).map((rate) => (/^\d+(\.\d+)?%?$/.test(rate) ? Number(rate.replace("%", "")) : rate));
+  }
   // Only what was changed: a mention left as it was keeps following the name.
   const shown = companyShown ?? {};
   const changed = Object.fromEntries(Object.entries(fields).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(Array.isArray(shown[field]) || typeof shown[field] === "boolean" ? shown[field] : String(shown[field] ?? "").trim())));

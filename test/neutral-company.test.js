@@ -35,15 +35,15 @@ test("another company has no plan of the pilot and issues no document before set
   assert.deepEqual(seen.rules, []);
   assert.equal(seen.orderPlans, 0);
   assert.equal(seen.pilotOrderPlan, false, "the pilot's 50/50 is not theirs");
-  assert.deepEqual(seen.missing, ["échéanciers de paiement"]);
+  assert.deepEqual(seen.missing, ["devise", "taux de TVA", "échéanciers de paiement"], "its currency and VAT rates too");
 
   const own = asCompany(`
     const schedule = await import(${src("documents/payment-schedule.js")});
     const profile = await import(${src("company/company-profile.js")});
     console.log(JSON.stringify({ standard: schedule.STANDARD_PAYMENT_SCHEDULE_RULE_ID, missing: profile.missingForIssue() }));`,
-  { COMPANY_PAYMENT_PLANS: "50 % à la commande ; 50 % à la livraison" });
+  { COMPANY_PAYMENT_PLANS: "50 % à la commande ; 50 % à la livraison", COMPANY_CURRENCY: "MAD", COMPANY_VAT_RATES: "20" });
   assert.equal(own.standard, "plan-1-50-50");
-  assert.deepEqual(own.missing, [], "with its own plans, it issues");
+  assert.deepEqual(own.missing, [], "with its own plans, currency and rates, it issues");
 });
 
 test("the server writes the company's own name, never the pilot's", () => {

@@ -346,6 +346,18 @@ function subscriptionBook(book, clock, overrides) {
       });
     },
 
+    // The card payment page made for an issued invoice (integrations/stripe.js).
+    async setPaymentLink(slug, period, { sessionId, url, by = "direction" }) {
+      return book.change((state) => {
+        const invoice = findInvoice(state, slug, period);
+        if (invoice.status !== "emise") {
+          throw new SubscriptionError(invoice.status === "payee" ? "Cette facture est déjà payée." : "Émettre la facture avant d'en faire payer le montant.", invoice.status === "payee" ? "SUBSCRIPTION_ALREADY_PAID" : "SUBSCRIPTION_INVOICE_NOT_ISSUED");
+        }
+        invoice.paymentLink = { sessionId: text(sessionId), url: text(url), createdAt: clock().toISOString(), by: text(by) };
+        return Object.freeze({ ...invoice });
+      });
+    },
+
     // A reminder written by the direction (sent by e-mail or WhatsApp by hand).
     async noteReminder(slug, period, { step, by = "direction" }) {
       return book.change((state) => {
@@ -425,6 +437,7 @@ export function subscriptionOverview(state, today, settings = DEFAULT_SUBSCRIPTI
         number: invoice.number, date: invoice.date, dueDate: invoice.dueDate, totalTtc: invoice.totalTtc, daysLate: late,
         reminderDue: due.length > 0 ? Math.max(...due) : null,
         reminderText: reminderText({ client, invoice, late }),
+        paymentUrl: invoice.paymentLink?.url ?? null,
         remindersSent: invoice.reminders.map((entry) => entry.step)
       });
     })
@@ -463,7 +476,9 @@ export function subscriptionOverview(state, today, settings = DEFAULT_SUBSCRIPTI
 export function reminderText({ client, invoice, late }) {
   const amount = `${invoice.totalTtc.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/ | /g, " ")} DH TTC`;
   const name = client?.name ?? invoice.slug;
+  // With its card payment page, when one was made.
+  const card = invoice.paymentLink?.url ? ` Vous pouvez aussi la régler par carte : ${invoice.paymentLink.url}` : "";
   return late > 0
-    ? `Bonjour, sauf erreur de notre part, la facture n° ${invoice.number} du ${frenchDay(invoice.date)} (abonnement Director IA, ${monthLabel(invoice.period)}, ${amount}) reste impayée depuis le ${frenchDay(invoice.dueDate)}. Merci de procéder au virement ou de nous indiquer s'il a déjà été fait. Cordialement, H-KIDS.`
-    : `Bonjour, la facture n° ${invoice.number} de ${name} (abonnement Director IA, ${monthLabel(invoice.period)}, ${amount}) est à régler au plus tard le ${frenchDay(invoice.dueDate)}. Cordialement, H-KIDS.`;
+    ? `Bonjour, sauf erreur de notre part, la facture n° ${invoice.number} du ${frenchDay(invoice.date)} (abonnement Director IA, ${monthLabel(invoice.period)}, ${amount}) reste impayée depuis le ${frenchDay(invoice.dueDate)}. Merci de procéder au virement ou de nous indiquer s'il a déjà été fait.${card} Cordialement, H-KIDS.`
+    : `Bonjour, la facture n° ${invoice.number} de ${name} (abonnement Director IA, ${monthLabel(invoice.period)}, ${amount}) est à régler au plus tard le ${frenchDay(invoice.dueDate)}.${card} Cordialement, H-KIDS.`;
 }

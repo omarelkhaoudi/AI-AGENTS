@@ -2956,6 +2956,11 @@ saasBody.addEventListener("click", async (event) => {
       const paid = await postJson(`${saasInvoiceUrl(button)}/paid`, { paidOn: day.trim() });
       showToast(paid.portal?.changed ? "Paiement noté : l'entreprise est de nouveau active sur le portail." : "Paiement noté.");
     }
+    if (action === "card-link") {
+      const made = button.dataset.url ? { url: button.dataset.url } : await postJson(`${saasInvoiceUrl(button)}/payment-link`, {});
+      await globalThis.navigator?.clipboard?.writeText(made.url);
+      showToast(`Lien de paiement par carte copié${made.testMode ? " (mode test Stripe)" : ""} : envoyez-le au client. Payé, la facture se marque seule.`);
+    }
     if (action === "copy-reminder") {
       await globalThis.navigator?.clipboard?.writeText(button.dataset.text);
       await postJson(`${saasInvoiceUrl(button)}/reminder`, { step: button.dataset.step });
@@ -3011,14 +3016,14 @@ async function refreshSaas() {
       throw new Error((await response.json().catch(() => ({}))).error ?? "Impossible de charger les abonnements.");
     }
     const payload = await response.json();
-    renderSaas(payload.overview, { portalLinked: payload.portalLinked === true });
+    renderSaas(payload.overview, { portalLinked: payload.portalLinked === true, cardPayments: payload.cardPayments ?? null });
   } catch (error) {
     saasStats.innerHTML = "";
     saasBody.innerHTML = card("Abonnements indisponibles", escapeHtml(error.message), "warning");
   }
 }
 
-function renderSaas(overview, { portalLinked = false } = {}) {
+function renderSaas(overview, { portalLinked = false, cardPayments = null } = {}) {
   const toComplete = overview.clients.filter((client) => client.missing?.length > 0 && client.status !== "resilie");
   const pending = overview.toIssue.length + overview.unpaid.filter((invoice) => invoice.reminderDue !== null).length + overview.toSuspend.length + toComplete.length;
   saasCount.textContent = String(pending);
@@ -3070,6 +3075,7 @@ function renderSaas(overview, { portalLinked = false } = {}) {
           <p><strong>${escapeHtml(invoice.name)}</strong> : facture n° ${escapeHtml(invoice.number)} du ${formatIsoDay(invoice.date)}, ${escapeHtml(invoice.month)}, ${escapeHtml(formatDh(invoice.totalTtc))} TTC · ${invoice.daysLate > 0 ? `<strong>${invoice.daysLate} jour(s) de retard</strong>` : `à payer avant le ${formatIsoDay(invoice.dueDate)}`}${invoice.remindersSent.length > 0 ? ` · relancée ${invoice.remindersSent.map((day) => `J+${day}`).join(", ")}` : ""}</p>
           <div class="flex flex-wrap gap-2">
             <button type="button" data-saas-action="paid" ${data(invoice)}>${icon("check")}Virement reçu</button>
+            ${cardPayments ? `<button type="button" class="secondary" data-saas-action="card-link" ${invoice.paymentUrl ? `data-url="${escapeHtml(invoice.paymentUrl)}"` : ""} ${data(invoice)}>${icon("link")}${invoice.paymentUrl ? "Copier le lien de paiement par carte" : "Lien de paiement par carte"}${cardPayments.testMode ? " (test)" : ""}</button>` : ""}
             ${invoice.reminderDue !== null ? `<button type="button" class="secondary" data-saas-action="copy-reminder" data-step="${invoice.reminderDue}" data-text="${escapeHtml(invoice.reminderText)}" ${data(invoice)}>${icon("send")}Copier la relance J+${invoice.reminderDue}</button>` : ""}
           </div>
         </article>`).join("")));

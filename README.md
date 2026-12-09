@@ -841,6 +841,31 @@ Côté portail, `GET /api/billing/companies` et
 journal du portail (`billing_status_set`). L'émission des factures reste
 confirmée par la direction, une à une.
 
+**Le paiement par carte avec Stripe** (Lot 2, `src/integrations/stripe.js`) :
+la facture reste celle de H-KIDS, dans sa série ; Stripe encaisse seulement.
+
+- Dans la vue, chaque facture impayée a « Lien de paiement par carte »
+  (`POST /api/saas/invoices/<entreprise>/<mois>/payment-link`) : une page de
+  paiement Stripe Checkout au montant TTC exact, dont le lien est copié pour
+  être envoyé au client ; la relance prête à copier le porte aussi.
+- Payée, Stripe prévient `https://<cockpit>/webhooks/stripe` par un
+  événement qu'il signe (`checkout.session.completed`) : la facture est
+  marquée payée (« carte, Stripe pi_… »), une seule fois, et seulement au
+  montant exact de la facture (sinon le fil de l'équipe le signale et elle
+  reste impayée) ; une entreprise du portail redevient active, comme pour un
+  virement. Un événement mal signé ou vieux de plus de cinq minutes est
+  refusé.
+- Réglages dans `deploy/.env`, à mettre par la direction elle-même :
+  `STRIPE_SECRET_KEY` (`sk_test_…` pour essayer, `sk_live_…` pour de
+  vrai), `STRIPE_WEBHOOK_SECRET` (`whsec_…`, donné par Stripe quand on
+  déclare l'adresse `/webhooks/stripe`, événement
+  `checkout.session.completed`) et `STRIPE_CURRENCY` (`mad` par défaut).
+  Sans les deux premiers, il n'y a pas de paiement par carte et rien ne
+  change.
+- Stripe n'ouvre pas de compte à une société établie au Maroc : il faut une
+  société dans un pays qu'il accepte, et vérifier que la devise choisie y
+  est encaissable.
+
 ### Pack du comptable
 
 Chaque mois, la direction télécharge pour le comptable un seul fichier ZIP :

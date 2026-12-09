@@ -91,6 +91,7 @@ import { COMPANY_ROLE_LABELS, SCOPES as RIGHT_SCOPES, RightsError, MODULES as RI
 import { planRightsModules } from "../company/plans.js";
 import { createStorageMeter, storageFull } from "../company/storage-usage.js";
 import { PortalBillingError, createPortalBilling } from "../integrations/portal-billing.js";
+import { StripeError, createStripeClient, stripeSettingsFromEnv, verifyStripeSignature } from "../integrations/stripe.js";
 import { COCKPIT_ROLE_OF, PortalTokenError, createUsedTicketBook, publicKeyFrom, verifyPortalNotice, verifyPortalTicket } from "../security/portal-token.js";
 import QRCode from "qrcode";
 import {
@@ -259,6 +260,10 @@ export function buildApi({
   // The portal, for the subscriptions this cockpit invoices (portal-billing.js);
   // made from PORTAL_URL and PLATFORM_BILLING_KEY when not given.
   portalBilling = null,
+  // Card payment of the subscription invoices (integrations/stripe.js), from
+  // STRIPE_* when not given; a test gives its own settings and client.
+  stripeSettings = stripeSettingsFromEnv(),
+  stripeClient = null,
   saasOperator = undefined,
   // The site's own address, for the links sent to clients. Left empty, a link
   // made from the cockpit takes the address the cockpit was opened at.
@@ -553,6 +558,22 @@ export function buildApi({
   const sellsSubscriptions = saasOperator ?? subscription === null;
   const subscriptions = subscriptionBook ?? createMemorySubscriptionBook({ clock });
   const billingLink = portalBilling ?? createPortalBilling({ url: portalUrl, key: process.env.PLATFORM_BILLING_KEY });
+  const stripe = stripeClient ?? createStripeClient(stripeSettings);
+  // An invoice paid (by transfer or by card): the company of the portal is
+  // active there again once nothing of it stays unpaid.
+  const afterInvoicePaid = async (invoice, by) => {
+    const state = await subscriptions.state();
+    const client = state.clients.find((entry) => entry.slug === invoice.slug);
+    const stillUnpaid = state.invoices.some((entry) => entry.slug === invoice.slug && entry.status === "emise");
+    if (client?.source !== "portail" || stillUnpaid) {
+      return null;
+    }
+    const portal = await billingLink.setStatus(invoice.slug, "active", `facture n° ${invoice.number} payée`).catch((error) => ({ error: error.message }));
+    if (portal?.changed && client.status === "suspendu") {
+      await subscriptions.setStatus(invoice.slug, { status: "actif", reason: "facture payée", by });
+    }
+    return portal;
+  };
   // The companies of the portal into the subscriptions, then the month's
   // invoices prepared (issued by the direction only).
   const syncSubscriptions = async (by = "portail") => {
@@ -3510,7 +3531,7 @@ export function buildApi({
       if (await subscriptionRefused(request, reply)) {
         return reply;
       }
-      return { overview: await subscriptions.overview(), portalLinked: billingLink.configured };
+      return { overview: await subscriptions.overview(), portalLinked: billingLink.configured, cardPayments: stripeSettings.complete ? { testMode: stripe.testMode } : null };
     });
 
     // The companies of the portal, now (also every six hours on its own).
@@ -3665,20 +3686,48 @@ export function buildApi({
       try {
         const invoice = await subscriptions.markPaid(request.params.slug, request.params.period, { paidOn: bodyText(request, "paidOn"), note: bodyText(request, "note"), by: byOf(request) });
         await teamFeed.log({ agent: "finance", kind: "abonnement", text: `Facture n° ${invoice.number} payée (abonnement ${invoice.slug}, ${invoice.totalTtc} DH TTC).`, ref: `facture:${invoice.number}`, by: byOf(request) });
-        // A company of the portal that paid is active there again; nothing
-        // else unpaid of it stays.
-        let portal = null;
-        const state = await subscriptions.state();
-        const client = state.clients.find((entry) => entry.slug === invoice.slug);
-        const stillUnpaid = state.invoices.some((entry) => entry.slug === invoice.slug && entry.status === "emise");
-        if (client?.source === "portail" && !stillUnpaid) {
-          portal = await billingLink.setStatus(invoice.slug, "active", `facture n° ${invoice.number} payée`).catch((error) => ({ error: error.message }));
-          if (portal?.changed && client.status === "suspendu") {
-            await subscriptions.setStatus(invoice.slug, { status: "actif", reason: "facture payée", by: byOf(request) });
-          }
-        }
-        return { invoice, portal };
+        return { invoice, portal: await afterInvoicePaid(invoice, byOf(request)) };
       } catch (error) {
+        return sendSubscriptionError(reply, error);
+      }
+    });
+
+    // The card payment page of an issued invoice (Stripe Checkout), its link
+    // to send to the client; paid, Stripe tells /webhooks/stripe.
+    app.post("/api/saas/invoices/:slug/:period/payment-link", writeRouteOptions(), async (request, reply) => {
+      if (await subscriptionRefused(request, reply)) {
+        return reply;
+      }
+      if (!stripe.configured || !stripeSettings.complete) {
+        return reply.code(409).send({ error: `Le paiement par carte n'est pas configuré : ${stripeSettings.missing.join(" et ")} dans deploy/.env.`, details: { code: "STRIPE_NOT_CONFIGURED", missing: stripeSettings.missing } });
+      }
+      try {
+        const state = await subscriptions.state();
+        const invoice = state.invoices.find((entry) => entry.slug === request.params.slug && entry.period === request.params.period);
+        const client = state.clients.find((entry) => entry.slug === request.params.slug);
+        if (!invoice || !client) {
+          return reply.code(404).send({ error: "Facture introuvable.", details: { code: "SUBSCRIPTION_INVOICE_NOT_FOUND" } });
+        }
+        if (invoice.status !== "emise") {
+          return reply.code(409).send({ error: invoice.status === "payee" ? "Cette facture est déjà payée." : "Émettre la facture avant d'en faire payer le montant.", details: { code: "SUBSCRIPTION_NOT_UNPAID" } });
+        }
+        const back = (portalUrl ?? publicBaseUrl ?? "").replace(/\/+$/, "") || "https://example.invalid";
+        const session = await stripe.checkoutForInvoice({
+          amountTtc: invoice.totalTtc,
+          description: `Facture H-KIDS n° ${invoice.number}, abonnement ${invoice.period}`,
+          email: client.email,
+          reference: `${invoice.slug}:${invoice.period}`,
+          metadata: { slug: invoice.slug, period: invoice.period, invoice: invoice.number },
+          successUrl: `${back}/#/accueil`,
+          cancelUrl: `${back}/#/accueil`
+        });
+        const updated = await subscriptions.setPaymentLink(invoice.slug, invoice.period, { sessionId: session.id, url: session.url, by: byOf(request) });
+        await teamFeed.log({ agent: "finance", kind: "abonnement", text: `Lien de paiement par carte fait pour la facture n° ${invoice.number} (${client.name}, ${invoice.totalTtc} DH TTC)${stripe.testMode ? ", en mode test" : ""}.`, ref: `facture:${invoice.number}`, by: byOf(request) });
+        return { url: session.url, invoice: updated, testMode: stripe.testMode };
+      } catch (error) {
+        if (error instanceof StripeError) {
+          return reply.code(502).send({ error: error.message, details: { code: error.code } });
+        }
         return sendSubscriptionError(reply, error);
       }
     });
@@ -3866,6 +3915,51 @@ export function buildApi({
         // Meta is answered at once; the Director may take a while to reply.
         whatsApp.receive(body).catch((error) => app.log.error(error));
         return reply.code(200).send({ ok: true });
+      });
+    });
+
+    // --- Stripe: the card payments of the subscription invoices -------------
+    // A Checkout page paid: Stripe signs the event; the invoice it names is
+    // marked paid, once, and the company of the portal is active again.
+    app.register(async (scope) => {
+      scope.addContentTypeParser("application/json", { parseAs: "buffer" }, (_request, body, done) => done(null, body));
+      scope.post("/webhooks/stripe", async (request, reply) => {
+        if (!stripeSettings.complete) {
+          return reply.code(404).send({ error: "Not found." });
+        }
+        const raw = Buffer.isBuffer(request.body) ? request.body : Buffer.from("");
+        if (!verifyStripeSignature(raw, request.headers["stripe-signature"], stripeSettings.webhookSecret, { now: clock() })) {
+          await auditSecurityEvent(repository, { type: "authentication_failed", resourceType: "endpoint", resourceId: "/webhooks/stripe", metadata: { method: "POST", code: "STRIPE_SIGNATURE_INVALID" } });
+          return reply.code(400).send({ error: "Invalid signature." });
+        }
+        let event;
+        try {
+          event = JSON.parse(raw.toString("utf8"));
+        } catch {
+          return reply.code(400).send({ error: "Invalid JSON." });
+        }
+        const session = event?.data?.object ?? {};
+        if (event?.type !== "checkout.session.completed" || session.payment_status !== "paid") {
+          return reply.code(200).send({ ok: true, ignored: event?.type ?? "unknown" });
+        }
+        const slug = String(session.metadata?.slug ?? "");
+        const period = String(session.metadata?.period ?? "");
+        const state = await subscriptions.state();
+        const invoice = state.invoices.find((entry) => entry.slug === slug && entry.period === period);
+        if (!invoice || invoice.status === "payee") {
+          return reply.code(200).send({ ok: true, already: Boolean(invoice) });
+        }
+        if (invoice.paymentLink?.sessionId && invoice.paymentLink.sessionId !== session.id) {
+          return reply.code(200).send({ ok: true, ignored: "another session" });
+        }
+        if (Math.round(Number(invoice.totalTtc) * 100) !== Number(session.amount_total)) {
+          await teamFeed.log({ agent: "finance", kind: "abonnement", text: `Paiement par carte reçu pour la facture n° ${invoice.number}, mais d'un autre montant (${Number(session.amount_total) / 100} au lieu de ${invoice.totalTtc}) : à vérifier dans Stripe, la facture reste impayée.`, ref: `facture:${invoice.number}`, by: "stripe" });
+          return reply.code(200).send({ ok: true, mismatch: true });
+        }
+        const paid = await subscriptions.markPaid(slug, period, { paidOn: isoDay(clock()).split("-").reverse().join("/"), note: `carte, Stripe ${session.payment_intent ?? session.id}`, by: "stripe" });
+        await teamFeed.log({ agent: "finance", kind: "abonnement", text: `Facture n° ${paid.number} payée par carte (abonnement ${paid.slug}, ${paid.totalTtc} DH TTC).`, ref: `facture:${paid.number}`, by: "stripe" });
+        await afterInvoicePaid(paid, "stripe");
+        return reply.code(200).send({ ok: true, paid: paid.number });
       });
     });
 

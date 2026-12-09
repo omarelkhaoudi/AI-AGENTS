@@ -4194,7 +4194,10 @@ async function refreshAiUsage() {
     const plan = companyResponse?.ok ? (await companyResponse.json()).plan : null;
     if (plan) {
       const seats = plan.maxUsers !== null && plan.maxUsers !== undefined ? `${plan.usersUsed ?? "?"} / ${plan.maxUsers} utilisateurs` : "utilisateurs illimités";
-      aiUsagePanel.insertAdjacentHTML("afterbegin", `<p class="progress-label mb-2!"><span class="tag ok">Offre ${escapeHtml(plan.label)}</span> ${escapeHtml(seats)}${plan.aiBudgetUsd ? ` · budget IA inclus ${escapeHtml(String(plan.aiBudgetUsd))} $ / mois` : ""}</p>`);
+      // The room the offer gives, used and in all.
+      const room = plan.storage ? ` · stockage ${String(plan.storage.usedMb).replace(".", ",")} Mo${typeof plan.storageMb === "number" ? ` sur ${plan.storageMb} Mo` : ""} (${plan.storage.files} fichiers)` : "";
+      const modules = plan.modules ? ` · modules : ${plan.modules.join(", ")}` : "";
+      aiUsagePanel.insertAdjacentHTML("afterbegin", `<p class="progress-label mb-2!"><span class="tag ok">Offre ${escapeHtml(plan.label)}</span> ${escapeHtml(seats)}${plan.aiBudgetUsd ? ` · budget IA inclus ${escapeHtml(String(plan.aiBudgetUsd))} $ / mois` : ""}${escapeHtml(room)}${escapeHtml(modules)}</p>`);
     }
   } catch (error) {
     aiUsagePanel.innerHTML = `<p class="muted text-[13px]">${escapeHtml(error.message)}</p>`;

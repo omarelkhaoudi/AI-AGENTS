@@ -51,6 +51,9 @@ export const AUDIT_EVENT_TYPES = Object.freeze([
   // The direction took all the company's data away (GET /api/company/export).
   "data_exported",
   "accounting_pack_exported",
+  // The support of the platform entered, let in by the direction for a few
+  // hours from the portal (platform/support.js).
+  "support_access_entered",
   // A message left the company's e-mail address (POST /api/email/send).
   "email_sent"
 ]);

@@ -186,6 +186,18 @@ const ROUTE_MODULES = Object.freeze([
   ["/api/rights", "parametres"]
 ]);
 
+// The modules this cockpit's offer opens (company/plans.js), null for all:
+// what is not in it is closed to everyone, the owner included, and to the
+// agents. The steering, the validations and the settings always stay open.
+const ALWAYS_OPEN = Object.freeze(["pilotage", "validations", "parametres"]);
+let PLAN_MODULES = null;
+export function limitToPlan(modules) {
+  PLAN_MODULES = modules ? new Set(modules) : null;
+}
+export function moduleInPlan(module) {
+  return !PLAN_MODULES || ALWAYS_OPEN.includes(module) || PLAN_MODULES.has(module);
+}
+
 // The module and the action of a request, or null for a route the matrix
 // does not govern.
 export function routeRight(method, url) {
@@ -273,7 +285,9 @@ export function rightsFor(state, companyRole) {
   if (!companyRole) {
     return null;
   }
-  const rights = rightsOf(state, companyRole);
+  const own = rightsOf(state, companyRole);
+  // What the offer does not open is no one's.
+  const rights = { ...own, modules: Object.fromEntries(Object.entries(own.modules).filter(([module]) => moduleInPlan(module))) };
   const can = (module, action = "consulter") => (rights.modules[module] ?? []).includes(action);
   return Object.freeze({
     role: companyRole,

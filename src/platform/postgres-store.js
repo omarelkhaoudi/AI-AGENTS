@@ -116,6 +116,28 @@ export const PLATFORM_MIGRATIONS = Object.freeze([
       CREATE UNIQUE INDEX platform_job_one_pending ON platform_job (company_id) WHERE status IN ('queued', 'running');
     `
   }),
+  // What an offer opens of the cockpit (its modules, null: all) and the
+  // storage it gives (in Mo, null: no limit); and the support's accesses to a
+  // company, each granted by its direction for a few hours.
+  Object.freeze({
+    id: "005_offer_modules_support",
+    sql: `
+      ALTER TABLE platform_offer
+        ADD COLUMN modules text,
+        ADD COLUMN storage_mb integer;
+      CREATE TABLE platform_support_grant (
+        id uuid PRIMARY KEY,
+        company_id uuid NOT NULL REFERENCES platform_company(id) ON DELETE CASCADE,
+        granted_by uuid REFERENCES platform_account(id) ON DELETE SET NULL,
+        reason text NOT NULL,
+        expires_at timestamptz NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        revoked_at timestamptz,
+        revoked_by uuid REFERENCES platform_account(id) ON DELETE SET NULL
+      );
+      CREATE INDEX platform_support_grant_company ON platform_support_grant (company_id, expires_at);
+    `
+  }),
   // The invitations of a company: only the hash of the link's secret is kept,
   // and one waits at a time for an address.
   Object.freeze({
@@ -219,10 +241,19 @@ function offer(row) {
         maxUsers: number(row.max_users),
         maxAgents: number(row.max_agents),
         aiBudgetUsd: number(row.ai_budget_usd),
+        modules: row.modules ? String(row.modules).split(",").filter(Boolean) : null,
+        storageMb: number(row.storage_mb),
         trialDays: row.trial_days,
         open: row.open,
         position: row.position
       }
+    : null;
+}
+
+function supportGrant(row) {
+  const iso = (value) => (value ? new Date(value).toISOString() : null);
+  return row
+    ? { id: row.id, companyId: row.company_id, grantedBy: row.granted_by, reason: row.reason, expiresAt: iso(row.expires_at), createdAt: iso(row.created_at), revokedAt: iso(row.revoked_at), revokedBy: row.revoked_by }
     : null;
 }
 
@@ -448,13 +479,14 @@ export async function createPostgresPlatformStore({ connectionString, pool = nul
 
     async saveOffer(input) {
       return offer(await one(
-        `INSERT INTO platform_offer (id, label, price_mad, agent_scope, max_users, max_agents, ai_budget_usd, trial_days, open, position)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        `INSERT INTO platform_offer (id, label, price_mad, agent_scope, max_users, max_agents, ai_budget_usd, modules, storage_mb, trial_days, open, position)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          ON CONFLICT (id) DO UPDATE SET label = EXCLUDED.label, price_mad = EXCLUDED.price_mad, agent_scope = EXCLUDED.agent_scope,
            max_users = EXCLUDED.max_users, max_agents = EXCLUDED.max_agents, ai_budget_usd = EXCLUDED.ai_budget_usd,
+           modules = EXCLUDED.modules, storage_mb = EXCLUDED.storage_mb,
            trial_days = EXCLUDED.trial_days, open = EXCLUDED.open, position = EXCLUDED.position, updated_at = now()
          RETURNING *`,
-        [input.id, input.label, input.priceMad, input.agentScope, input.maxUsers, input.maxAgents, input.aiBudgetUsd, input.trialDays, input.open, input.position]
+        [input.id, input.label, input.priceMad, input.agentScope, input.maxUsers, input.maxAgents, input.aiBudgetUsd, input.modules?.length ? input.modules.join(",") : null, input.storageMb ?? null, input.trialDays, input.open, input.position]
       ));
     },
 
@@ -633,6 +665,26 @@ export async function createPostgresPlatformStore({ connectionString, pool = nul
       } finally {
         client.release();
       }
+    },
+
+    // The support's accesses to a company (support.js).
+    async addSupportGrant({ id, companyId, grantedBy, reason, expiresAt }) {
+      return supportGrant(await one(
+        "INSERT INTO platform_support_grant (id, company_id, granted_by, reason, expires_at) VALUES ($1, $2, $3, $4, $5) RETURNING *",
+        [id, companyId, grantedBy, reason, expiresAt]
+      ));
+    },
+
+    async listSupportGrants(companyId) {
+      return (await db.query("SELECT * FROM platform_support_grant WHERE company_id = $1 ORDER BY created_at DESC LIMIT 50", [companyId])).rows.map(supportGrant);
+    },
+
+    async revokeSupportGrants(companyId, { revokedBy, at }) {
+      const result = await db.query(
+        "UPDATE platform_support_grant SET revoked_at = $3, revoked_by = $2 WHERE company_id = $1 AND revoked_at IS NULL AND expires_at > $3",
+        [companyId, revokedBy, at]
+      );
+      return result.rowCount ?? 0;
     },
 
     async record({ type, accountId = null, metadata = {} }) {

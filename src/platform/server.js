@@ -7,6 +7,7 @@ import { AccountError, createAccountService } from "./accounts.js";
 import { createCompanyService, publicMembership } from "./companies.js";
 import { createMemberService } from "./members.js";
 import { createAdministration } from "./administration.js";
+import { createSupportAccess } from "./support.js";
 import { signPortalNotice, signPortalTicket } from "../security/portal-token.js";
 
 // The portal: the one place where a person signs up, signs in and, later,
@@ -88,6 +89,7 @@ export function buildPlatform({
   });
   const members = createMemberService({ store, mailer, clock, baseUrl, notifyCockpit: tellCockpit });
   const administration = createAdministration({ store, clock, adminEmails });
+  const support = createSupportAccess({ store, administration, signingKey, clock });
   const origin = new URL(baseUrl).origin;
   const app = Fastify({ logger, bodyLimit: 64 * 1024, trustProxy });
 
@@ -224,7 +226,21 @@ export function buildPlatform({
     app.post("/api/companies/:slug/offer-request", async (request) => administration.requestOffer(await signedIn(request), slugOf(request), body(request)));
 
     // The platform's administration (screen 11).
-    app.get("/api/admin/overview", async (request) => administration.overview(await signedIn(request)));
+    // The support's access to a company: opened and closed by its direction,
+    // used by the platform's administrators (support.js).
+    app.get("/api/companies/:slug/support", async (request) => support.status(await signedIn(request), slugOf(request)));
+    app.post("/api/companies/:slug/support", async (request) => support.grant(await signedIn(request), slugOf(request), body(request)));
+    app.post("/api/companies/:slug/support/revoke", async (request) => support.revoke(await signedIn(request), slugOf(request)));
+    app.post("/api/admin/companies/:slug/support-enter", async (request) => support.enter(await signedIn(request), slugOf(request)));
+    app.get("/api/admin/overview", async (request) => {
+      const overview = await administration.overview(await signedIn(request));
+      // Until when each company lets the support in, if it does.
+      for (const company of overview.companies) {
+        const found = await store.findCompanyBySlug(company.slug);
+        company.supportUntil = found ? await support.openUntil(found) : null;
+      }
+      return overview;
+    });
     app.post("/api/admin/companies/:slug/status", async (request) => administration.setStatus(await signedIn(request), slugOf(request), body(request).status));
     app.post("/api/admin/companies/:slug/offer", async (request) => administration.changeOffer(await signedIn(request), slugOf(request), body(request).offerId));
     app.post("/api/admin/companies/:slug/requeue", async (request) => administration.requeue(await signedIn(request), slugOf(request)));

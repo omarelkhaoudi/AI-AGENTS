@@ -65,7 +65,9 @@ export function createProvisioningService({ store, clock = () => new Date(), gra
         `--plan-label=${flat(offer.label)}`,
         `--max-users=${limitArgument(offer.maxUsers)}`,
         `--max-agents=${limitArgument(offer.maxAgents)}`,
-        `--ai-budget=${limitArgument(offer.aiBudgetUsd)}`
+        `--ai-budget=${limitArgument(offer.aiBudgetUsd)}`,
+        `--modules=${offer.modules?.length ? offer.modules.join(",") : "all"}`,
+        `--storage-mb=${limitArgument(offer.storageMb ?? null)}`
       ];
     }
     return [
@@ -79,7 +81,9 @@ export function createProvisioningService({ store, clock = () => new Date(), gra
       `--plan-label=${flat(offer.label)}`,
       `--max-users=${limitArgument(offer.maxUsers)}`,
       `--max-agents=${limitArgument(offer.maxAgents)}`,
-      `--ai-budget=${limitArgument(offer.aiBudgetUsd)}`
+      `--ai-budget=${limitArgument(offer.aiBudgetUsd)}`,
+      `--modules=${offer.modules?.length ? offer.modules.join(",") : "all"}`,
+      `--storage-mb=${limitArgument(offer.storageMb ?? null)}`
     ];
   }
 

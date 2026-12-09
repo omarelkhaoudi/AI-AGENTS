@@ -64,7 +64,8 @@ test("a company created waits in the queue, and its cockpit gets its offer's lim
   assert.equal(job.status, "running");
   assert.deepEqual(args, [
     "create", "atelier-elan", "--name=Atelier Élan $(reboot) SARL", "--short-name=Atelier Élan", "--email=contact@atelier-elan.ma",
-    "--plan=starter", "--modele=fabricant", "--plan-label=Starter", "--max-users=3", "--max-agents=4", "--ai-budget=15"
+    "--plan=starter", "--modele=fabricant", "--plan-label=Starter", "--max-users=3", "--max-agents=4", "--ai-budget=15",
+    "--modules=all", "--storage-mb=none"
   ]);
   assert.ok(args.every((argument) => !/[\0\r\n]/.test(argument)), "one line each, no NUL: the service splits on NUL");
   assert.equal(await context.provisioning.claim(), null, "a job is taken once");

@@ -11,6 +11,7 @@
 #        [--payment-plans="50 % à la commande ; 50 % à la livraison | 100 % à la commande"] \
 #        [--currency=MAD|EUR|USD] [--vat-rates="20,14,10"] \
 #        [--plan-label="Atelier"] [--max-users=5] [--max-agents=none] [--ai-budget=30]
+#        [--modules=commercial,finance|all] [--storage-mb=500|none]
 #                                           (an offer of the portal: its name and limits,
 #                                            « none » for no limit; scripts/provision.sh
 #                                            gives them)
@@ -124,7 +125,7 @@ create() {
     echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
     echo "HKIDS_COMPANY_ID=$slug"
     echo "HKIDS_PLAN=$plan"
-    for pair in plan-label:HKIDS_PLAN_LABEL max-users:HKIDS_PLAN_MAX_USERS max-agents:HKIDS_PLAN_MAX_AGENTS ai-budget:HKIDS_PLAN_AI_BUDGET_USD; do
+    for pair in plan-label:HKIDS_PLAN_LABEL max-users:HKIDS_PLAN_MAX_USERS max-agents:HKIDS_PLAN_MAX_AGENTS ai-budget:HKIDS_PLAN_AI_BUDGET_USD modules:HKIDS_PLAN_MODULES storage-mb:HKIDS_PLAN_STORAGE_MB; do
       value=$(option "${pair%%:*}" "$@")
       [ -z "$value" ] || echo "${pair#*:}=$(quoted "$value")"
     done
@@ -292,10 +293,10 @@ set_plan() {
   [ -f "$env_file" ] || fail "aucune entreprise « $slug »."
   plan=$(option plan "$@")
   case "$plan" in starter|business|enterprise) ;; *) fail "--plan=starter, business ou enterprise." ;; esac
-  grep -Ev '^HKIDS_PLAN(_LABEL|_MAX_USERS|_MAX_AGENTS|_AI_BUDGET_USD)?=' "$env_file" > "$env_file.tmp" || true
+  grep -Ev '^HKIDS_PLAN(_LABEL|_MAX_USERS|_MAX_AGENTS|_AI_BUDGET_USD|_MODULES|_STORAGE_MB)?=' "$env_file" > "$env_file.tmp" || true
   {
     echo "HKIDS_PLAN=$plan"
-    for pair in plan-label:HKIDS_PLAN_LABEL max-users:HKIDS_PLAN_MAX_USERS max-agents:HKIDS_PLAN_MAX_AGENTS ai-budget:HKIDS_PLAN_AI_BUDGET_USD; do
+    for pair in plan-label:HKIDS_PLAN_LABEL max-users:HKIDS_PLAN_MAX_USERS max-agents:HKIDS_PLAN_MAX_AGENTS ai-budget:HKIDS_PLAN_AI_BUDGET_USD modules:HKIDS_PLAN_MODULES storage-mb:HKIDS_PLAN_STORAGE_MB; do
       value=$(option "${pair%%:*}" "$@")
       [ -z "$value" ] || echo "${pair#*:}=$(quoted "$value")"
     done

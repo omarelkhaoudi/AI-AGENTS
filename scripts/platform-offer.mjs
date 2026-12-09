@@ -26,7 +26,7 @@ function option(name) {
 const usage = () => {
   console.error("Usage :");
   console.error("  npm run platform:offer -- list");
-  console.error("  npm run platform:offer -- set <id> [--label=<nom>] [--agents=<agents>] [--price=<DH par mois>] [--users=<n>] [--max-agents=<n>] [--ai-budget=<dollars par mois>] [--trial-days=<jours>] [--open=oui|non] [--position=<n>]");
+  console.error("  npm run platform:offer -- set <id> [--label=<nom>] [--agents=<agents>] [--price=<DH par mois>] [--users=<n>] [--max-agents=<n>] [--ai-budget=<dollars par mois>] [--modules=commercial,production,finance,rh,marketing,administratif|tous] [--storage-mb=<Mo>] [--trial-days=<jours>] [--open=oui|non] [--position=<n>]");
   console.error(`Agents : ${Object.entries(AGENT_SCOPES).map(([key, scope]) => `${key} (${scope.label})`).join(", ")}. Une valeur vide : sans limite.`);
   process.exit(1);
 };
@@ -43,7 +43,7 @@ if (!databaseUrl) {
 const show = (value, unit = "") => (value === null || value === undefined ? "sans limite" : `${value}${unit}`);
 const line = (offer) =>
   `${offer.id} — ${offer.label} — ${offer.priceMad === null ? "prix sur devis" : `${offer.priceMad} DH/mois`} — ${AGENT_SCOPES[offer.agentScope]?.label ?? offer.agentScope}` +
-  ` — utilisateurs ${show(offer.maxUsers)} — agents ${show(offer.maxAgents)} — IA ${show(offer.aiBudgetUsd, " $/mois")}` +
+  ` — utilisateurs ${show(offer.maxUsers)} — agents ${show(offer.maxAgents)} — IA ${show(offer.aiBudgetUsd, " $/mois")} — modules ${offer.modules?.join(", ") ?? "tous"} — stockage ${show(offer.storageMb, " Mo")}` +
   ` — essai ${offer.trialDays} j — ${offer.open ? "proposée" : "fermée"}`;
 
 const store = await createPostgresPlatformStore({ connectionString: databaseUrl });
@@ -62,6 +62,8 @@ try {
       maxUsers: option("users"),
       maxAgents: option("max-agents"),
       aiBudgetUsd: option("ai-budget"),
+      modules: option("modules"),
+      storageMb: option("storage-mb"),
       trialDays: option("trial-days"),
       open: open === undefined ? undefined : ["oui", "yes", "true"].includes(open.toLowerCase()) ? true : ["non", "no", "false"].includes(open.toLowerCase()) ? false : open,
       position: option("position")

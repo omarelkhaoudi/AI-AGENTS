@@ -133,7 +133,7 @@ test("the administration changes a company's offer through the queue, its data k
   // The cockpit gets the new limits from the queue: tenant.sh plan.
   const provisioning = createProvisioningService({ store: context.store, clock: () => new Date("2026-12-06T09:00:00Z") });
   const job = await provisioning.claim();
-  assert.deepEqual(job.args, ["plan", "atelier", "--plan=starter", "--plan-label=Starter", "--max-users=3", "--max-agents=4", "--ai-budget=15"]);
+  assert.deepEqual(job.args, ["plan", "atelier", "--plan=starter", "--plan-label=Starter", "--max-users=3", "--max-agents=4", "--ai-budget=15", "--modules=all", "--storage-mb=none"]);
 
   // One job at a time for a cockpit.
   const again = await context.post("/api/admin/companies/atelier/offer", { offerId: "business" }, admin.cookie);
@@ -157,7 +157,7 @@ test("the administration sets a company's state and the offers", async (t) => {
 
   const created = await context.post("/api/admin/offers/atelier-pro", { label: "Atelier Pro", agentScope: "team", priceMad: "999", maxUsers: "6", maxAgents: "", aiBudgetUsd: "30", trialDays: "30", open: true }, admin.cookie);
   assert.equal(created.statusCode, 200);
-  assert.deepEqual({ ...created.json().offer, agents: undefined }, { id: "atelier-pro", label: "Atelier Pro", priceMad: 999, agentScope: "team", agents: undefined, maxUsers: 6, maxAgents: null, aiBudgetUsd: 30, trialDays: 30, open: true, position: 0 });
+  assert.deepEqual({ ...created.json().offer, agents: undefined }, { id: "atelier-pro", label: "Atelier Pro", priceMad: 999, agentScope: "team", agents: undefined, maxUsers: 6, maxAgents: null, aiBudgetUsd: 30, modules: null, storageMb: null, trialDays: 30, open: true, position: 0 });
   const closed = await context.post("/api/admin/offers/atelier-pro", { open: false }, admin.cookie);
   assert.equal(closed.json().offer.open, false);
   assert.equal(closed.json().offer.maxUsers, 6, "only what is given changes");

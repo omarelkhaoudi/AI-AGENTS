@@ -17,6 +17,7 @@ export function createMemoryPlatformStore({ clock = () => new Date() } = {}) {
   const companies = new Map();
   const memberships = [];
   const invitations = [];
+  const supportGrants = [];
   const offers = new Map(INITIAL_OFFERS.map((offer) => [offer.id, { ...offer }]));
   const jobs = [];
   let nextJobId = 1;
@@ -326,6 +327,28 @@ export function createMemoryPlatformStore({ clock = () => new Date() } = {}) {
       }
       memberships.push({ accountId, companyId: entry.companyId, role: entry.role, status: "active", createdAt: now });
       return { invitation: copy(entry), membership: copy(memberships.at(-1)), already: false };
+    },
+
+    // The support's accesses to a company (support.js).
+    async addSupportGrant({ id, companyId, grantedBy, reason, expiresAt }) {
+      supportGrants.push({ id, companyId, grantedBy, reason, expiresAt, createdAt: clock().toISOString(), revokedAt: null, revokedBy: null });
+      return copy(supportGrants.at(-1));
+    },
+
+    async listSupportGrants(companyId) {
+      return supportGrants.filter((grant) => grant.companyId === companyId).sort((left, right) => right.createdAt.localeCompare(left.createdAt)).map(copy);
+    },
+
+    async revokeSupportGrants(companyId, { revokedBy, at }) {
+      let count = 0;
+      for (const grant of supportGrants) {
+        if (grant.companyId === companyId && !grant.revokedAt && grant.expiresAt > at) {
+          grant.revokedAt = at;
+          grant.revokedBy = revokedBy;
+          count += 1;
+        }
+      }
+      return count;
     },
 
     async record({ type, accountId = null, metadata = {} }) {

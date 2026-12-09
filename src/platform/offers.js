@@ -17,10 +17,39 @@ export const AGENT_SCOPES = Object.freeze({
 // The first values, the spec's hypotheses (section 13), until Hiba and Hicham
 // set the real ones: changed with npm run platform:offer, never in the code.
 export const INITIAL_OFFERS = Object.freeze([
-  Object.freeze({ id: "starter", label: "Starter", priceMad: 499, agentScope: "essentials", maxUsers: 3, maxAgents: 4, aiBudgetUsd: 15, trialDays: 14, open: true, position: 1 }),
-  Object.freeze({ id: "business", label: "Business", priceMad: 1499, agentScope: "team", maxUsers: 10, maxAgents: null, aiBudgetUsd: 60, trialDays: 14, open: true, position: 2 }),
-  Object.freeze({ id: "enterprise", label: "Enterprise", priceMad: 3999, agentScope: "library", maxUsers: null, maxAgents: null, aiBudgetUsd: null, trialDays: 14, open: true, position: 3 })
+  Object.freeze({ id: "starter", label: "Starter", priceMad: 499, agentScope: "essentials", maxUsers: 3, maxAgents: 4, aiBudgetUsd: 15, modules: null, storageMb: null, trialDays: 14, open: true, position: 1 }),
+  Object.freeze({ id: "business", label: "Business", priceMad: 1499, agentScope: "team", maxUsers: 10, maxAgents: null, aiBudgetUsd: 60, modules: null, storageMb: null, trialDays: 14, open: true, position: 2 }),
+  Object.freeze({ id: "enterprise", label: "Enterprise", priceMad: 3999, agentScope: "library", maxUsers: null, maxAgents: null, aiBudgetUsd: null, modules: null, storageMb: null, trialDays: 14, open: true, position: 3 })
 ]);
+
+// The modules an offer may include (cahier des charges plateforme, section
+// 11: « Commercial, production, finance, marketing »), each opening its views
+// and its agents' tools in the cockpit (src/company/plans.js). null: all.
+export const OFFER_MODULES = Object.freeze({
+  commercial: "Commercial (clients, devis, ventes)",
+  production: "Production (atelier, stock)",
+  finance: "Finance (caisse, budgets, comptabilité)",
+  rh: "Ressources humaines",
+  marketing: "Marketing (réseaux sociaux)",
+  administratif: "Administratif (fournisseurs, contrats, courrier)"
+});
+
+// « commercial, finance », a list, or « tous » / empty for all: the modules
+// of an offer, in their order, or null for all.
+export function readOfferModules(value, label = "Modules") {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  const list = (Array.isArray(value) ? value : String(value).split(/[\s,;]+/)).map((item) => String(item).trim().toLowerCase()).filter(Boolean);
+  if (list.length === 0 || list.includes("tous") || list.includes("all")) {
+    return null;
+  }
+  const unknown = list.filter((item) => !Object.hasOwn(OFFER_MODULES, item));
+  if (unknown.length > 0) {
+    throw new AccountError(`${label} : ${unknown.join(", ")} inconnu. Modules : ${Object.keys(OFFER_MODULES).join(", ")}, ou « tous ».`, "OFFER_INVALID");
+  }
+  return Object.keys(OFFER_MODULES).filter((module) => list.includes(module));
+}
 
 const ID = /^[a-z][a-z0-9-]{1,29}$/;
 
@@ -64,11 +93,15 @@ export function offerChanges(input = {}) {
     ["priceMad", "Prix mensuel", whole],
     ["maxUsers", "Utilisateurs", whole],
     ["maxAgents", "Agents", whole],
-    ["aiBudgetUsd", "Budget IA mensuel", limit]
+    ["aiBudgetUsd", "Budget IA mensuel", limit],
+    ["storageMb", "Stockage (Mo)", whole]
   ]) {
     if (input[key] !== undefined) {
       changes[key] = read(input[key], label);
     }
+  }
+  if (input.modules !== undefined) {
+    changes.modules = readOfferModules(input.modules);
   }
   if (input.trialDays !== undefined) {
     const days = whole(input.trialDays, "Jours d'essai");
@@ -98,6 +131,8 @@ export function publicOffer(offer) {
     agents: AGENT_SCOPES[offer.agentScope]?.label ?? offer.agentScope,
     maxUsers: offer.maxUsers,
     maxAgents: offer.maxAgents,
+    modules: offer.modules ? offer.modules.map((module) => OFFER_MODULES[module] ?? module) : null,
+    storageMb: offer.storageMb ?? null,
     trialDays: offer.trialDays
   };
 }
@@ -120,7 +155,7 @@ export function createOfferService({ store }) {
         throw new AccountError("Nouvelle offre : donnez au moins --label et --agents.", "OFFER_INVALID");
       }
       const offer = {
-        priceMad: null, maxUsers: null, maxAgents: null, aiBudgetUsd: null, trialDays: 0, open: true, position: 0,
+        priceMad: null, maxUsers: null, maxAgents: null, aiBudgetUsd: null, modules: null, storageMb: null, trialDays: 0, open: true, position: 0,
         ...existing,
         ...changes,
         id

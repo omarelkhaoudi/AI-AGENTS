@@ -58,7 +58,10 @@ export function publicBase64Of(privateKey) {
   return createPublicKey(privateKey).export({ type: "spki", format: "der" }).toString("base64");
 }
 
-export function signPortalTicket({ account, company, role, now = new Date() }, privateKey) {
+// support: { grant, until }, for the support's entry a company's direction
+// allowed (platform/support.js): the cockpit opens it in reading only and not
+// past until.
+export function signPortalTicket({ account, company, role, support = null, now = new Date() }, privateKey) {
   const issuedAt = Math.floor(now.getTime() / 1000);
   const payload = Buffer.from(JSON.stringify({
     iss: ISSUER,
@@ -67,6 +70,7 @@ export function signPortalTicket({ account, company, role, now = new Date() }, p
     email: account.email,
     name: account.name,
     role,
+    ...(support ? { support: { grant: String(support.grant), until: String(support.until) } } : {}),
     iat: issuedAt,
     exp: issuedAt + PORTAL_TICKET_SECONDS,
     jti: randomBytes(16).toString("base64url")

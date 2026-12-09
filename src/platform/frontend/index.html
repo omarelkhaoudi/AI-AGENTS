@@ -182,6 +182,19 @@
         <p class="hint">La demande part à l'administration de la plateforme, qui l'applique. Les données sont gardées ; si la nouvelle offre a moins de places, il faudra suspendre ou retirer des accès.</p>
         <ul class="people" data-offer-others aria-live="polite"></ul>
         <ul class="people" data-offer-requests aria-live="polite"></ul>
+
+        <h2 class="section-title">Accès du support</h2>
+        <p class="hint">Le support de la plateforme n'entre dans votre cockpit que si vous l'ouvrez ici : pour quelques heures, en lecture seule, avec la raison. Chaque ouverture, chaque fermeture et chaque entrée sont notées au journal. Vous pouvez le fermer à tout moment.</p>
+        <p class="lead" data-support-status></p>
+        <form class="company-form" data-form="support" novalidate>
+          <label for="support-hours">Durée (heures, 72 au plus)</label>
+          <input id="support-hours" name="hours" inputmode="numeric" value="4">
+          <label for="support-reason">Raison</label>
+          <input id="support-reason" name="reason" maxlength="300" placeholder="Ex. : vérifier une facture qui ne s'affiche pas">
+          <p class="message" role="alert" data-message></p>
+          <button type="submit">Ouvrir l'accès au support</button>
+          <button type="button" class="secondary" data-support-revoke hidden>Fermer l'accès maintenant</button>
+        </form>
       </section>
 
       <section class="card" data-view="admin" hidden>
@@ -220,6 +233,10 @@
           <input id="offer-max-agents" name="maxAgents" inputmode="numeric">
           <label for="offer-budget">Budget IA mensuel (dollars)</label>
           <input id="offer-budget" name="aiBudgetUsd" inputmode="decimal">
+          <label for="offer-modules">Modules <small>commercial, production, finance, rh, marketing, administratif ; vide : tous</small></label>
+          <input id="offer-modules" name="modules" maxlength="120" placeholder="tous">
+          <label for="offer-storage">Stockage (Mo)</label>
+          <input id="offer-storage" name="storageMb" inputmode="numeric">
           <label for="offer-trial">Jours d'essai</label>
           <input id="offer-trial" name="trialDays" inputmode="numeric">
           <label for="offer-open">Proposée à la création</label>

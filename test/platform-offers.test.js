@@ -41,7 +41,7 @@ test("a new offer needs its name and its agents; what is not given is not limite
     await assert.rejects(offers.set(id, { label: "Atelier", agentScope: "team" }), { code: "OFFER_INVALID" }, String(id));
   }
   assert.deepEqual(await offers.set("atelier", { label: "  Offre   Atelier ", agentScope: "team" }), {
-    id: "atelier", label: "Offre Atelier", agentScope: "team", priceMad: null, maxUsers: null, maxAgents: null, aiBudgetUsd: null, trialDays: 0, open: true, position: 0
+    id: "atelier", label: "Offre Atelier", agentScope: "team", priceMad: null, maxUsers: null, maxAgents: null, aiBudgetUsd: null, modules: null, storageMb: null, trialDays: 0, open: true, position: 0
   });
 });
 
@@ -67,7 +67,7 @@ test("an unknown or closed offer is not chosen", async () => {
 
 test("the creation form is not shown the AI budget of an offer", () => {
   assert.deepEqual(publicOffer(INITIAL_OFFERS[0]), {
-    id: "starter", label: "Starter", priceMad: 499, agents: "Agents essentiels de l'équipe", maxUsers: 3, maxAgents: 4, trialDays: 14
+    id: "starter", label: "Starter", priceMad: 499, agents: "Agents essentiels de l'équipe", maxUsers: 3, maxAgents: 4, modules: null, storageMb: null, trialDays: 14
   });
 });
 

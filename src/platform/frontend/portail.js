@@ -539,7 +539,8 @@ function offerLines(offer) {
   return [
     money(offer.priceMad),
     [limitText(offer.maxUsers, "utilisateur", "utilisateurs"), offer.agents, offer.maxAgents === null ? null : limitText(offer.maxAgents, "agent", "agents")].filter(Boolean).join(" · "),
-    offer.aiBudgetUsd === null || offer.aiBudgetUsd === undefined ? "Usage IA sans plafond mensuel" : `Usage IA inclus : ${offer.aiBudgetUsd} $ par mois ; le Director s'arrête une fois le budget atteint, sans dépassement facturé.`
+    offer.aiBudgetUsd === null || offer.aiBudgetUsd === undefined ? "Usage IA sans plafond mensuel" : `Usage IA inclus : ${offer.aiBudgetUsd} $ par mois ; le Director s'arrête une fois le budget atteint, sans dépassement facturé.`,
+    [offer.modules ? `Modules : ${offer.modules.join(", ")}` : "Tous les modules", offer.storageMb === null || offer.storageMb === undefined ? "stockage sans limite" : `stockage ${offer.storageMb} Mo`].join(" · ")
   ];
 }
 
@@ -576,9 +577,45 @@ async function loadOffer(slug) {
       }
     })
   ])));
+  loadSupport(slug).catch(() => {});
   const labels = new Map(data.offers.map((offer) => [offer.id, offer.label]));
   document.querySelector("[data-offer-requests]").replaceChildren(...data.requests.slice().reverse().map((request) => row(`Demande : ${labels.get(request.offerId) ?? request.offerId}`, [`le ${dateFormat.format(new Date(request.at))}`])));
 }
+
+// --- The support's access, opened by the company's direction -----------------
+const supportForm = document.querySelector("[data-form=support]");
+const supportRevoke = document.querySelector("[data-support-revoke]");
+
+async function loadSupport(slug) {
+  const data = await call(`/api/companies/${encodeURIComponent(slug)}/support`);
+  document.querySelector("[data-support-status]").textContent = data.active
+    ? `Ouvert jusqu'au ${dateFormat.format(new Date(data.active.expiresAt))} à ${new Date(data.active.expiresAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} — ${data.active.reason}`
+    : "Fermé : le support n'a pas accès à votre cockpit.";
+  supportRevoke.hidden = !data.active;
+}
+
+supportForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await submit(supportForm, async (data) => {
+    const hours = Number(data.hours);
+    if (!confirm(`Ouvrir l'accès du support pour ${hours} heure${hours > 1 ? "s" : ""}, en lecture seule ?`)) {
+      return;
+    }
+    await call(`/api/companies/${encodeURIComponent(offerView.slug)}/support`, { hours, reason: data.reason });
+    message(supportForm, "Accès du support ouvert. Il se ferme seul à l'heure dite.", true);
+    await loadSupport(offerView.slug);
+  });
+});
+
+supportRevoke.addEventListener("click", async () => {
+  try {
+    await call(`/api/companies/${encodeURIComponent(offerView.slug)}/support/revoke`, {});
+    message(supportForm, "Accès du support fermé.", true);
+    await loadSupport(offerView.slug);
+  } catch (error) {
+    message(supportForm, error.message);
+  }
+});
 
 // --- The platform's administration (screen 11) ------------------------------
 let platformAdmin = false;
@@ -640,9 +677,20 @@ function companyAdminRow(company) {
   if (company.status === "provisioning") {
     actions.push(actionButton("Relancer la création", () => adminAction(`${base}/requeue`, {}, () => `Création de ${company.tradeName} remise dans la file.`)));
   }
+  // The direction let the support in: entering, in reading only, is noted.
+  if (company.supportUntil) {
+    actions.push(actionButton("Entrer (support, lecture seule)", async () => {
+      try {
+        const { url } = await call(`${base}/support-enter`, {});
+        window.location.assign(url);
+      } catch (error) {
+        adminMessage(error.message);
+      }
+    }));
+  }
   return row(company.tradeName, [
     [company.legalName !== company.tradeName ? company.legalName : null, company.slug, company.contactEmail].filter(Boolean).join(" · "),
-    [company.statusLabel, company.offerLabel ? `offre ${company.offerLabel}` : "sans offre", company.trialEndsAt && company.status === "trial" ? `essai jusqu'au ${dateFormat.format(new Date(company.trialEndsAt))}` : null, `${company.seats.members} membre${company.seats.members > 1 ? "s" : ""}${company.seats.invited ? `, ${company.seats.invited} invité${company.seats.invited > 1 ? "s" : ""}` : ""}`].filter(Boolean).join(" · ")
+    [company.statusLabel, company.offerLabel ? `offre ${company.offerLabel}` : "sans offre", company.trialEndsAt && company.status === "trial" ? `essai jusqu'au ${dateFormat.format(new Date(company.trialEndsAt))}` : null, company.supportUntil ? `accès support jusqu'au ${dateFormat.format(new Date(company.supportUntil))} ${new Date(company.supportUntil).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}` : null, `${company.seats.members} membre${company.seats.members > 1 ? "s" : ""}${company.seats.invited ? `, ${company.seats.invited} invité${company.seats.invited > 1 ? "s" : ""}` : ""}`].filter(Boolean).join(" · ")
   ], actions);
 }
 
@@ -655,7 +703,7 @@ async function loadAdmin() {
   document.querySelector("[data-admin-companies]").replaceChildren(...adminData.companies.map(companyAdminRow));
   document.querySelector("[data-admin-offers]").replaceChildren(...adminData.offers.map((offer) => row(`${offer.label} (${offer.id})${offer.open ? "" : " · non proposée"}`, [...offerLines(offer), offer.trialDays > 0 ? `essai ${offer.trialDays} jours` : "sans essai"], [
     actionButton("Modifier", () => {
-      for (const [key, value] of Object.entries({ id: offer.id, label: offer.label, agentScope: offer.agentScope, priceMad: offer.priceMad ?? "", maxUsers: offer.maxUsers ?? "", maxAgents: offer.maxAgents ?? "", aiBudgetUsd: offer.aiBudgetUsd ?? "", trialDays: offer.trialDays ?? 0, open: offer.open ? "oui" : "non" })) {
+      for (const [key, value] of Object.entries({ id: offer.id, label: offer.label, agentScope: offer.agentScope, priceMad: offer.priceMad ?? "", maxUsers: offer.maxUsers ?? "", maxAgents: offer.maxAgents ?? "", aiBudgetUsd: offer.aiBudgetUsd ?? "", modules: offer.modules ? offer.modules.join(", ") : "", storageMb: offer.storageMb ?? "", trialDays: offer.trialDays ?? 0, open: offer.open ? "oui" : "non" })) {
         offerForm.elements[key].value = String(value);
       }
       offerForm.elements.label.focus();

@@ -42,6 +42,9 @@ function offerDetail(offer) {
     maxUsers: offer.maxUsers,
     maxAgents: offer.maxAgents,
     aiBudgetUsd: offer.aiBudgetUsd,
+    // null: every module, no storage limit.
+    modules: offer.modules ?? null,
+    storageMb: offer.storageMb ?? null,
     trialDays: offer.trialDays,
     open: offer.open,
     position: offer.position

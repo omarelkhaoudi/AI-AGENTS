@@ -87,7 +87,9 @@ import { DEFAULT_RATE_LIMITS, createSecurityConfig } from "../security/security-
 import { createApiTokenMaterial, hashApiTokenSecret } from "../security/api-token.js";
 import { burnPasswordCheck, hashPassword, verifyPassword } from "../security/password.js";
 import { createOwnership, teamOf } from "../security/ownership.js";
-import { COMPANY_ROLE_LABELS, SCOPES as RIGHT_SCOPES, RightsError, MODULES as RIGHT_MODULES, ACTIONS as RIGHT_ACTIONS, AGENT_LABELS as RIGHT_AGENTS, ADJUSTABLE_ROLES, createMemoryRightsBook, rightsFor, routeRight } from "../security/rights.js";
+import { COMPANY_ROLE_LABELS, SCOPES as RIGHT_SCOPES, RightsError, MODULES as RIGHT_MODULES, ACTIONS as RIGHT_ACTIONS, AGENT_LABELS as RIGHT_AGENTS, ADJUSTABLE_ROLES, createMemoryRightsBook, limitToPlan, moduleInPlan, rightsFor, routeRight } from "../security/rights.js";
+import { planRightsModules } from "../company/plans.js";
+import { createStorageMeter, storageFull } from "../company/storage-usage.js";
 import { COCKPIT_ROLE_OF, PortalTokenError, createUsedTicketBook, publicKeyFrom, verifyPortalNotice, verifyPortalTicket } from "../security/portal-token.js";
 import QRCode from "qrcode";
 import {
@@ -290,6 +292,9 @@ export function buildApi({
   const securityConfig = security ?? foundationConfig.security ?? createSecurityConfig();
   const hkidsDocuments = documentService ?? new HkidsDocumentService({ repository, outputDir: documentOutputDir });
   const archive = createDocumentArchive({ documentService: hkidsDocuments, dir: archiveDir });
+  // What the offer opens (its modules) and the room it gives (its storage).
+  limitToPlan(planRightsModules(subscription));
+  const storage = createStorageMeter({ dirs: [dataDir ?? DATA_DIR, hkidsDocuments.outputDir, archiveDir] });
   // The conversational Director. Its "point entreprise" tool runs the same
   // orchestration as POST /api/director/requests, so both answer alike.
   const runDirectorRequest = async ({ message, userId }) => {
@@ -1142,9 +1147,21 @@ export function buildApi({
         });
       }
 
+      // A module the offer does not open is closed to everyone.
+      const routed = routeRight(request.method, request.url);
+      if (routed && !moduleInPlan(routed.module)) {
+        await auditSecurityEvent(repository, { type: "authorization_denied", actorUserId: request.principal?.userId ?? null, resourceType: "endpoint", resourceId: routeIdentifier(request), metadata: { code: "MODULE_NOT_IN_OFFER", module: routed.module } });
+        return reply.code(403).send({ error: `Le module « ${RIGHT_MODULES[routed.module] ?? routed.module} » n'est pas inclus dans l'offre ${subscription?.label ?? ""} de l'entreprise. Voyez l'offre dans le portail.`, details: { code: "MODULE_NOT_IN_OFFER", module: routed.module } });
+      }
+      // A full storage takes no new file: an upload or a document to issue.
+      const sending = ["POST", "PUT"].includes(request.method) && (Number(request.headers["content-length"] ?? 0) > 64 * 1024 || /^\/api\/(documents\/generate|commercial-files)/.test(String(request.url)));
+      if (sending && typeof subscription?.storageMb === "number" && storageFull(await storage.usage(), subscription.storageMb)) {
+        return reply.code(507).send({ error: `L'espace de stockage de l'offre est plein (${subscription.storageMb} Mo). Exportez puis supprimez d'anciens fichiers, ou passez à une offre supérieure.`, details: { code: "STORAGE_FULL", limitMb: subscription.storageMb } });
+      }
+
       // The company's rights matrix (rights.js): the module of the route and
       // what the request does there, for a person who came by the portal.
-      const right = request.principal?.companyRole ? routeRight(request.method, request.url) : null;
+      const right = request.principal?.companyRole ? routed : null;
       if (right) {
         const allowed = await rightsOfPrincipal(request.principal);
         if (!allowed?.can(right.module, right.action)) {
@@ -1270,6 +1287,38 @@ export function buildApi({
       const role = COCKPIT_ROLE_OF[claims.role];
       if (!role) {
         return refuse(401, "Ce lien d'entrée n'est pas valable. Repassez par le portail.", "PORTAL_TOKEN_INVALID");
+      }
+      // The support, let in by the company's direction for a few hours
+      // (platform/support.js): an account of its own, in reading only, never
+      // counted among the seats, its session ending with the access.
+      if (claims.support) {
+        const until = Date.parse(claims.support.until ?? "");
+        if (claims.role !== "viewer" || !Number.isFinite(until) || until <= clock().getTime()) {
+          return refuse(401, "L'accès du support à cette entreprise a pris fin. Demandez à sa direction de le rouvrir.", "SUPPORT_ACCESS_ENDED");
+        }
+        if (!portalTickets.consume(claims.jti, claims.exp)) {
+          return refuse(401, "Ce lien d'entrée a déjà servi. Repassez par le portail.", "PORTAL_TOKEN_USED");
+        }
+        const supportId = `support-${claims.sub}`;
+        const existing = await repository.getUser(supportId);
+        const supportUser = await repository.upsertUser({
+          ...(existing ?? {}),
+          id: supportId,
+          email: null,
+          name: `Support de la plateforme (${typeof claims.name === "string" && claims.name.trim() ? claims.name.trim().slice(0, 80) : claims.email})`,
+          role: COCKPIT_ROLE_OF.viewer,
+          status: "active",
+          metadata: { companyId, portalAccountId: claims.sub, companyRole: "viewer", support: true, supportGrant: claims.support.grant, supportUntil: claims.support.until },
+          updatedAt: clock().toISOString()
+        });
+        // One hour at most: an access the direction closes early is over within
+        // the hour, the next entry asking the portal again.
+        const supportExpiresAt = new Date(Math.min(until, clock().getTime() + 3600 * 1000)).toISOString();
+        const supportToken = createApiTokenMaterial({ userId: supportUser.id, name: "support", expiresAt: supportExpiresAt });
+        await repository.createApiToken(supportToken.record);
+        await auditSecurityEvent(repository, { type: "support_access_entered", actorUserId: supportUser.id, resourceType: "company", resourceId: companyId, metadata: { via: "portail", grant: claims.support.grant, until: claims.support.until, portalAccountId: claims.sub } });
+        await teamFeed.log({ agent: "administration", kind: "equipe", text: `Le support de la plateforme est entré dans le cockpit en lecture seule (accès ouvert par la direction jusqu'au ${claims.support.until.slice(0, 16).replace("T", " à ")} UTC).`, by: supportUser.id });
+        return reply.code(200).send({ token: supportToken.secret, expiresAt: supportExpiresAt, user: { name: supportUser.name, role: supportUser.role }, mustChangePassword: false, mustEnableTwoFactor: false, portalUrl, support: { until: claims.support.until }, rights: rightsSummary(rightsFor(await rights.state(), "viewer")) });
       }
       const found = typeof repository.findUserCredentialByEmail === "function"
         ? await repository.findUserCredentialByEmail(claims.email)
@@ -1678,7 +1727,7 @@ export function buildApi({
       city: COMPANY.city,
       // The company's own payment plans, when it set them; null for the pilot's.
       paymentPlans: COMPANY.paymentPlans ? COMPANY.paymentPlans.map((plan) => ({ id: plan.id, label: plan.label, standard: plan.standard })) : null,
-      plan: subscription ? { ...subscription, usersUsed: typeof repository.countSignInUsers === "function" ? await repository.countSignInUsers() : null } : null,
+      plan: subscription ? { ...subscription, usersUsed: typeof repository.countSignInUsers === "function" ? await repository.countSignInUsers() : null, storage: await storage.usage() } : null,
       suspended,
       // This cockpit sells the subscriptions, and this person is its direction
       // (the « Abonnements » view).

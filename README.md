@@ -1167,6 +1167,32 @@ Cahier des charges plateforme, section 11, écrans 9 et 11
   - **créer ou modifier une offre**, comme `npm run platform:offer`.
 - Chaque changement est au journal du portail (`admin_status_set`,
   `offer_changed`, `offer_set`, `offer_change_requested`).
+- **Modules et stockage d'une offre** : une offre ouvre des modules
+  (commercial, production, finance, rh, marketing, administratif ; vide :
+  tous) et donne un stockage en Mo (vide : sans limite), réglés dans
+  l'administration ou avec `npm run platform:offer -- set <id>
+  --modules=commercial,finance --storage-mb=500`. Le cockpit les reçoit
+  (`HKIDS_PLAN_MODULES`, `HKIDS_PLAN_STORAGE_MB`, `--modules` et
+  `--storage-mb` de `scripts/tenant.sh`). Un module que l'offre n'ouvre pas
+  est fermé à tous, propriétaire et agents compris (403
+  `MODULE_NOT_IN_OFFER`, vues masquées) ; le pilotage, les validations et
+  les paramètres restent ouverts. Le stockage compte les fichiers du dossier
+  de données, des documents émis et de leur classement ; plein, il refuse
+  tout nouveau fichier (envoi de plus de 64 Ko, document à émettre : 507
+  `STORAGE_FULL`). La vue Équipe IA montre l'espace utilisé et les modules
+  de l'offre.
+- **Accès du support** (`src/platform/support.js`) : le support n'entre dans
+  le cockpit d'une entreprise que si sa direction (propriétaire ou
+  administrateur) l'ouvre, sur l'écran Offre du portail, pour 1 à 72 heures et
+  avec sa raison ; elle peut le fermer à tout moment. Tant qu'il est ouvert,
+  les administrateurs de la plateforme ont « Entrer (support, lecture seule) »
+  dans l'administration : un ticket au rôle consultation, sous un compte
+  « support » distinct des membres, jamais compté dans les places, et une
+  session d'une heure au plus (un accès fermé plus tôt prend fin dans
+  l'heure). Au journal du portail : `support_access_granted`,
+  `support_access_revoked`, `support_access_entered`,
+  `support_access_refused` ; au journal d'audit du cockpit :
+  `support_access_entered`, et une ligne au fil de l'équipe.
 
 ### Portail : l'équipe d'une entreprise et les invitations
 

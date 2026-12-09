@@ -229,6 +229,7 @@ export function buildPlatform({
     // The offer of a company, for its owner and administrators (screen 9).
     app.get("/api/companies/:slug/offer", async (request) => administration.offerOf(await signedIn(request), slugOf(request)));
     app.post("/api/companies/:slug/offer-request", async (request) => administration.requestOffer(await signedIn(request), slugOf(request), body(request)));
+    app.post("/api/companies/:slug/offer-switch", async (request) => administration.switchOffer(await signedIn(request), slugOf(request), body(request)));
 
     // The platform's administration (screen 11).
     // H-KIDS' invoicing of the subscriptions (billing.js): its cockpit alone,

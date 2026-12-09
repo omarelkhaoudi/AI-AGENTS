@@ -212,10 +212,17 @@ function subscriptionBook(book, clock, overrides) {
           if (existing && packs) {
             existing.packs = packs;
           }
+          // The prorata of an offer moved up to, accepted on the portal.
+          const prorata = Array.isArray(company.prorata)
+            ? company.prorata.filter((entry) => /^\d{4}-\d{2}$/.test(text(entry?.month)) && Number(entry?.mad) > 0).map((entry) => ({ month: text(entry.month), day: text(entry.day), mad: roundMoney(Number(entry.mad)), fromLabel: text(entry.fromLabel), toLabel: text(entry.toLabel) }))
+            : null;
+          if (existing && prorata) {
+            existing.prorata = prorata;
+          }
           if (!existing) {
             state.clients.push({
               slug, name: text(company.legalName) || slug, address: "", ice: "", email: text(company.contactEmail),
-              plan: plan.id, offerLabel: text(company.offer?.label), priceHt: price, since: isoDay(text(company.activeSince ?? "")) ?? today(), status, source: "portail", packs: packs ?? [],
+              plan: plan.id, offerLabel: text(company.offer?.label), priceHt: price, since: isoDay(text(company.activeSince ?? "")) ?? today(), status, source: "portail", packs: packs ?? [], prorata: prorata ?? [],
               history: [{ at: clock().toISOString(), by: text(by), change: `venue du portail, offre ${text(company.offer?.label) || plan.label}` }]
             });
             changes.push({ slug, change: "ajoutée" });
@@ -287,7 +294,10 @@ function subscriptionBook(book, clock, overrides) {
           // The AI packs added the month before, on this month's invoice.
           const packs = (client.packs ?? []).filter((pack) => pack.month === previousMonth(period));
           const packsHt = roundMoney(packs.reduce((sum, pack) => sum + pack.mad, 0));
-          const invoice = { slug: client.slug, period, plan: client.plan, subscriptionHt: roundMoney(client.priceHt), packs, packsHt, ...amountsOf(client.priceHt + packsHt), status: "a_emettre", preparedAt: clock().toISOString(), reminders: [] };
+          // And the prorata of an offer moved up to the month before.
+          const prorata = (client.prorata ?? []).filter((entry) => entry.month === previousMonth(period));
+          const prorataHt = roundMoney(prorata.reduce((sum, entry) => sum + entry.mad, 0));
+          const invoice = { slug: client.slug, period, plan: client.plan, subscriptionHt: roundMoney(client.priceHt), packs, packsHt, prorata, prorataHt, ...amountsOf(client.priceHt + packsHt + prorataHt), status: "a_emettre", preparedAt: clock().toISOString(), reminders: [] };
           state.invoices.push(invoice);
           prepared.push(Object.freeze({ ...invoice }));
         }
@@ -374,6 +384,14 @@ export function invoiceDocument({ client, invoice, number, date, dueDays }) {
       unitPriceHt: invoice.subscriptionHt ?? invoice.totalHt,
       amountHt: invoice.subscriptionHt ?? invoice.totalHt
     },
+    // Each offer moved up to the month before, for the days it was used.
+    ...(invoice.prorata ?? []).map((entry) => ({
+      designation: `Changement d'offre${entry.fromLabel && entry.toLabel ? ` ${entry.fromLabel} → ${entry.toLabel}` : ""}${entry.day ? `, du ${frenchDay(entry.day)}` : ""} à la fin de ${monthLabel(entry.month)} (prorata)`,
+      unit: "Forfait",
+      quantity: 1,
+      unitPriceHt: entry.mad,
+      amountHt: entry.mad
+    })),
     // Each AI pack the direction accepted the month before, at its price.
     ...(invoice.packs ?? []).map((pack) => ({
       designation: `Crédit IA supplémentaire${pack.at ? ` (pack accepté le ${frenchDay(pack.at.slice(0, 10))})` : ""}, ${monthLabel(pack.month)}`,

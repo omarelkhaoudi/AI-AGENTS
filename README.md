@@ -1166,8 +1166,20 @@ Cahier des charges plateforme, section 11, écrans 9 et 11
     suspendu, résilié) et ce qu'il veut dire. En suspension : lecture seule,
     données gardées et exportables ;
   - les places utilisées et les invitations en attente ;
-  - les autres offres, avec « Demander cette offre ». La demande part à
-    l'administration de la plateforme et rien ne change avant.
+  - les autres offres, avec « Passer à cette offre » (Lot 2,
+    `POST /api/companies/<entreprise>/offer-switch`) : la direction change
+    d'offre elle-même, en essai, active ou en attente de paiement. Une offre
+    plus haute coûte la différence des prix mensuels au prorata des jours
+    restants, aujourd'hui compris (de Starter à Business le 16 décembre :
+    516,13 DH HT), montant dit et accepté avant (`accept: true`), puis porté
+    par H-KIDS sur la facture du mois suivant (« Changement d'offre … au
+    prorata ») ; rien n'est facturé en plus pendant l'essai. Une offre plus
+    basse s'applique aussi tout de suite, son prix à partir de la facture
+    suivante, sans remboursement du mois en cours. Le cockpit reçoit ses
+    nouvelles limites par la file des travaux, données gardées ; l'écran dit ce
+    qu'il faut ajuster (membres au-delà des places). Au journal :
+    `offer_switched`. Dans un autre état, la demande à l'administration
+    (« Demander cette offre ») reste.
   - La consommation de l'IA du mois reste dans le cockpit, vue Équipe IA.
     Le Director s'arrête au budget de l'offre : aucun dépassement n'est
     facturé.

@@ -27,6 +27,22 @@ export const STATUS_EXPLANATIONS = Object.freeze({
 const MANAGERS = new Set(["owner", "admin"]);
 const MAX_NOTE = 500;
 
+// What moving up costs for the rest of the month (cahier des charges
+// plateforme, Lot 2: « évolutions d'offre »): the difference of the monthly
+// prices, for the days left, today included, rounded to the centime. Nothing
+// when moving down (the new price applies from the next invoice, with no
+// refund), during a trial, or when a price is « sur devis ».
+export function prorataOf({ fromPrice, toPrice, status, now }) {
+  if (status === "trial" || !(Number(fromPrice) > 0) || !(Number(toPrice) > 0) || Number(toPrice) <= Number(fromPrice)) {
+    return 0;
+  }
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth();
+  const days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const left = days - now.getUTCDate() + 1;
+  return Math.round(((Number(toPrice) - Number(fromPrice)) * left / days) * 100) / 100;
+}
+
 export function adminEmailsFrom(value) {
   return String(value ?? "").split(/[,;\s]+/).map((email) => normalizeEmail(email)).filter((email) => email.includes("@"));
 }
@@ -99,11 +115,49 @@ export function createAdministration({ store, clock = () => new Date(), adminEma
         trialEndsAt: company.status === "trial" ? company.trialEndsAt ?? null : null,
         offer: offer ? offerDetail(offer) : null,
         seats: { ...used, max: offer?.maxUsers ?? null },
-        offers: (await offers.list({ openOnly: true })).sort((left, right) => left.position - right.position).map(offerDetail),
+        // Each other offer with what moving to it costs this month.
+        offers: (await offers.list({ openOnly: true })).sort((left, right) => left.position - right.position).map((entry) => ({
+          ...offerDetail(entry),
+          proratedMad: prorataOf({ fromPrice: offer?.priceMad, toPrice: entry.priceMad, status: company.status, now: clock() }),
+          lower: Number(entry.priceMad) > 0 && Number(offer?.priceMad) > 0 && Number(entry.priceMad) < Number(offer.priceMad)
+        })),
+        canSwitch: ["trial", "active", "payment_pending"].includes(company.status),
         requests,
         // The AI used this month is measured by the cockpit itself (Équipe IA).
         consumptionInCockpit: true
       };
+    },
+
+    // The company's direction moves to another offer itself: its cockpit gets
+    // the new limits through the queue, its data kept. Moving up costs the
+    // prorata of the month, accepted first and invoiced by H-KIDS with the next
+    // subscription; moving down applies at once, its price from the next
+    // invoice. What goes past the new limits is said, to adjust.
+    async switchOffer(account, slug, { offerId, accept = false } = {}) {
+      const company = await managed(account, slug);
+      if (!["trial", "active", "payment_pending"].includes(company.status)) {
+        throw new AccountError("L'offre ne se change pas dans cet état : voyez avec l'administration de la plateforme.", "COMPANY_NOT_CHANGEABLE", 409);
+      }
+      const chosen = typeof offerId === "string" ? await store.findOffer(offerId) : null;
+      if (!chosen?.open) {
+        throw new AccountError("Choisissez une des offres proposées.", "OFFER_UNKNOWN");
+      }
+      if (chosen.id === company.offerId) {
+        throw new AccountError("C'est déjà l'offre de l'entreprise.", "OFFER_SAME", 409);
+      }
+      const current = company.offerId ? await store.findOffer(company.offerId) : null;
+      const proratedMad = prorataOf({ fromPrice: current?.priceMad, toPrice: chosen.priceMad, status: company.status, now: clock() });
+      if (accept !== true) {
+        throw new AccountError(proratedMad > 0 ? `Le changement coûte ${proratedMad} DH HT pour le reste du mois : acceptez ce montant pour continuer.` : "Confirmez le changement d'offre pour continuer.", "OFFER_SWITCH_NOT_ACCEPTED");
+      }
+      const { offer, adjustments } = await provisioning.changeOffer(slug, chosen.id, { by: account.email });
+      const now = clock();
+      await store.record({
+        type: "offer_switched",
+        accountId: account.id,
+        metadata: { slug, from: current?.id ?? null, fromLabel: current?.label ?? null, fromPrice: current?.priceMad ?? null, to: offer.id, toLabel: offer.label, toPrice: offer.priceMad ?? null, proratedMad, month: now.toISOString().slice(0, 7), day: now.toISOString().slice(0, 10) }
+      });
+      return { offerId: offer.id, offerLabel: offer.label, proratedMad, adjustments };
     },
 
     // Another offer asked by the company's direction: told to the platform,

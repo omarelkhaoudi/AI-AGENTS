@@ -49,10 +49,13 @@ export function createBillingService({ store, clock = () => new Date(), signingK
     async companies() {
       const offers = new Map((await store.listOffers()).map((offer) => [offer.id, offer]));
       const companies = (await store.listCompanies()).filter((company) => company.status !== "provisioning");
+      // The offers a company moved up to itself, with the prorata it accepted.
+      const switches = (await store.events({ type: "offer_switched" })).filter((event) => Number(event.metadata?.proratedMad) > 0);
       return Promise.all(companies.map(async (company) => {
           const offer = offers.get(company.offerId) ?? null;
           return {
             packs: company.slug === "hkids" ? [] : await packsOf(company),
+            prorata: switches.filter((event) => event.metadata.slug === company.slug).map((event) => ({ month: event.metadata.month, day: event.metadata.day, mad: Number(event.metadata.proratedMad), fromLabel: event.metadata.fromLabel, toLabel: event.metadata.toLabel })),
             slug: company.slug,
             legalName: company.legalName,
             tradeName: company.tradeName,

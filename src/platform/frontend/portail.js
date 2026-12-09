@@ -563,7 +563,24 @@ async function loadOffer(slug) {
   document.querySelector("[data-offer-explanation]").textContent = data.explanation;
   document.querySelector("[data-offer-current]").replaceChildren(data.offer ? row(data.offer.label, offerLines(data.offer)) : row("Aucune offre", ["L'administration de la plateforme en attribue une."]));
   const asked = new Set(data.requests.map((request) => request.offerId));
-  document.querySelector("[data-offer-others]").replaceChildren(...data.offers.filter((offer) => offer.id !== data.offer?.id).map((offer) => row(offer.label, offerLines(offer), [
+  document.querySelector("[data-offer-others]").replaceChildren(...data.offers.filter((offer) => offer.id !== data.offer?.id).map((offer) => row(offer.label, offerLines(offer), data.canSwitch ? [
+    // The direction moves to it itself: what it costs, said and accepted first.
+    actionButton("Passer à cette offre", async () => {
+      const cost = offer.proratedMad > 0
+        ? `Le reste du mois coûte ${offer.proratedMad.toLocaleString("fr-FR", { minimumFractionDigits: 2 })} DH HT (différence de prix au prorata des jours), ajouté à votre prochaine facture.`
+        : offer.lower ? "Le nouveau prix s'applique à partir de la prochaine facture, sans remboursement du mois en cours." : "Rien n'est facturé en plus ce mois-ci.";
+      if (!confirm(`Passer à l'offre ${offer.label} maintenant ?\n\n${cost}\n\nLe cockpit reçoit ses nouvelles limites dans les minutes qui suivent ; les données sont gardées.`)) {
+        return;
+      }
+      try {
+        const result = await call(`/api/companies/${encodeURIComponent(offerView.slug)}/offer-switch`, { offerId: offer.id, accept: true });
+        offerMessage(`Offre ${result.offerLabel} appliquée.${result.proratedMad > 0 ? ` ${result.proratedMad.toLocaleString("fr-FR", { minimumFractionDigits: 2 })} DH HT au prorata sur votre prochaine facture.` : ""}${result.adjustments.length ? ` À ajuster : ${result.adjustments.join(" ")}` : ""}`, true);
+        await loadOffer(offerView.slug);
+      } catch (error) {
+        offerMessage(error.message);
+      }
+    })
+  ] : [
     actionButton(asked.has(offer.id) ? "Demander à nouveau" : "Demander cette offre", async () => {
       if (!confirm(`Demander l'offre ${offer.label} ? L'administration de la plateforme vous recontacte et l'applique ; rien ne change avant.`)) {
         return;

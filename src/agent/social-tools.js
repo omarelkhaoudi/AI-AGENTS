@@ -1,4 +1,5 @@
 import { PROSPECT_STATUSES } from "./social-inbox.js";
+import { BRAND_FORMATS } from "../company/brand-kit.js";
 
 // The agents' hands on the Facebook Page and the Instagram account (CDC V2,
 // section 7): the Community Manager reads what people wrote, prepares the
@@ -118,18 +119,54 @@ const STATS_TOOL = Object.freeze({
   parameters: { type: "object", additionalProperties: false, properties: {}, required: [] }
 });
 
+// The brand kit the direction set (src/company/brand-kit.js), read before a
+// post or a visual is proposed.
+const BRAND_KIT_TOOL = Object.freeze({
+  type: "function",
+  name: "kit_marque",
+  description: "Lit le kit de marque fixé par la direction : ton, ce qu'il faut éviter, mentions à porter, hashtags, couleurs et police, formats des visuels, et les images autorisées avec leur adresse. Toute publication, toute réponse et toute idée de visuel le respecte ; si les images sont réservées au kit, seules les siennes peuvent accompagner une publication.",
+  parameters: { type: "object", additionalProperties: false, properties: {}, required: [] }
+});
+
+export function brandKitTools({ books }) {
+  return books?.brandKit ? [{ tool: BRAND_KIT_TOOL, run: () => guard(() => readBrandKitForAgent(books.brandKit)) }] : [];
+}
+
+async function readBrandKitForAgent(brandKit) {
+  const kit = await brandKit.kit();
+  if (!kit.configured) {
+    return { ok: true, kit: null, note: "La direction n'a pas encore rempli le kit de marque (vue Entreprise du cockpit) : garde un ton professionnel et chaleureux, et dis-lui qu'il est vide si la mission porte sur la marque." };
+  }
+  return {
+    ok: true,
+    kit: {
+      entreprise: kit.company,
+      ton: kit.tone || "non précisé",
+      a_eviter: kit.avoid || "rien de précisé",
+      mentions: kit.mentions || "aucune",
+      hashtags: kit.hashtags.map((tag) => `#${tag}`),
+      couleurs: kit.palette,
+      police: kit.fontFamily,
+      logo: kit.logo,
+      formats: kit.formats.map((format) => BRAND_FORMATS[format]),
+      images_autorisees: kit.images.map((image) => ({ adresse: image.url, description: image.label || "" })),
+      images_reservees_au_kit: kit.onlyAuthorizedImages
+    }
+  };
+}
+
 export const SOCIAL_TOOL_NAMES = Object.freeze([INBOX_TOOL, REPLY_TOOL, PROSPECT_TOOL, HAND_OVER_TOOL, PROSPECTS_TOOL, PUBLICATION_TOOL, STATS_TOOL].map((tool) => tool.name));
 
 // Who holds which tool: the CM all of them, Marketing the posts, the figures
 // and the prospects, the Commercial the prospects it turns into quotes.
-export function socialTools({ social }, agentId) {
+export function socialTools({ social, books = null }, agentId) {
   const tools = {
     inbox: { tool: INBOX_TOOL, run: (args) => readInbox(social, args) },
     reply: { tool: REPLY_TOOL, run: (args) => guard(() => prepareReply(social, args, agentId)) },
     prospect: { tool: PROSPECT_TOOL, run: (args) => guard(() => saveProspect(social, args, agentId)) },
     handOver: { tool: HAND_OVER_TOOL, run: (args) => guard(() => handOver(social, args, agentId)) },
     prospects: { tool: PROSPECTS_TOOL, run: (args) => listProspects(social, args) },
-    publication: { tool: PUBLICATION_TOOL, run: (args) => guard(() => preparePublication(social, args, agentId)) },
+    publication: { tool: PUBLICATION_TOOL, run: (args) => guard(() => preparePublication(social, args, agentId, books?.brandKit ?? null)) },
     stats: { tool: STATS_TOOL, run: () => guard(() => social.overview()) }
   };
   const byAgent = {
@@ -194,7 +231,13 @@ async function listProspects(social, { statut }) {
   return { ok: true, prospects: prospects.map(describeProspect), ...(prospects.length === 0 ? { note: "Aucune fiche prospect." } : {}) };
 }
 
-async function preparePublication(social, args, agentId) {
+async function preparePublication(social, args, agentId, brandKit = null) {
+  // An image outside the kit, when the kit keeps the images to its own, is
+  // refused before it reaches « À valider ».
+  const allowed = brandKit ? await brandKit.checkImage(text(args.image_url)) : { ok: true };
+  if (!allowed.ok) {
+    return allowed;
+  }
   const day = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text(args.date));
   const date = day ? `${day[3]}-${day[2].padStart(2, "0")}-${day[1].padStart(2, "0")}` : text(args.date);
   const { publication } = await social.proposePublication({

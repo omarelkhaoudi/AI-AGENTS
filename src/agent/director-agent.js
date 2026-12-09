@@ -20,7 +20,7 @@ import { createMemoryCashBook } from "./cash-book.js";
 import { createMemoryImprovementBook } from "./improvement-book.js";
 import { createMemoryTeamBook } from "./team-book.js";
 import { createMemoryFollowUpBook } from "./sales-book.js";
-import { socialTools } from "./social-tools.js";
+import { brandKitTools, socialTools } from "./social-tools.js";
 import { configTools } from "./config-tools.js";
 import { COMPANY, brandPayload, isPilotCompany } from "../company/company-profile.js";
 import { AUTOMATION_TOOL_NAMES, CREATE_AUTOMATION_TOOL, LIST_AUTOMATIONS_TOOL, runAutomationTool } from "./automation-tools.js";
@@ -32,6 +32,7 @@ import { CLIENT_TOOLS, CLIENT_TOOL_NAMES, clientTools, runClientTool } from "./c
 import { EMAIL_TOOLS, EMAIL_TOOL_NAMES, emailTools, runEmailTool } from "./email-tools.js";
 import { createMemoryEmailInbox } from "./email-inbox.js";
 import { QUALITY_RESULTS, createMemoryQualityGridBook } from "./quality-control.js";
+import { createMemoryBrandKitBook } from "../company/brand-kit.js";
 import { DIRECTOR_HR_TOOLS, HR_TOOL_NAMES, hrTools, runHrTool } from "./hr-tools.js";
 import { createMemoryStockBook } from "./stock-book.js";
 import { DIRECTOR_STOCK_TOOLS, STOCK_TOOL_NAMES, runStockTool, stockTools } from "./stock-tools.js";
@@ -804,7 +805,7 @@ export class DirectorAgentError extends Error {
   }
 }
 
-export function createDirectorAgentFromEnv({ env = process.env, documentService, runDirectorRequest, toolRegistry = null, executeTool = null, checkCoherence = null, loadObjectiveRecords = null, planStore = undefined, conversationStore = undefined, workshopStore = undefined, cashBook = undefined, improvementBook = undefined, teamBook = undefined, followUpBook = undefined, hrBook = undefined, adminBook = undefined, clientBook = undefined, emailBook = undefined, stockBook = undefined, budgetBook = undefined, capacityBook = undefined, qualityGridBook = undefined, periodicReport = null, documentArchive = undefined, designProfileBook = null, aiUsage = null, social = null, agentConfig = null, automation = null, autoAnalyse = false, publicBaseUrl = env.PUBLIC_BASE_URL ?? "", client = null } = {}) {
+export function createDirectorAgentFromEnv({ env = process.env, documentService, runDirectorRequest, toolRegistry = null, executeTool = null, checkCoherence = null, loadObjectiveRecords = null, planStore = undefined, conversationStore = undefined, workshopStore = undefined, cashBook = undefined, improvementBook = undefined, teamBook = undefined, followUpBook = undefined, hrBook = undefined, adminBook = undefined, clientBook = undefined, emailBook = undefined, stockBook = undefined, budgetBook = undefined, capacityBook = undefined, qualityGridBook = undefined, brandKitBook = undefined, periodicReport = null, documentArchive = undefined, designProfileBook = null, aiUsage = null, social = null, agentConfig = null, automation = null, autoAnalyse = false, publicBaseUrl = env.PUBLIC_BASE_URL ?? "", client = null } = {}) {
   const apiKey = typeof env.OPENAI_API_KEY === "string" ? env.OPENAI_API_KEY.trim() : "";
   const model = typeof env.OPENAI_MODEL === "string" && env.OPENAI_MODEL.trim() !== "" ? env.OPENAI_MODEL.trim() : DEFAULT_AGENT_MODEL;
   const cataloguePath = typeof env.HKIDS_CATALOGUE_PATH === "string" && env.HKIDS_CATALOGUE_PATH.trim() !== "" ? env.HKIDS_CATALOGUE_PATH.trim() : undefined;
@@ -812,7 +813,7 @@ export function createDirectorAgentFromEnv({ env = process.env, documentService,
   // The dessinateur méthodes' engine runs with the Python of DESSINATEUR_PYTHON.
   const python = defaultPython(env);
   const designOffice = createDesignOffice({ book: designProfileBook ?? createMemoryDesignProfileBook(), engine: (request) => runEngine(request, { python }) });
-  return createDirectorAgent({ apiKey, model, documentService, runDirectorRequest, toolRegistry, executeTool, checkCoherence, loadObjectiveRecords, planStore, conversationStore, workshopStore, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, emailBook, stockBook, budgetBook, capacityBook, qualityGridBook, periodicReport, documentArchive, designOffice, aiUsage, social, agentConfig, automation, autoAnalyse, publicBaseUrl, client, loadCatalogue });
+  return createDirectorAgent({ apiKey, model, documentService, runDirectorRequest, toolRegistry, executeTool, checkCoherence, loadObjectiveRecords, planStore, conversationStore, workshopStore, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, emailBook, stockBook, budgetBook, capacityBook, qualityGridBook, brandKitBook, periodicReport, documentArchive, designOffice, aiUsage, social, agentConfig, automation, autoAnalyse, publicBaseUrl, client, loadCatalogue });
 }
 
 export function createDirectorAgent({
@@ -847,6 +848,8 @@ export function createDirectorAgent({
   capacityBook = null,
   // The direction's quality-control grid (data/controle-qualite.json).
   qualityGridBook = null,
+  // The brand kit the marketing agent and the CM follow (data/kit-marque.json).
+  brandKitBook = null,
   // Composes the direction's report of a period (periodic-reports.js):
   // (kind) => report; none in a test that does not ask for it.
   periodicReport = null,
@@ -888,7 +891,8 @@ export function createDirectorAgent({
     stock: stockBook ?? createMemoryStockBook({ clock }),
     budget: budgetBook ?? createMemoryBudgetBook({ clock }),
     capacity: capacityBook ?? createMemoryCapacityBook({ clock }),
-    qualityGrid: qualityGridBook ?? createMemoryQualityGridBook({ clock })
+    qualityGrid: qualityGridBook ?? createMemoryQualityGridBook({ clock }),
+    brandKit: brandKitBook ?? createMemoryBrandKitBook({ clock })
   });
   const configured = () => Boolean(client) || apiKey !== "";
   // The context every tool runs in; a turn adds its own outcome and user.
@@ -2643,6 +2647,7 @@ function agentToolParams(agentId, context) {
       ...(context.agentConfig ? configTools(context, agentId) : []),
       ...(books ? [...(agentId === "finance" ? [...cashTools(context, agentId), ...analysisTools(context)] : []), ...(agentId === "commercial" ? salesTools(context, agentId) : []), ...(agentId === "hr" ? hrTools(context, agentId) : []), ...(agentId === "administration" ? adminTools(context, agentId) : []), ...clientTools(context, agentId), ...emailTools(context, agentId), ...stockTools(context, agentId), ...budgetTools(context, agentId), ...capacityTools(context, agentId), ...improvementTools(context, agentId)] : []),
       ...(context.social ? socialTools(context, agentId) : []),
+      ...(books && ["marketing", "community_manager"].includes(agentId) ? brandKitTools(context) : []),
       ...(SPECIALISTS[agentId].keepsRegister ? [{ tool: SEARCH_DOCUMENT_TOOL, run: (searchArgs) => searchDocument(searchArgs, context) }] : []),
       ...(SPECIALISTS[agentId].coordinatesDesign ? [{ tool: DESIGN_DELEGATE_TOOL, run: async (args) => {
         if (!["dessinateur_2d3d", "dessinateur_methodes"].includes(args.agent)) return { ok: false, erreur: "Ce rôle n'appartient pas au bureau d'études." };

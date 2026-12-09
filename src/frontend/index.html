@@ -702,6 +702,33 @@
             <p class="muted text-[12.5px]" id="company-updated"></p>
             <button type="submit" id="company-save">Enregistrer la fiche</button>
           </form>
+          <section class="panel" aria-labelledby="brand-kit-title">
+            <div class="panel-heading">
+              <div>
+                <h2 id="brand-kit-title"><svg class="i" aria-hidden="true"><use href="#i-image"/></svg>Kit de marque</h2>
+                <p>Ce que le Marketing et le Community Manager suivent pour chaque publication, chaque réponse et chaque idée de visuel. Le logo, les couleurs et la police viennent de la fiche ci-dessus. Rien n'est publié sans votre accord dans « À valider ».</p>
+              </div>
+            </div>
+            <form id="brand-kit-form" class="company-settings">
+              <fieldset>
+                <legend>Ton et mots</legend>
+                <label class="wide">Ton <small>comment l'entreprise parle : tutoiement ou vouvoiement, chaleureux, sobre, langues…</small><textarea name="tone" rows="3" maxlength="600"></textarea></label>
+                <label class="wide">À éviter <small>mots, promesses ou sujets que les agents n'emploient jamais</small><textarea name="avoid" rows="2" maxlength="400"></textarea></label>
+                <label class="wide">Mentions à porter <small>par exemple « Fabriqué au Maroc », un slogan</small><input name="mentions" maxlength="300"></label>
+                <label class="wide">Hashtags de la marque <small>séparés par des espaces, sans #, 15 au plus</small><input name="hashtags" maxlength="700"></label>
+              </fieldset>
+              <fieldset>
+                <legend>Visuels</legend>
+                <p class="wide muted text-[12.5px]" id="brand-kit-palette"></p>
+                <label class="wide">Couleurs en plus <small>codes séparés par des espaces, 6 au plus, par exemple #f2c14e</small><input name="extraColors" maxlength="60"></label>
+                <div class="wide" id="brand-kit-formats"></div>
+                <label class="wide">Images autorisées <small>une par ligne : adresse publique https d'un JPEG ou d'un PNG, puis | et sa description. Exemple : https://exemple.ma/photos/vitrine.jpg | La vitrine du magasin</small><textarea name="images" rows="5" maxlength="12000" spellcheck="false"></textarea></label>
+                <label class="wide company-check"><input type="checkbox" name="onlyAuthorizedImages"> N'autoriser que ces images dans les publications</label>
+              </fieldset>
+              <p class="muted text-[12.5px]" id="brand-kit-updated"></p>
+              <button type="submit" id="brand-kit-save">Enregistrer le kit de marque</button>
+            </form>
+          </section>
           <section class="panel" id="rights-panel" aria-labelledby="rights-title" hidden>
             <div class="panel-heading">
               <div>

@@ -24,6 +24,7 @@ import { applyCompanySettings, isPilotCompany } from "./company/company-profile.
 import { createFileOnboardingBook, sectorOf } from "./company/onboarding.js";
 import { createFileRightsBook } from "./security/rights.js";
 import { createFileQualityGridBook } from "./agent/quality-control.js";
+import { createFileBrandKitBook } from "./company/brand-kit.js";
 import { createFileReportBook } from "./agent/periodic-reports.js";
 import { createFileSubscriptionBook } from "./agent/subscription-book.js";
 import { createFileImprovementBook } from "./agent/improvement-book.js";
@@ -156,6 +157,7 @@ const capacityBook = createFileCapacityBook();
 // What each role of the company may do, set by its owner (data/droits.json).
 const rightsBook = createFileRightsBook();
 const qualityGridBook = createFileQualityGridBook();
+const brandKitBook = createFileBrandKitBook();
 const onboardingBook = createFileOnboardingBook({ sector: () => sectorOf({ pilot: isPilotCompany() }) });
 // The client companies' subscriptions, when this cockpit sells them (data/abonnements.json).
 const subscriptionBook = createFileSubscriptionBook();
@@ -164,7 +166,7 @@ const subscriptionBook = createFileSubscriptionBook();
 // DocumentsH-KIDS Administratif unless HKIDS_ARCHIVE_DIR says where.
 const archiveDir = process.env.HKIDS_ARCHIVE_DIR?.trim() || DEFAULT_ARCHIVE_DIR;
 
-const app = buildApi({ repository, companyId: process.env.HKIDS_COMPANY_ID?.trim() || "hkids", config, toolRegistry, planStore, conversationStore, workshopStore, designProfileBook, aiUsageBook, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, companySettingsBook, onboardingBook, rightsBook, restart: restartable ? () => app.close().catch(() => {}).finally(() => process.exit(0)) : null, stockBook, budgetBook, capacityBook, qualityGridBook, reportBook, subscriptionBook, autoAnalyseAnomalies, whatsAppStore, emailOutbox, emailInbox, imapReader, booksInDatabase, socialStore, agentConfigStore, automationBook, archiveDir });
+const app = buildApi({ repository, companyId: process.env.HKIDS_COMPANY_ID?.trim() || "hkids", config, toolRegistry, planStore, conversationStore, workshopStore, designProfileBook, aiUsageBook, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, companySettingsBook, onboardingBook, rightsBook, restart: restartable ? () => app.close().catch(() => {}).finally(() => process.exit(0)) : null, stockBook, budgetBook, capacityBook, qualityGridBook, brandKitBook, reportBook, subscriptionBook, autoAnalyseAnomalies, whatsAppStore, emailOutbox, emailInbox, imapReader, booksInDatabase, socialStore, agentConfigStore, automationBook, archiveDir });
 
 // Every half hour, the workshop book is read for steps that became late, and
 // the quotes for follow-ups that became due.

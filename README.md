@@ -938,6 +938,19 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
   Routes : `GET|POST|DELETE /api/company/images/cachet` et `…/signature`
   (la direction importe et retire ; chaque changement est au journal d'audit
   et au fil de l'équipe). Le Word garde sa ligne de signature manuscrite.
+- **Le kit de marque** (panneau « Kit de marque » de la même vue,
+  `data/kit-marque.json`, en base comme les autres carnets) : le ton, ce
+  qu'il faut éviter, les mentions à porter, les hashtags de la marque (15 au
+  plus), des couleurs en plus de celles de la fiche (6 au plus), les formats
+  des visuels (Instagram carré ou portrait, Story / Reel, Facebook paysage) et
+  les images autorisées (adresses publiques https de JPEG ou de PNG, 30 au
+  plus). Le Marketing et le Community Manager le reçoivent avant chaque
+  mission et le lisent avec l'outil `kit_marque` (logo, couleurs et police
+  repris de la fiche). Avec « N'autoriser que ces images », une publication
+  préparée avec une autre image est refusée avant d'arriver dans « À
+  valider ». Tout reste soumis à l'accord de la direction. Routes :
+  `GET|PUT /api/company/brand-kit` (la direction le modifie ; journal
+  d'audit et fil de l'équipe).
 - **Ce qui la suit** : les prochains devis, bons de commande, factures, bons
   de livraison, avoirs et reçus (PDF et Word), les notes PDF, les consignes des
   agents et les pages du cockpit. Ils la lisent à jour, sans redémarrer. Les

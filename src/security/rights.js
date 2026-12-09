@@ -184,7 +184,7 @@ const TOOL_MODULES = Object.freeze({
   atelier: ["avancer_commande", "carnet_atelier", "capacite_atelier", "fixer_capacite_atelier", "controle_qualite", "temps_atelier", "equipe_commande", "reserve_livraison", "publier_photo_suivi", "lien_suivi_client", "matiere_stock", "mouvement_stock", "registre_stock", "annuler_mouvement_stock", "dessiner_dxf", "preparer_gcode", "profil_atelier", "programme_pilote"],
   finance: ["bilan_caisse", "enregistrer_mouvement_caisse", "annuler_mouvement_caisse", "joindre_justificatif", "budgets", "fixer_budget", "prevision_tresorerie", "rentabilite", "export_comptable", "couts_ia"],
   rh: ["ajouter_salarie", "contrat_salarie", "corriger_rh", "decider_conge", "demander_conge", "equipe_rh", "formation", "noter_presence", "recrutement", "variables_paie"],
-  marketing: ["boite_reseaux", "preparer_publication", "preparer_reponse_reseaux", "statistiques_reseaux", "prospects_reseaux"],
+  marketing: ["boite_reseaux", "preparer_publication", "preparer_reponse_reseaux", "statistiques_reseaux", "prospects_reseaux", "kit_marque"],
   administratif: ["contrat_entreprise", "courrier", "echeance", "fournisseur", "registre_administratif"],
   parametres: ["automatisations", "creer_automatisation", "documents_reference"]
 });
@@ -194,7 +194,7 @@ const MODULE_OF_TOOL = new Map(Object.entries(TOOL_MODULES).flatMap(([module, to
 const READING_TOOLS = new Set([
   "clients", "emails_recus", "analyse_commerciale", "bilan_commercial", "consulter_document", "chercher_document", "chercher_catalogue", "suivre_dossier",
   "carnet_atelier", "capacite_atelier", "registre_stock", "profil_atelier", "bilan_caisse", "budgets", "prevision_tresorerie", "rentabilite", "couts_ia",
-  "equipe_rh", "boite_reseaux", "statistiques_reseaux", "prospects_reseaux", "registre_administratif", "automatisations",
+  "equipe_rh", "boite_reseaux", "statistiques_reseaux", "prospects_reseaux", "kit_marque", "registre_administratif", "automatisations",
   "lister_plans", "lister_anomalies", "point_entreprise", "rapport_periodique", "mesurer_objectif", "verifier_coherence", "suivre_tache"
 ]);
 

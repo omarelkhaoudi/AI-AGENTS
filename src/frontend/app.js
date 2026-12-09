@@ -2178,7 +2178,78 @@ async function refreshCompany() {
   } catch (error) {
     companyMissing.innerHTML = card("Fiche indisponible", escapeHtml(error.message), "warning");
   }
+  refreshBrandKit();
 }
+
+// --- Kit de marque (company/brand-kit.js) --------------------------------------
+// What the marketing agent and the CM follow; the direction sets it.
+const brandKitForm = document.querySelector("#brand-kit-form");
+
+async function refreshBrandKit() {
+  try {
+    renderBrandKit(await companyRequest("GET", "/api/company/brand-kit"));
+  } catch {
+    document.querySelector("#brand-kit-updated").textContent = "Kit de marque indisponible.";
+  }
+}
+
+function renderBrandKit(data) {
+  const { kit } = data;
+  if (!brandKitForm.contains(document.activeElement)) {
+    brandKitForm.elements.tone.value = kit.tone;
+    brandKitForm.elements.avoid.value = kit.avoid;
+    brandKitForm.elements.mentions.value = kit.mentions;
+    brandKitForm.elements.hashtags.value = kit.hashtags.join(" ");
+    brandKitForm.elements.extraColors.value = kit.extraColors.join(" ");
+    brandKitForm.elements.images.value = kit.images.map((image) => (image.label ? `${image.url} | ${image.label}` : image.url)).join("\n");
+    brandKitForm.elements.onlyAuthorizedImages.checked = kit.onlyAuthorizedImages;
+    const formats = document.querySelector("#brand-kit-formats");
+    formats.replaceChildren(...Object.entries(data.formats).map(([id, label]) => {
+      const option = document.createElement("label");
+      option.className = "company-check";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.name = "formats";
+      box.value = id;
+      box.checked = kit.formats.includes(id);
+      option.append(box, ` ${label}`);
+      return option;
+    }));
+  }
+  document.querySelector("#brand-kit-palette").textContent = `Depuis la fiche : ${kit.logo}, police ${kit.fontFamily}, couleurs ${kit.palette.join(", ") || "—"}.`;
+  document.querySelector("#brand-kit-updated").textContent = kit.updatedAt
+    ? `Modifié le ${formatIsoDay(kit.updatedAt.slice(0, 10))} à ${kit.updatedAt.slice(11, 16)}${kit.updatedBy ? ` par ${kit.updatedBy}` : ""}.`
+    : "Kit jamais rempli : les agents gardent un ton professionnel et chaleureux.";
+  for (const element of brandKitForm.elements) {
+    element.disabled = !data.canDecide;
+  }
+  document.querySelector("#brand-kit-save").hidden = !data.canDecide;
+}
+
+brandKitForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = brandKitForm.elements;
+  const body = {
+    tone: form.tone.value,
+    avoid: form.avoid.value,
+    mentions: form.mentions.value,
+    hashtags: form.hashtags.value.split(/[\s,]+/).filter(Boolean),
+    extraColors: form.extraColors.value.split(/[\s,]+/).filter(Boolean),
+    formats: [...brandKitForm.querySelectorAll('input[name="formats"]:checked')].map((box) => box.value),
+    images: form.images.value.split("\n").map((row) => row.trim()).filter(Boolean).map((row) => {
+      const [url, ...label] = row.split("|");
+      return { url: url.trim(), label: label.join("|").trim() };
+    }),
+    onlyAuthorizedImages: form.onlyAuthorizedImages.checked
+  };
+  try {
+    document.activeElement?.blur?.();
+    renderBrandKit(await companyRequest("PUT", "/api/company/brand-kit", body));
+    showToast("Kit de marque enregistré : le Marketing et le Community Manager le suivent dès maintenant.");
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+});
 
 // --- Démarrage de l'entreprise (company/onboarding.js) -------------------------
 // The steps of the company's start and its questionnaire, saved as they are

@@ -62,6 +62,7 @@ import { createMemoryStockBook, stockFacts } from "../agent/stock-book.js";
 import { REPORT_KINDS, ReportError, composeReport, createMemoryReportBook, reportDue, reportPeriod } from "../agent/periodic-reports.js";
 import { BUDGET_CATEGORIES, BudgetBookError, budgetFacts, budgetStatus, createMemoryBudgetBook } from "../agent/budget-book.js";
 import { QUALITY_GRID_MODELS, QualityError, createMemoryQualityGridBook } from "../agent/quality-control.js";
+import { BRAND_FORMATS, BrandKitError, MAX_BRAND_IMAGES, createMemoryBrandKitBook } from "../company/brand-kit.js";
 import { CapacityError, STEP_LABELS as CAPACITY_STEP_LABELS, capacityFacts, createMemoryCapacityBook, workshopSchedule } from "../agent/workshop-capacity.js";
 import { orderMargins } from "../agent/business-analysis.js";
 import { SPECIALISTS, SPECIALIST_IDS } from "../agent/agent-team.js";
@@ -195,6 +196,8 @@ export function buildApi({
   capacityBook = null,
   // The direction's quality-control grid (data/controle-qualite.json for the server process).
   qualityGridBook = null,
+  // The brand kit the marketing agent follows (data/kit-marque.json).
+  brandKitBook = null,
   // The workshop profile of the dessinateur méthodes (data/atelier-profil.json).
   designProfileBook = null,
   // What the AI costs, call by call (data/couts-ia.json), or a ledger a test gives.
@@ -532,6 +535,7 @@ export function buildApi({
   const budgets = budgetBook ?? createMemoryBudgetBook({ clock });
   const capacity = capacityBook ?? createMemoryCapacityBook({ clock });
   const qualityGrid = qualityGridBook ?? createMemoryQualityGridBook({ clock });
+  const brandKit = brandKitBook ?? createMemoryBrandKitBook({ clock });
   const reports = reportBook ?? createMemoryReportBook({ clock });
   const sellsSubscriptions = saasOperator ?? subscription === null;
   const subscriptions = subscriptionBook ?? createMemorySubscriptionBook({ clock });
@@ -794,6 +798,7 @@ export function buildApi({
     budgetBook: budgets,
     capacityBook: capacity,
     qualityGridBook: qualityGrid,
+    brandKitBook: brandKit,
     periodicReport,
     documentArchive: archive,
     designProfileBook,
@@ -3104,6 +3109,36 @@ export function buildApi({
         return await companyView(request);
       } catch (error) {
         return sendDomainError(reply, "Company image removal failed.", error);
+      }
+    });
+
+    // The brand kit (src/company/brand-kit.js): everyone signed in reads it,
+    // the direction sets it; the marketing agent and the CM follow it.
+    const brandKitView = async (request) => ({
+      kit: await brandKit.kit(),
+      formats: BRAND_FORMATS,
+      maxImages: MAX_BRAND_IMAGES,
+      canDecide: seesConfidential(request)
+    });
+    app.get("/api/company/brand-kit", readRouteOptions(), async (request, reply) => {
+      try {
+        return await brandKitView(request);
+      } catch (error) {
+        return sendDomainError(reply, "Brand kit unavailable.", error);
+      }
+    });
+    app.put("/api/company/brand-kit", decisionRouteOptions(), async (request, reply) => {
+      const by = request.principal.userId ?? "direction";
+      try {
+        await brandKit.set(request.body, { by });
+        await auditSecurityEvent(repository, { type: "company_profile_changed", actorUserId: request.principal.userId, resourceType: "company", resourceId: companyId, metadata: { fields: ["brandKit"] } });
+        await teamFeed.log({ agent: "marketing", kind: "equipe", text: "Kit de marque modifié par la direction (cockpit) : le Marketing et le Community Manager le suivent dès maintenant.", by });
+        return await brandKitView(request);
+      } catch (error) {
+        if (error instanceof BrandKitError) {
+          return reply.code(400).send({ error: error.message, details: { code: error.code, field: error.field } });
+        }
+        return sendDomainError(reply, "Brand kit update failed.", error);
       }
     });
 

@@ -1,6 +1,7 @@
 import { roundMoney } from "../documents/document-calculations.js";
 import { HKIDS_DOCUMENT_TYPES } from "../documents/document-schema.js";
 import { SPECIALISTS, SPECIALIST_IDS } from "./agent-team.js";
+import { brandKitBriefing } from "../company/brand-kit.js";
 import { CASH_CATEGORIES, CASH_METHODS, CONFIDENTIAL_CATEGORIES, CashBookError, OPENING_CATEGORY } from "./cash-book.js";
 import { ANOMALY_STATUSES, ImprovementError, RULE_STATUSES, SEVERITIES, TASK_STATUSES, rulesInstruction, taskBoard } from "./improvement-book.js";
 import { normalizeWhatsAppNumber } from "./whatsapp.js";
@@ -786,7 +787,10 @@ export async function linkMember(args, { books }, by) {
 // rest of the team did lately, and the rules the direction validated for it.
 export async function agentBriefing(agentId, { books }) {
   const [member, news, rules] = await Promise.all([books.team.member(agentId), books.team.newsFor(agentId), books.improvement.activeRules(agentId)]);
+  // The marketing agent and the CM write and pick visuals in the brand's kit.
+  const kit = ["marketing", "community_manager"].includes(agentId) && books.brandKit ? brandKitBriefing(await books.brandKit.kit().catch(() => null)) : "";
   return [
+    kit,
     member
       ? `Ton responsable humain dans l'équipe H KIDS : ${member.name}${member.role ? ` (${member.role})` : ""}${member.phone ? `, WhatsApp ${member.phone}` : ", numéro non renseigné"}. Il reçoit les tâches de ton métier et rend compte à la direction : adresse-lui les messages de tâche (destinataire « ${member.name} »${member.phone ? `, téléphone ${member.phone}` : ""}).`
       : "",

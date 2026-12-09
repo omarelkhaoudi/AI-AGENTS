@@ -5,8 +5,9 @@ FROM node:24-bookworm-slim
 
 # Liberation Sans is metric-compatible with Arial, the face the H-KIDS
 # documents were designed in; the PDF renderer finds it by its usual path.
+# DejaVu Sans holds the Arabic letters, for a company whose documents are in Arabic.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends fonts-liberation openssl ca-certificates python3 python3-venv \
+  && apt-get install -y --no-install-recommends fonts-liberation fonts-dejavu-core openssl ca-certificates python3 python3-venv \
   && rm -rf /var/lib/apt/lists/*
 
 # The dessinateur méthodes' engine (dessinateur/, Python), which the Production

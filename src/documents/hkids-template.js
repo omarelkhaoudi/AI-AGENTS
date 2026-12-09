@@ -46,6 +46,18 @@ export function documentAccent() {
   return [1, 3, 5].map((index) => Number.parseInt(hex.slice(index, index + 2), 16) / 255);
 }
 
+// The layout the company chose for its documents (its sheet): classique, the
+// green bands they always had; bandeau, the company's identity on a band of its
+// colour; sobre, black and white.
+export function documentModel() {
+  return ["bandeau", "sobre"].includes(COMPANY.documentModel) ? COMPANY.documentModel : "classique";
+}
+
+// The language of the documents: French, or Arabic, drawn right to left.
+export function documentLanguage() {
+  return COMPANY.documentLanguage === "ar" ? "ar" : "fr";
+}
+
 // The typeface the company chose for its documents: sans (Arial) or serif.
 export function documentFontFamily() {
   return COMPANY.fontFamily === "serif" ? "serif" : "sans";

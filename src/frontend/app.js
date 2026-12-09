@@ -2492,7 +2492,7 @@ function renderCompany(data) {
 
 companyForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const fields = Object.fromEntries(["name", "shortName", "activity", "addressLines", "city", "phone", "email", "website", "ice", "if", "rc", "patente", "cnss", "tagline", "footerMention", "leaders", "primaryColor", "secondaryColor", "fontFamily", "stampMode", "currency", "vatRates", "paymentPlans", "bankName", "rib"]
+  const fields = Object.fromEntries(["name", "shortName", "activity", "addressLines", "city", "phone", "email", "website", "ice", "if", "rc", "patente", "cnss", "tagline", "footerMention", "leaders", "primaryColor", "secondaryColor", "fontFamily", "stampMode", "documentModel", "documentLanguage", "currency", "vatRates", "paymentPlans", "bankName", "rib"]
     .filter((field) => field in (companyShown ?? {}))
     .map((field) => [field, companyForm.elements[field].value.trim()]));
   if ("printBankOnInvoices" in (companyShown ?? {})) {

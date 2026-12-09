@@ -9,6 +9,8 @@ import {
   companySeal,
   documentAccent,
   documentFontFamily,
+  documentLanguage,
+  documentModel,
   documentSecondAccent,
   embedLogo,
   invoiceBankLine,
@@ -20,6 +22,8 @@ import {
   settlementReferences
 } from "./hkids-template.js";
 import { amountInWords } from "./amount-in-words.js";
+import { hasArabic, visualRuns } from "./arabic-text.js";
+import { documentLabels } from "./document-labels.js";
 import { documentCurrency } from "../company/company-profile.js";
 import { computeInstalments, parseReferenceImage, purchaseOrderPaymentPlan } from "./purchase-order.js";
 
@@ -75,6 +79,46 @@ const SERIF_CANDIDATES = Object.freeze({
     "/usr/share/fonts/liberation/LiberationSerif-Bold.ttf"
   ])
 });
+
+// A face that holds the Arabic letters in their joined forms, for a company
+// whose documents are in Arabic: Arial on Windows, DejaVu Sans (or Noto Sans
+// Arabic) on Linux. Each is checked for the glyphs before it is used.
+const ARABIC_CANDIDATES = Object.freeze({
+  regular: Object.freeze([
+    "C:\\Windows\\Fonts\\arial.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+    "/Library/Fonts/Arial Unicode.ttf"
+  ]),
+  bold: Object.freeze([
+    "C:\\Windows\\Fonts\\arialbd.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf"
+  ])
+});
+
+// Lam-alef and the initial lam: a face without them cannot write Arabic.
+async function holdsArabic(path) {
+  try {
+    const face = fontkit.create(await readFile(path));
+    return [0xfefb, 0xfedf, 0xfe8d].every((code) => face.hasGlyphForCodePoint(code));
+  } catch {
+    return false;
+  }
+}
+
+export async function resolveArabicFontPath(variant) {
+  for (const candidate of ARABIC_CANDIDATES[variant]) {
+    if (await isReadableFile(candidate) && await holdsArabic(candidate)) {
+      return candidate;
+    }
+  }
+  if (variant === "bold") {
+    // A face with no bold Arabic: the regular one, rather than no document.
+    return resolveArabicFontPath("regular");
+  }
+  throw new DocumentFontError("Aucune police arabe sur ce serveur (DejaVu Sans ou Noto Sans Arabic) : les documents en arabe ne peuvent pas être produits.", "DOCUMENT_FONT_ARABIC_MISSING", { variant, candidates: [...ARABIC_CANDIDATES[variant]] });
+}
 
 export class DocumentFontError extends Error {
   constructor(message, code, details = {}) {
@@ -225,14 +269,19 @@ export async function renderHkidsPdf(document, {
 } = {}) {
   // Resolved before anything else is read. A missing font is a configuration
   // problem, and reporting it first makes it the error the caller actually sees.
-  const resolvedFontPath = await resolveDocumentFontPath("regular", fontPath);
-  const resolvedBoldFontPath = await resolveDocumentFontPath("bold", boldFontPath);
+  // Arabic documents need a face that holds Arabic, whatever is configured.
+  const language = documentLanguage();
+  const resolvedFontPath = language === "ar" ? await resolveArabicFontPath("regular") : await resolveDocumentFontPath("regular", fontPath);
+  const resolvedBoldFontPath = language === "ar" ? await resolveArabicFontPath("bold") : await resolveDocumentFontPath("bold", boldFontPath);
   const files = {
     font: await readFile(resolvedFontPath),
     bold: await readFile(resolvedBoldFontPath),
     logo: await readFile(logoPath()),
     // The company's stamp and signature (its sheet), read when there is one.
-    seal: companySeal()
+    seal: companySeal(),
+    // Its layout (classique, bandeau, sobre), the same on every page.
+    model: documentModel(),
+    language
   };
   files.stamp = files.seal.stampFile ? await readFile(files.seal.stampFile).catch(() => null) : null;
   files.signature = files.seal.signatureFile ? await readFile(files.seal.signatureFile).catch(() => null) : null;
@@ -263,7 +312,7 @@ async function drawDocument(document, files, { compact }) {
   const font = await pdf.embedFont(files.font, { subset: true });
   const bold = await pdf.embedFont(files.bold, { subset: true });
   const logo = await embedLogo(pdf, files.logo);
-  const writer = createWriter(pdf, document, { font, bold, logo, compact });
+  const writer = createWriter(pdf, document, { font, bold, logo, compact, model: files.model, language: files.language });
   writer.seal = {
     mode: files.stamp || files.seal.mode === "genere" ? files.seal.mode : "aucun",
     lines: files.seal.lines,
@@ -299,34 +348,63 @@ async function drawDocument(document, files, { compact }) {
 
 // Coordinates are written from the top of the page, as on the reference
 // documents, and converted to pdf-lib's bottom-up frame in one place.
-function createWriter(pdf, document, { font, bold, logo, compact = false }) {
+function createWriter(pdf, document, { font, bold, logo, compact = false, model = "classique", language = "fr" }) {
+  // Arabic: every position is mirrored (what was on the left goes to the
+  // right), the alignments swap, and each line is joined and ordered right to
+  // left (arabic-text.js). The layout itself is the French one.
+  const rtl = language === "ar";
   const writer = {
     pdf,
     font,
     bold,
     logo,
     compact,
+    model,
+    rtl,
+    t: documentLabels(language),
+    // Where a block of this width starting at x lands on the page.
+    mx(x, width = 0) {
+      return rtl ? PAGE.width - x - width : x;
+    },
     bottom: compact ? COMPACT_CONTENT_BOTTOM : CONTENT_BOTTOM,
     page: null,
     y: 0,
     text(value, x, top, { size = 9, isBold = false, color = COLORS.ink, align = "left" } = {}) {
       const usedFont = isBold ? bold : font;
-      const content = String(value);
-      const width = usedFont.widthOfTextAtSize(content, size);
-      const left = align === "right" ? x - width : align === "center" ? x - width / 2 : x;
-      this.page.drawText(content, { x: left, y: PAGE.height - top, size, font: usedFont, color });
+      // A line holding Arabic is drawn run by run, left to right (visualRuns).
+      const runs = rtl && hasArabic(value) ? visualRuns(value) : [{ text: String(value) }];
+      const gap = runs.length > 1 ? usedFont.widthOfTextAtSize(" ", size) : 0;
+      const widths = runs.map((run) => usedFont.widthOfTextAtSize(run.text, size));
+      const width = widths.reduce((sum, each) => sum + each, 0) + gap * (runs.length - 1);
+      const at = rtl ? PAGE.width - x : x;
+      const side = rtl ? { left: "right", right: "left", center: "center" }[align] : align;
+      let left = side === "right" ? at - width : side === "center" ? at - width / 2 : at;
+      runs.forEach((run, index) => {
+        this.page.drawText(run.text, { x: left, y: PAGE.height - top, size, font: usedFont, color });
+        left += widths[index] + gap;
+      });
     },
     box(x, top, width, height, { fill = null, border = COLORS.line } = {}) {
       this.page.drawRectangle({
-        x,
+        x: this.mx(x, width),
         y: PAGE.height - top - height,
         width,
         height,
         ...(fill ? { color: fill } : { borderColor: border, borderWidth: 0.6 })
       });
     },
-    rule(top) {
-      this.page.drawLine({ start: { x: L, y: PAGE.height - top }, end: { x: R, y: PAGE.height - top }, color: COLORS.line, thickness: 0.5 });
+    rule(top, { thickness = 0.5, color = COLORS.line } = {}) {
+      this.page.drawLine({ start: { x: L, y: PAGE.height - top }, end: { x: R, y: PAGE.height - top }, color, thickness });
+    },
+    // A total on its band: filled with the company's colour, or outlined in
+    // ink on the sober model.
+    band(x, top, width, height) {
+      if (this.model === "sobre") {
+        this.page.drawRectangle({ x: this.mx(x, width), y: PAGE.height - top - height, width, height, borderColor: COLORS.ink, borderWidth: 1.2 });
+        return COLORS.ink;
+      }
+      this.box(x, top, width, height, { fill: COLORS.green });
+      return COLORS.white;
     },
     wrap(value, width, size = 9, isBold = false) {
       return wrapText(String(value), isBold ? bold : font, size, width);
@@ -349,26 +427,34 @@ function createWriter(pdf, document, { font, bold, logo, compact = false }) {
 }
 
 function drawFirstPageHeader(w, document) {
+  // bandeau: the company's identity in white on a band of its colour, the
+  // logo on a white tile.
+  const band = w.model === "bandeau";
+  if (band) {
+    w.box(0, 0, PAGE.width, 100, { fill: COLORS.green });
+    const height = 100 * w.logo.height / w.logo.width;
+    w.box(L - 8, 21, 116, Math.min(height + 16, 72), { fill: COLORS.white });
+  }
   drawLogo(w);
-  w.text(HKIDS_FIXED_IDENTITY.companyName, 170, 48, { size: 11, isBold: true });
-  [...HKIDS_FIXED_IDENTITY.addressLines, ...HKIDS_FIXED_IDENTITY.contactLines]
-    .forEach((line, index) => w.text(line, 170, 63 + index * 10, { size: 8, color: COLORS.gray }));
+  w.text(HKIDS_FIXED_IDENTITY.companyName, 170, 48, { size: 11, isBold: true, color: band ? COLORS.white : COLORS.ink });
+  [...HKIDS_FIXED_IDENTITY.addressLines, ...HKIDS_FIXED_IDENTITY.contactLines.map((line) => (w.rtl ? line.replace(/^E-mail :/, "البريد الإلكتروني :").replace(/^Tél :/, "الهاتف :") : line))].slice(0, band ? 4 : 6)
+    .forEach((line, index) => w.text(line, 170, 63 + index * 10, { size: 8, color: band ? COLORS.white : COLORS.gray }));
 
   // The number is part of the title, at the top of the page, where Hiba looks
   // for it first ("DEVIS N° 170"), as on the continuation pages.
-  w.text(`${documentTitleFor(document.documentType)} N° ${document.documentNumber}`, L, 112, { size: 18, isBold: true });
+  w.text(`${titleOf(w, document)} ${w.t.number} ${document.documentNumber}`, L, 112, { size: 18, isBold: true });
   if (document.object) {
-    w.wrap(document.object.toUpperCase(), 290, 12, true).slice(0, 2)
+    w.wrap(w.rtl ? document.object : document.object.toUpperCase(), 290, 12, true).slice(0, 2)
       .forEach((line, index) => w.text(line, L, 132 + index * 15, { size: 12, isBold: true }));
   }
 
-  w.text(`Date : ${displayDate(document.date)}`, L, 166, { size: 9 });
-  const reference = referenceLine(document);
+  w.text(`${w.t.date} : ${displayDate(document.date)}`, L, 166, { size: 9 });
+  const reference = referenceLine(document, w.t);
   if (reference) {
     w.text(reference, L, 182, { size: 8.5 });
   }
 
-  w.text("Adressé à :", 350, 156, { size: 9, isBold: true });
+  w.text(w.t.addressedTo, 350, 156, { size: 9, isBold: true });
   const nameLines = w.wrap(document.client.name, R - 350, 10, true).slice(0, 2);
   nameLines.forEach((line, index) => w.text(line, 350, 173 + index * 13, { size: 10, isBold: true }));
   w.wrap(document.client.address, R - 350, 9).slice(0, 4)
@@ -379,10 +465,11 @@ function drawFirstPageHeader(w, document) {
 
 // The label follows the reference the invoice actually carries: a quote for the
 // commercial file, a delivery note for the historical flow.
-function referenceLine(document) {
+function referenceLine(document, t = documentLabels("fr")) {
+  const name = (label) => t.references[label] ?? label;
   if (isSettlementDocument(document)) {
     const references = settlementReferences(document);
-    return references.length > 0 ? references.map((reference) => `${reference.label} : ${reference.value}`).join("   ·   ") : null;
+    return references.length > 0 ? references.map((reference) => `${name(reference.label)} : ${reference.value}`).join("   ·   ") : null;
   }
   if (document.documentType === HKIDS_DOCUMENT_TYPES.INVOICE) {
     const upstream = invoiceUpstreamReference(document);
@@ -392,13 +479,24 @@ function referenceLine(document) {
     const value = upstream.field === "deliveryNoteReference"
       ? String(upstream.value).replace(/^BL\s*n°?\s*/i, "")
       : upstream.value;
-    return `${upstream.label} : ${value}`;
+    return `${name(upstream.label)} : ${value}`;
   }
   const quote = purchaseOrderQuoteReference(document);
   if (quote) {
-    return `Référence devis : ${quote}`;
+    return `${name("Référence devis")} : ${quote}`;
   }
-  return document.reference ? `Référence : ${document.reference}` : null;
+  return document.reference ? `${name("Référence")} : ${document.reference}` : null;
+}
+
+// The title of the document in its language: « DEVIS », « عرض سعر ».
+function titleOf(w, document) {
+  return w.t.titles[document.documentType] ?? documentTitleFor(document.documentType);
+}
+
+// A column's head in the document's language.
+const COLUMN_KEYS = Object.freeze({ "Désignation": "designation", "Qté": "quantity", "Unité": "unit", "Prix unitaire HT": "unitPriceHt", "PU HT": "unitPriceHtShort", "TVA": "tva", "PU TTC": "unitPriceTtc", "Montant HT": "amountHt", "Total HT": "totalHt", "Total TTC": "totalTtc", "Montant": "amount" });
+function columnLabel(w, label) {
+  return w.t.columns[COLUMN_KEYS[label]] ?? label;
 }
 
 function tableLayout(document) {
@@ -416,12 +514,19 @@ function tableLayout(document) {
 }
 
 function drawTableHeader(w, layout) {
-  w.box(L, w.y, R - L, 23, { fill: COLORS.green });
+  // sobre: no fill, the heads in ink between two rules.
+  const plain = w.model === "sobre";
+  if (plain) {
+    w.rule(w.y, { thickness: 1.2, color: COLORS.ink });
+    w.rule(w.y + 23, { thickness: 0.8, color: COLORS.ink });
+  } else {
+    w.box(L, w.y, R - L, 23, { fill: COLORS.green });
+  }
   const top = w.y + 15;
-  const style = { size: layout.headerSize, isBold: true, color: COLORS.white };
-  w.text(layout.designation.label, layout.designation.x, top, style);
+  const style = { size: layout.headerSize, isBold: true, color: plain ? COLORS.ink : COLORS.white };
+  w.text(columnLabel(w, layout.designation.label), layout.designation.x, top, style);
   for (const column of layout.columns) {
-    w.text(column.label, column.right, top, { ...style, align: "right" });
+    w.text(columnLabel(w, column.label), column.right, top, { ...style, align: "right" });
   }
   w.y += 23;
 }
@@ -468,8 +573,8 @@ function drawTotals(w, document) {
   const discountLabel = invoiceDiscountLabel(document);
   const tvaPercent = Math.round(Number(totals.tvaRate ?? document.tvaRate ?? 0.2) * 100);
   const rows = discountLabel
-    ? [["TOTAL BRUT HT", totals.totalBrutHt], [discountLabel, totals.totalDiscount], ["TOTAL NET HT", totals.totalHt], [`TOTAL TVA ${tvaPercent} %`, totals.tva]]
-    : [["TOTAL HT", totals.totalHt], [`TOTAL TVA ${tvaPercent} %`, totals.tva]];
+    ? [[w.t.totalBrutHt, totals.totalBrutHt], [w.t.discount(discountLabel), totals.totalDiscount], [w.t.totalNetHt, totals.totalHt], [w.t.totalTva(tvaPercent), totals.tva]]
+    : [[w.t.totalHt, totals.totalHt], [w.t.totalTva(tvaPercent), totals.tva]];
   w.ensure(44 + rows.length * 18);
   const labelX = 340;
   for (const [label, value] of rows) {
@@ -477,9 +582,9 @@ function drawTotals(w, document) {
     w.text(formatMoney(value), R - 10, w.y + 12, { size: 9, align: "right" });
     w.y += 18;
   }
-  w.box(labelX - 10, w.y, R - labelX + 10, 30, { fill: COLORS.green });
-  w.text("TOTAL TTC", labelX, w.y + 19, { size: 10.5, isBold: true, color: COLORS.white });
-  w.text(formatMoney(document.totals.totalTtc), R - 10, w.y + 20, { size: 12.5, isBold: true, color: COLORS.white, align: "right" });
+  const ink = w.band(labelX - 10, w.y, R - labelX + 10, 30);
+  w.text(w.t.totalTtc, labelX, w.y + 19, { size: 10.5, isBold: true, color: ink });
+  w.text(formatMoney(document.totals.totalTtc), R - 10, w.y + 20, { size: 12.5, isBold: true, color: ink, align: "right" });
   w.y += 46;
 }
 
@@ -488,15 +593,15 @@ function drawTotals(w, document) {
 function drawReceivedAmount(w, document) {
   w.ensure(80);
   const labelX = 340;
-  w.box(labelX - 10, w.y, R - labelX + 10, 30, { fill: COLORS.green });
-  w.text("MONTANT REÇU", labelX, w.y + 19, { size: 10.5, isBold: true, color: COLORS.white });
-  w.text(formatMoney(document.totals.totalTtc), R - 10, w.y + 20, { size: 12.5, isBold: true, color: COLORS.white, align: "right" });
+  const ink = w.band(labelX - 10, w.y, R - labelX + 10, 30);
+  w.text(w.t.received, labelX, w.y + 19, { size: 10.5, isBold: true, color: ink });
+  w.text(formatMoney(document.totals.totalTtc), R - 10, w.y + 20, { size: 12.5, isBold: true, color: ink, align: "right" });
   w.y += 46;
   drawAmountInWords(w, document);
 }
 
 function drawAmountInWords(w, document) {
-  const lines = w.wrap(`${amountInWordsSentence(document)}.`, R - L, 9);
+  const lines = w.wrap(`${w.rtl ? amountInFiguresArabic(document) : amountInWordsSentence(document)}.`, R - L, 9);
   w.ensure(lines.length * 14 + 10);
   lines.forEach((line, index) => w.text(line, L, w.y + index * 14, { size: 9 }));
   w.y += lines.length * 14 + 12;
@@ -510,10 +615,17 @@ export function amountInWordsSentence(document) {
   return `Arrêté ${subject} à la somme de : ${words.charAt(0).toUpperCase()}${words.slice(1)}${document.documentType === HKIDS_DOCUMENT_TYPES.CREDIT_NOTE ? " toutes taxes comprises" : ""}`;
 }
 
+// The sentence of a receipt or a credit note in Arabic: the sum in figures
+// (written out in words only in French).
+function amountInFiguresArabic(document) {
+  const subject = document.documentType === HKIDS_DOCUMENT_TYPES.CREDIT_NOTE ? "حُدد هذا الإشعار في مبلغ" : "حُدد هذا الوصل في مبلغ";
+  return `${subject} : ${formatMoney(document.totals.totalTtc)}${document.documentType === HKIDS_DOCUMENT_TYPES.CREDIT_NOTE ? " مع احتساب الرسوم" : ""}`;
+}
+
 // What a delivery note with no price says instead of amounts: the documents
 // it refers back to, and when the goods are due, exactly as the document says.
 function drawDeliveryNoteReferences(w, document) {
-  const lines = deliveryNoteReferences(document).map((reference) => `${reference.label} : ${reference.value}`);
+  const lines = deliveryNoteReferences(document).map((reference) => `${w.t.references[reference.label] ?? reference.label} : ${reference.value}`);
   if (document.deliveryDateText) {
     lines.push(document.deliveryDateText);
   }
@@ -534,13 +646,13 @@ function drawSpecifications(w, document) {
     return;
   }
   w.ensure(23 + 30);
-  w.box(L, w.y, R - L, 23, { fill: COLORS.pale });
-  w.text("CARACTÉRISTIQUES ET FINITIONS", L + 8, w.y + 15, { size: 9, isBold: true });
+  w.box(L, w.y, R - L, 23, w.model === "sobre" ? { border: COLORS.ink } : { fill: COLORS.pale });
+  w.text(w.t.specifications, L + 8, w.y + 15, { size: 9, isBold: true });
   w.y += 33;
   for (const specification of specifications) {
     const lines = w.wrap(specification, R - L - 30, 9);
     w.ensure(lines.length * 14 + 6);
-    w.text("•", L + 8, w.y + 10, { size: 9, color: COLORS.green });
+    w.text("•", L + 8, w.y + 10, { size: 9, color: w.model === "sobre" ? COLORS.ink : COLORS.green });
     lines.forEach((line, index) => w.text(line, L + 21, w.y + 10 + index * 14, { size: 9 }));
     w.y += lines.length * 14 + 6;
   }
@@ -552,21 +664,21 @@ function drawSpecifications(w, document) {
 function drawPaymentTerms(w, document) {
   const instalments = document.payment.instalments ?? quoteInstalments(document);
   const termLines = instalments.length > 0
-    ? instalments.map((instalment) => `${instalment.percent} % ${instalment.due} : ${formatMoney(instalment.amount)}.`)
+    ? instalments.map((instalment) => `${instalment.percent} % ${w.t.due(instalment.due)} : ${formatMoney(instalment.amount)}${w.rtl ? "" : "."}`)
     : document.payment.terms ? w.wrap(document.payment.terms, R - L, 9) : [];
   const bank = invoiceBankLine(document);
   const extra = (document.payment.method ? 1 : 0) + (document.note ? 1 : 0) + (bank ? 1 : 0);
   const step = w.compact ? 14 : 18;
   w.ensure(28 + (termLines.length + extra) * step);
-  const settlement = SETTLEMENT_WORDING[document.documentType];
-  w.text(settlement?.title ?? "CONDITIONS DE RÈGLEMENT", L, w.y + 10, { size: 9, isBold: true });
+  const settlement = w.t.settlement[document.documentType];
+  w.text(settlement?.title ?? w.t.paymentTerms, L, w.y + 10, { size: 9, isBold: true });
   w.y += w.compact ? 24 : 28;
   for (const line of termLines) {
     w.text(line, L, w.y, { size: 9 });
     w.y += step;
   }
   if (document.payment.method) {
-    w.text(`${settlement?.method ?? "Moyen de paiement"} : ${document.payment.method}`, L, w.y, { size: 9 });
+    w.text(`${settlement?.method ?? w.t.paymentMethod} : ${w.t.method(document.payment.method)}`, L, w.y, { size: 9 });
     w.y += step;
   }
   if (bank) {
@@ -574,7 +686,7 @@ function drawPaymentTerms(w, document) {
     w.y += step;
   }
   if (document.note) {
-    for (const line of w.wrap(`Note : ${document.note}`, R - L, 9)) {
+    for (const line of w.wrap(`${w.t.note} : ${document.note}`, R - L, 9)) {
       w.ensure(14);
       w.text(line, L, w.y, { size: 9 });
       w.y += 14;
@@ -604,12 +716,8 @@ function quoteInstalments(document) {
 // What closes the document depends on what it is for: the client agrees to an
 // order, receives a delivery, and settles an invoice, which needs no signature.
 function drawClosing(w, document) {
-  const block = {
-    [HKIDS_DOCUMENT_TYPES.PURCHASE_ORDER]: { title: "BON POUR ACCORD", left: `Pour ${HKIDS_FIXED_IDENTITY.signatureName}`, right: "Le client", leftSign: "Signature / Cachet :", rightSign: "Signature :" },
-    [HKIDS_DOCUMENT_TYPES.QUOTE]: { title: "BON POUR ACCORD", left: `Pour ${HKIDS_FIXED_IDENTITY.signatureName}`, right: "Le client", leftSign: "Signature / Cachet :", rightSign: "Date et signature :" },
-    [HKIDS_DOCUMENT_TYPES.DELIVERY_NOTE]: { title: "RÉCEPTION DE LA LIVRAISON", left: `Livré par ${HKIDS_FIXED_IDENTITY.signatureName}`, right: "Reçu par le client", leftSign: "Signature / Cachet :", rightSign: "Date et signature :" },
-    [HKIDS_DOCUMENT_TYPES.PAYMENT_RECEIPT]: { title: "POUR ACQUIT", left: `Reçu par ${HKIDS_FIXED_IDENTITY.signatureName}`, right: "Versé par le client", leftSign: "Signature / Cachet :", rightSign: "Signature :" }
-  }[document.documentType];
+  const wording = w.t.closing[document.documentType];
+  const block = wording ? { ...wording, left: wording.left(HKIDS_FIXED_IDENTITY.signatureName) } : null;
 
   // The company's stamp and signature, when it has them: a taller box.
   const sealed = Boolean(block) && Boolean(w.seal) && (w.seal.mode !== "aucun" || w.seal.signature);
@@ -626,8 +734,8 @@ function drawClosing(w, document) {
   w.text(block.title, L, w.y + 19, { size: 9, isBold: true });
   w.text(block.left, L, w.y + 40, { size: 9, isBold: true });
   w.text(block.right, 310, w.y + 40, { size: 9, isBold: true });
-  w.text("Nom : ______________________________", L, w.y + 56, { size: 8 });
-  w.text(`Nom : ${document.client.name}`, 310, w.y + 56, { size: 8 });
+  w.text(`${w.t.name} ______________________________`, L, w.y + 56, { size: 8 });
+  w.text(`${w.t.name} ${document.client.name}`, 310, w.y + 56, { size: 8 });
   w.text(block.leftSign, L, w.y + 72, { size: 8 });
   w.text(block.rightSign, 310, w.y + 72, { size: 8 });
   w.box(L, w.y + 80, 245, boxHeight);
@@ -645,7 +753,7 @@ function drawSeal(w, x, top, width, height) {
     const scale = Math.min((room - 8) / image.width, (height - 8) / image.height);
     const drawnWidth = image.width * scale;
     const drawnHeight = image.height * scale;
-    w.page.drawImage(image, { x: left + (room - drawnWidth) / 2, y: PAGE.height - top - (height + drawnHeight) / 2, width: drawnWidth, height: drawnHeight });
+    w.page.drawImage(image, { x: w.mx(left + (room - drawnWidth) / 2, drawnWidth), y: PAGE.height - top - (height + drawnHeight) / 2, width: drawnWidth, height: drawnHeight });
   };
   const half = width / 2;
   if (w.seal.signature) {
@@ -658,8 +766,8 @@ function drawSeal(w, x, top, width, height) {
     const stampWidth = half - 10;
     const stampHeight = height - 10;
     const left = x + half + 5;
-    w.page.drawRectangle({ x: left, y: PAGE.height - top - 5 - stampHeight, width: stampWidth, height: stampHeight, borderColor: ink, borderWidth: 1.2 });
-    w.page.drawRectangle({ x: left + 2.5, y: PAGE.height - top - 7.5 - (stampHeight - 5), width: stampWidth - 5, height: stampHeight - 5, borderColor: ink, borderWidth: 0.4 });
+    w.page.drawRectangle({ x: w.mx(left, stampWidth), y: PAGE.height - top - 5 - stampHeight, width: stampWidth, height: stampHeight, borderColor: ink, borderWidth: 1.2 });
+    w.page.drawRectangle({ x: w.mx(left + 2.5, stampWidth - 5), y: PAGE.height - top - 7.5 - (stampHeight - 5), width: stampWidth - 5, height: stampHeight - 5, borderColor: ink, borderWidth: 0.4 });
     const lines = w.seal.lines.slice(0, 3);
     const lineHeight = 10;
     const first = top + 5 + (stampHeight - lines.length * lineHeight) / 2 + 7.5;
@@ -670,7 +778,7 @@ function drawSeal(w, x, top, width, height) {
       while (shown.length > 3 && face.widthOfTextAtSize(shown, size) > stampWidth - 10) {
         shown = `${shown.slice(0, -2)}…`;
       }
-      w.page.drawText(shown, { x: left + (stampWidth - face.widthOfTextAtSize(shown, size)) / 2, y: PAGE.height - (first + index * lineHeight), size, font: face, color: ink });
+      w.text(shown, left + stampWidth / 2, first + index * lineHeight, { size, isBold: index === 0, color: ink, align: "center" });
     });
   }
 }
@@ -678,7 +786,7 @@ function drawSeal(w, x, top, width, height) {
 function drawReferenceImagePage(w, document, image) {
   w.newPage();
   drawContinuationHeader(w, document);
-  w.text("VISUEL DE RÉFÉRENCE", L, 132, { size: 12, isBold: true });
+  w.text(w.t.referenceImage, L, 132, { size: 12, isBold: true });
   const maxWidth = R - L;
   const maxHeight = CONTENT_BOTTOM - 150 - 10;
   const scale = Math.min(maxWidth / image.width, maxHeight / image.height, 1.5);
@@ -691,7 +799,7 @@ function drawReferenceImagePage(w, document, image) {
 // does not want it repeated on the following pages.
 function drawContinuationHeader(w, document) {
   drawLogo(w);
-  w.text(documentTitleFor(document.documentType), R, 57, { size: 13, isBold: true, align: "right" });
+  w.text(titleOf(w, document), R, 57, { size: 13, isBold: true, align: "right" });
   w.text(document.client.name, R, 77, { size: 9, color: COLORS.gray, align: "right" });
   w.rule(106);
   w.y = 120;
@@ -699,7 +807,7 @@ function drawContinuationHeader(w, document) {
 
 function drawLogo(w) {
   const height = 100 * w.logo.height / w.logo.width;
-  w.page.drawImage(w.logo, { x: L, y: PAGE.height - 29 - height, width: 100, height });
+  w.page.drawImage(w.logo, { x: w.mx(L, 100), y: PAGE.height - 29 - height, width: 100, height });
 }
 
 function drawFooter(w) {

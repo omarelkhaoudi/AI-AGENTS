@@ -953,6 +953,23 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
   Routes : `GET|POST|DELETE /api/company/images/cachet` et `…/signature`
   (la direction importe et retire ; chaque changement est au journal d'audit
   et au fil de l'équipe). Le Word garde sa ligne de signature manuscrite.
+- **Le modèle et la langue des documents** (partie « Documents » de la
+  fiche) : trois modèles, « Classique » (les bandeaux de couleur de toujours,
+  par défaut), « En-tête en bandeau » (le nom, l'adresse et les contacts en
+  blanc sur un bandeau de la couleur principale, le logo sur une tuile
+  blanche) et « Sobre » (noir et blanc : en-têtes de tableau entre deux
+  filets, totaux encadrés). La langue : français, ou arabe. En arabe, le PDF
+  est dessiné de droite à gauche : la page en miroir, les libellés traduits
+  (titres, colonnes, totaux, conditions de règlement, échéances usuelles,
+  moyens de paiement usuels, cadres de signature), les lettres liées
+  (`src/documents/arabic-text.js`) ; ce que l'entreprise et ses clients ont
+  écrit (noms, désignations, mentions de la fiche) reste tel quel, les montants
+  et les dates se lisent de gauche à droite. Une police arabe est nécessaire :
+  Arial sur Windows, DejaVu Sans dans l'image Docker (`fonts-dejavu-core`) ;
+  sans elle, le document n'est pas émis et l'erreur le dit
+  (`DOCUMENT_FONT_ARABIC_MISSING`). Limites : le reçu et l'avoir en arabe
+  donnent la somme en chiffres (en lettres seulement en français) ; la copie
+  Word reste en français.
 - **Le kit de marque** (panneau « Kit de marque » de la même vue,
   `data/kit-marque.json`, en base comme les autres carnets) : le ton, ce
   qu'il faut éviter, les mentions à porter, les hashtags de la marque (15 au

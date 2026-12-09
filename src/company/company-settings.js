@@ -31,7 +31,7 @@ const ADDRESS_LINE = 120;
 export const SETTING_FIELDS = Object.freeze([
   "name", "shortName", "addressLines", "city", "email", "phone", "website",
   "ice", "if", "rc", "patente", "cnss", "activity", "tagline", "footerMention", "leaders", "primaryColor",
-  "secondaryColor", "fontFamily", "stampMode", "currency", "vatRates",
+  "secondaryColor", "fontFamily", "stampMode", "currency", "vatRates", "documentModel", "documentLanguage",
   "paymentPlans", "bankName", "rib", "printBankOnInvoices"
 ]);
 // What only the direction reads: the bank details.
@@ -93,6 +93,10 @@ export function whiteContrast(hex) {
 // Serif), both on the server. The company's stamp: none (signed by hand), drawn
 // from its sheet, or the image it imported.
 export const FONT_FAMILIES = Object.freeze({ sans: "Sans empattement (Arial)", serif: "Avec empattement (Times)" });
+// The layouts the documents are drawn in, and the language they are written
+// in (Arabic: right to left).
+export const DOCUMENT_MODELS = Object.freeze({ classique: "Classique (bandeaux de couleur)", bandeau: "En-tête en bandeau", sobre: "Sobre (noir et blanc)" });
+export const DOCUMENT_LANGUAGES = Object.freeze({ fr: "Français", ar: "Arabe (de droite à gauche)" });
 export const STAMP_MODES = Object.freeze({ aucun: "Aucun (signé à la main)", genere: "Généré depuis la fiche", image: "Image importée" });
 
 // One field as typed, checked; "" clears it.
@@ -114,8 +118,8 @@ function cleanField(field, value) {
       throw error;
     }
   }
-  if (field === "fontFamily" || field === "stampMode") {
-    const choices = field === "fontFamily" ? FONT_FAMILIES : STAMP_MODES;
+  if (field === "fontFamily" || field === "stampMode" || field === "documentModel" || field === "documentLanguage") {
+    const choices = { fontFamily: FONT_FAMILIES, stampMode: STAMP_MODES, documentModel: DOCUMENT_MODELS, documentLanguage: DOCUMENT_LANGUAGES }[field];
     const chosen = text(value);
     if (chosen !== "" && !Object.hasOwn(choices, chosen)) {
       throw new CompanySettingsError(`Choix inconnu : ${Object.values(choices).join(", ")}.`, "CHOICE_INVALID", field);

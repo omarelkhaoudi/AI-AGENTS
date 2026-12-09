@@ -146,6 +146,9 @@ export function profileWithSettings(base, settings = {}) {
     secondaryColor: given("secondaryColor") || null,
     fontFamily: given("fontFamily") || "sans",
     stampMode: given("stampMode") || "aucun",
+    // The layout of the documents and their language.
+    documentModel: given("documentModel") || "classique",
+    documentLanguage: given("documentLanguage") || "fr",
     stampFile: settings.cachet?.file ?? null,
     signatureFile: settings.signature?.file ?? null,
     // The currency and the VAT rates of its documents (the first the default).
@@ -154,7 +157,7 @@ export function profileWithSettings(base, settings = {}) {
     // The sheet changed something: the agents' texts, written for the pilot,
     // are told the company's own words. The look of the documents is no word
     // of theirs.
-    customized: Object.keys(fields).some((field) => !["secondaryColor", "fontFamily", "stampMode", "currency", "vatRates"].includes(field)),
+    customized: Object.keys(fields).some((field) => !["secondaryColor", "fontFamily", "stampMode", "currency", "vatRates", "documentModel", "documentLanguage"].includes(field)),
     pilot: PILOT_INSTANCE
   };
 }

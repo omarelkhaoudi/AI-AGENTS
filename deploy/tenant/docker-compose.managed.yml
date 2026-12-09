@@ -1,0 +1,56 @@
+# One client company whose database is on the managed PostgreSQL instance
+# (deploy/managed-db.env) instead of a container beside its cockpit.
+# scripts/tenant.sh picks this file by itself for a company whose settings
+# hold a DATABASE_URL; it is never run by hand.
+#
+# The company still has its own database and its own account on that instance,
+# its own documents, data and archive volumes, its own settings and its own
+# address. Nothing but the instance, the application image and the HTTPS front
+# is shared.
+#
+# The service is named « cockpit », as in docker-compose.yml: every other
+# command of tenant.sh (user, stop, suspend, plan, upgrade) works unchanged.
+services:
+  cockpit:
+    image: deploy-app:latest
+    restart: unless-stopped
+    # Time for the answers on their way to finish when a new version replaces
+    # this one.
+    stop_grace_period: 2m
+    # DATABASE_URL comes from the company's settings: its own account and
+    # database, written once by tenant.sh create.
+    env_file: ${TENANT_ENV_FILE:?set TENANT_ENV_FILE}
+    environment:
+      NODE_ENV: production
+      AUTH_MODE: token
+      TRUST_PROXY: "true"
+      HOST: 0.0.0.0
+      PORT: "3000"
+      PUBLIC_BASE_URL: https://${DOMAIN:?set DOMAIN}
+      HKIDS_ARCHIVE_DIR: /app/archive
+    # One company cannot take the server from the others.
+    mem_limit: ${COCKPIT_MEMORY:-512m}
+    cpus: ${COCKPIT_CPUS:-1.0}
+    pids_limit: 256
+    volumes:
+      - documents:/app/assets/documents/generated
+      - appdata:/app/data
+      - archive:/app/archive
+    networks:
+      # Its way out to the managed instance.
+      default: {}
+      # Caddy reaches the cockpit by this name.
+      edge:
+        aliases:
+          - ${TENANT:?set TENANT}-app
+
+networks:
+  default: {}
+  edge:
+    name: hkids-edge
+    external: true
+
+volumes:
+  documents:
+  appdata:
+  archive:

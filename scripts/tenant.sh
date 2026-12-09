@@ -33,6 +33,12 @@
 #
 # Each company's settings are in deploy/tenants/<slug>/.env (readable by this
 # account only). The company's own WhatsApp and Meta keys go there too.
+#
+# The company's database is a PostgreSQL container beside its cockpit, or,
+# when deploy/managed-db.env names a managed instance (see
+# deploy/managed-db.env.example and docs/SERVEUR-DE-TEST.md), its own
+# database and account on that instance. A company keeps the kind it was
+# created with; every command above works for both.
 set -eu
 umask 077
 
@@ -40,7 +46,12 @@ ROOT=$(pwd)
 TENANTS="$ROOT/deploy/tenants"
 CADDY_SITES="$ROOT/deploy/tenants-caddy"
 COMPOSE_FILE="$ROOT/deploy/tenant/docker-compose.yml"
+MANAGED_COMPOSE_FILE="$ROOT/deploy/tenant/docker-compose.managed.yml"
 MAIN_ENV="$ROOT/deploy/.env"
+# The managed PostgreSQL instance, when there is one: in its own file, so its
+# administrator password never enters a cockpit (deploy/.env is H-KIDS'
+# cockpit's environment).
+MANAGED_ENV="$ROOT/deploy/managed-db.env"
 
 fail() {
   echo "Erreur : $*" >&2
@@ -70,12 +81,101 @@ env_value() {
   grep -E "^$2=" "$1" 2>/dev/null | head -n 1 | cut -d= -f2- | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
 }
 
+# A company whose database is on the managed PostgreSQL instance
+# (deploy/managed-db.env when it was created) has a DATABASE_URL in
+# its settings and no database container; the others are as before.
+is_managed() {
+  grep -q '^DATABASE_URL=' "$TENANTS/$1/.env" 2>/dev/null
+}
+
 compose() {
   slug=$1
   shift
   env_file="$TENANTS/$slug/.env"
   [ -f "$env_file" ] || fail "aucune entreprise « $slug »."
-  TENANT_ENV_FILE="$env_file" docker compose -p "tenant-$slug" --env-file "$env_file" -f "$COMPOSE_FILE" "$@"
+  compose_file="$COMPOSE_FILE"
+  if is_managed "$slug"; then
+    compose_file="$MANAGED_COMPOSE_FILE"
+  fi
+  TENANT_ENV_FILE="$env_file" docker compose -p "tenant-$slug" --env-file "$env_file" -f "$compose_file" "$@"
+}
+
+# The name of a company's database and of its account on the managed instance:
+# « atelier-exemple » is c_atelier_exemple (a slug has no « _ », so two
+# companies never share one).
+managed_name() {
+  printf 'c_%s' "$(printf '%s' "$1" | tr '-' '_')"
+}
+
+# A PostgreSQL client against the managed instance, from a throwaway container:
+# the server needs none installed. The password goes by the environment, never
+# on a command line (where « ps » would show it).
+#   pg_client <host> <port> <user> <password> <database> <command...>
+pg_client() {
+  db_host=$1 db_port=$2 db_user=$3 db_password=$4 db_database=$5
+  shift 5
+  db_sslmode=$(env_value "$MANAGED_ENV" MANAGED_DB_SSLMODE)
+  db_image=$(env_value "$MANAGED_ENV" MANAGED_DB_CLIENT_IMAGE)
+  PGPASSWORD="$db_password" docker run --rm -i \
+    -e PGHOST="$db_host" -e PGPORT="$db_port" -e PGUSER="$db_user" -e PGPASSWORD \
+    -e PGDATABASE="$db_database" -e PGSSLMODE="${db_sslmode:-require}" \
+    "${db_image:-postgres:17-alpine}" "$@"
+}
+
+# As the instance's administrator: to create and to drop a company's database.
+managed_admin() {
+  admin_host=$(env_value "$MANAGED_ENV" MANAGED_DB_HOST)
+  admin_user=$(env_value "$MANAGED_ENV" MANAGED_DB_ADMIN_USER)
+  admin_password=$(env_value "$MANAGED_ENV" MANAGED_DB_ADMIN_PASSWORD)
+  admin_port=$(env_value "$MANAGED_ENV" MANAGED_DB_PORT)
+  admin_database=$(env_value "$MANAGED_ENV" MANAGED_DB_ADMIN_DATABASE)
+  [ -n "$admin_host" ] && [ -n "$admin_user" ] && [ -n "$admin_password" ] || fail "MANAGED_DB_HOST, MANAGED_DB_ADMIN_USER et MANAGED_DB_ADMIN_PASSWORD sont à renseigner dans deploy/managed-db.env."
+  pg_client "$admin_host" "${admin_port:-5432}" "$admin_user" "$admin_password" "${admin_database:-postgres}" "$@"
+}
+
+# As the company itself, with the account of its own DATABASE_URL
+# (postgresql://user:password@host:port/database?...): it reaches its database
+# and no other, so an export or a restore cannot touch another company's.
+managed_tenant() {
+  tenant_slug=$1
+  shift
+  tenant_url=$(env_value "$TENANTS/$tenant_slug/.env" DATABASE_URL)
+  tenant_rest=${tenant_url#postgresql://}
+  tenant_credentials=${tenant_rest%%@*}
+  tenant_location=${tenant_rest#*@}
+  tenant_hostport=${tenant_location%%/*}
+  tenant_database=${tenant_location#*/}
+  pg_client "${tenant_hostport%%:*}" "${tenant_hostport##*:}" "${tenant_credentials%%:*}" "${tenant_credentials#*:}" "${tenant_database%%\?*}" "$@"
+}
+
+# The company's own database and account on the managed instance. The account
+# owns its database and nothing else; nobody but it (and the administrator)
+# may connect to that database, and it may open a few connections only, so
+# one company cannot take the instance's. Sets managed_url.
+create_managed_database() {
+  managed_role=$(managed_name "$1")
+  managed_password=$(openssl rand -hex 24)
+  managed_host=$(env_value "$MANAGED_ENV" MANAGED_DB_HOST)
+  managed_port=$(env_value "$MANAGED_ENV" MANAGED_DB_PORT)
+  managed_limit=$(env_value "$MANAGED_ENV" MANAGED_DB_CONNECTION_LIMIT)
+  managed_params=$(env_value "$MANAGED_ENV" MANAGED_DB_URL_PARAMS)
+  managed_admin psql -v ON_ERROR_STOP=1 -q <<SQL
+CREATE ROLE "$managed_role" LOGIN PASSWORD '$managed_password' CONNECTION LIMIT ${managed_limit:-10};
+GRANT "$managed_role" TO CURRENT_USER;
+CREATE DATABASE "$managed_role" OWNER "$managed_role";
+REVOKE ALL ON DATABASE "$managed_role" FROM PUBLIC;
+SQL
+  # Encrypted on the way; « uselibpqcompat » has the application read
+  # sslmode=require as PostgreSQL's own clients do.
+  managed_url="postgresql://$managed_role:$managed_password@$managed_host:${managed_port:-5432}/$managed_role?schema=public&${managed_params:-sslmode=require&uselibpqcompat=true}"
+}
+
+drop_managed_database() {
+  managed_role=$(managed_name "$1")
+  managed_admin psql -v ON_ERROR_STOP=1 -q <<SQL
+DROP DATABASE IF EXISTS "$managed_role" WITH (FORCE);
+DROP ROLE IF EXISTS "$managed_role";
+SQL
 }
 
 reload_caddy() {
@@ -117,12 +217,23 @@ create() {
   domain=$(option domain "$@")
   domain=${domain:-$slug.$main_domain}
 
+  # With a managed instance named in deploy/managed-db.env, the company's database is
+  # made there, before anything is written: a refusal leaves nothing behind.
+  managed_url=""
+  if [ -n "$(env_value "$MANAGED_ENV" MANAGED_DB_HOST)" ]; then
+    create_managed_database "$slug"
+  fi
+
   mkdir -p "$TENANTS/$slug"
   {
     echo "# Entreprise cliente « $name », créée le $(date +%Y-%m-%d) par scripts/tenant.sh."
     echo "TENANT=$slug"
     echo "DOMAIN=$domain"
-    echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+    if [ -n "$managed_url" ]; then
+      echo "DATABASE_URL=$managed_url"
+    else
+      echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+    fi
     echo "HKIDS_COMPANY_ID=$slug"
     echo "HKIDS_PLAN=$plan"
     for pair in plan-label:HKIDS_PLAN_LABEL max-users:HKIDS_PLAN_MAX_USERS max-agents:HKIDS_PLAN_MAX_AGENTS ai-budget:HKIDS_PLAN_AI_BUDGET_USD modules:HKIDS_PLAN_MODULES storage-mb:HKIDS_PLAN_STORAGE_MB; do
@@ -166,8 +277,12 @@ list() {
   for env_file in "$TENANTS"/*/.env; do
     [ -f "$env_file" ] || { echo "Aucune entreprise cliente."; return; }
     slug=$(env_value "$env_file" TENANT)
-    state=$(TENANT_ENV_FILE="$env_file" docker compose -p "tenant-$slug" --env-file "$env_file" -f "$COMPOSE_FILE" ps --status running -q cockpit | grep -q . && echo "en marche" || echo "arrêtée")
-    echo "$slug — $(env_value "$env_file" COMPANY_NAME) — https://$(env_value "$env_file" DOMAIN) — offre $(env_value "$env_file" HKIDS_PLAN) — équipe $(env_value "$env_file" HKIDS_TEAM_TEMPLATE) — $state"
+    state=$(compose "$slug" ps --status running -q cockpit | grep -q . && echo "en marche" || echo "arrêtée")
+    database="base à côté"
+    if is_managed "$slug"; then
+      database="base managée"
+    fi
+    echo "$slug — $(env_value "$env_file" COMPANY_NAME) — https://$(env_value "$env_file" DOMAIN) — offre $(env_value "$env_file" HKIDS_PLAN) — équipe $(env_value "$env_file" HKIDS_TEAM_TEMPLATE) — $database — $state"
   done
 }
 
@@ -215,7 +330,11 @@ export_data() {
   out="$ROOT/deploy/exports/$slug-$stamp"
   [ ! -e "$out.tar.gz" ] || fail "un export de « $slug » porte déjà ce nom ; relancez dans une seconde."
   mkdir -p "$out"
-  compose "$slug" exec -T company-db pg_dump -U cockpit -d cockpit --format=custom > "$out/base.dump"
+  if is_managed "$slug"; then
+    managed_tenant "$slug" pg_dump --format=custom --no-owner > "$out/base.dump"
+  else
+    compose "$slug" exec -T company-db pg_dump -U cockpit -d cockpit --format=custom > "$out/base.dump"
+  fi
   compose "$slug" exec -T cockpit tar -czf - -C /app/assets/documents generated > "$out/documents.tar.gz"
   compose "$slug" exec -T cockpit tar -czf - -C /app data > "$out/data.tar.gz"
   compose "$slug" exec -T cockpit tar -czf - -C /app archive > "$out/archive.tar.gz"
@@ -269,7 +388,12 @@ restore_tenant() {
   echo "Export de sécurité de l'état actuel avant la restauration :"
   export_data "$slug"
   compose "$slug" stop cockpit
-  if ! compose "$slug" exec -T company-db pg_restore -U cockpit -d cockpit --clean --if-exists --no-owner < "$dir/base.dump"; then
+  if is_managed "$slug"; then
+    restore_database() { managed_tenant "$slug" sh -c 'pg_restore -d "$PGDATABASE" --clean --if-exists --no-owner --no-privileges'; }
+  else
+    restore_database() { compose "$slug" exec -T company-db pg_restore -U cockpit -d cockpit --clean --if-exists --no-owner; }
+  fi
+  if ! restore_database < "$dir/base.dump"; then
     compose "$slug" up -d
     rm -rf "$work"
     fail "la base n'a pas été restaurée entièrement ; le cockpit est relancé. L'export de sécurité ci-dessus permet de revenir à l'état d'avant."
@@ -323,7 +447,15 @@ delete_tenant() {
   latest=$(find "$ROOT/deploy/exports" -maxdepth 1 -name "$slug-*.tar.gz" -mtime -7 2>/dev/null | while read -r file; do is_export_of "$slug" "$(basename "$file")" && echo "$file"; done | sort | tail -n 1)
   [ -n "$latest" ] || fail "aucun export de « $slug » de moins de 7 jours : relancez-la (start), exportez (export), remettez l'archive à l'entreprise, arrêtez-la (stop), puis supprimez."
   name=$(env_value "$env_file" COMPANY_NAME)
+  managed=no
+  if is_managed "$slug"; then
+    managed=yes
+  fi
   compose "$slug" down --volumes --remove-orphans
+  # Its database and its account on the managed instance go with it.
+  if [ "$managed" = yes ]; then
+    drop_managed_database "$slug"
+  fi
   rm -rf "${TENANTS:?}/$slug"
   echo "$(date -u +%Y-%m-%dT%H:%MZ) $slug « $name » supprimée — export gardé : $(basename "$latest")" >> "$ROOT/deploy/tenants-supprimees.log"
   echo "« $slug » supprimée : cockpit, base, fichiers et réglages effacés."

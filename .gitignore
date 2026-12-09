@@ -48,6 +48,10 @@ backups/
 # The backups and their off-site settings hold client data and secrets.
 deploy/backups/
 deploy/backup-offsite.env
+# The managed PostgreSQL instance's administrator password.
+deploy/managed-db.env
+# The seed files of the test server.
+deploy/test/
 # The portal's signing key.
 deploy/secrets/
 deploy/backup-passphrase

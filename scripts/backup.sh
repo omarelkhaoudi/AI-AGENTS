@@ -41,14 +41,33 @@ docker compose exec -T platform-db pg_dump -U portail -d portail --format=custom
 for env_file in tenants/*/.env; do
   [ -f "$env_file" ] || continue
   slug=$(grep -E '^TENANT=' "$env_file" | cut -d= -f2-)
+  # A company whose database is on the managed instance has its DATABASE_URL
+  # in its settings and no database container (scripts/tenant.sh).
+  managed_url=$(grep -E '^DATABASE_URL=' "$env_file" | head -n 1 | cut -d= -f2-)
+  tenant_file=tenant/docker-compose.yml
+  [ -z "$managed_url" ] || tenant_file=tenant/docker-compose.managed.yml
   tenant() {
-    TENANT_ENV_FILE="$PWD/$env_file" docker compose -p "tenant-$slug" --env-file "$env_file" -f tenant/docker-compose.yml "$@"
+    TENANT_ENV_FILE="$PWD/$env_file" docker compose -p "tenant-$slug" --env-file "$env_file" -f "$tenant_file" "$@"
   }
   if ! tenant ps --status running -q cockpit | grep -q .; then
     continue
   fi
   mkdir -p "$partial/tenants/$slug"
-  tenant exec -T company-db pg_dump -U cockpit -d cockpit --format=custom > "$partial/tenants/$slug/base.dump"
+  if [ -n "$managed_url" ]; then
+    # With the company's own account, which reaches its database only; the
+    # password goes by the environment, never on a command line.
+    rest=${managed_url#postgresql://}
+    credentials=${rest%%@*}
+    location=${rest#*@}
+    hostport=${location%%/*}
+    database=${location#*/}
+    PGPASSWORD="${credentials#*:}" docker run --rm \
+      -e PGHOST="${hostport%%:*}" -e PGPORT="${hostport##*:}" -e PGUSER="${credentials%%:*}" -e PGPASSWORD \
+      -e PGDATABASE="${database%%\?*}" -e PGSSLMODE="${MANAGED_DB_SSLMODE:-require}" \
+      "${MANAGED_DB_CLIENT_IMAGE:-postgres:17-alpine}" pg_dump --format=custom --no-owner > "$partial/tenants/$slug/base.dump"
+  else
+    tenant exec -T company-db pg_dump -U cockpit -d cockpit --format=custom > "$partial/tenants/$slug/base.dump"
+  fi
   tenant exec -T cockpit tar -czf - -C /app/assets/documents generated > "$partial/tenants/$slug/documents.tar.gz"
   tenant exec -T cockpit tar -czf - -C /app data > "$partial/tenants/$slug/data.tar.gz"
   tenant exec -T cockpit tar -czf - -C /app archive > "$partial/tenants/$slug/archive.tar.gz"

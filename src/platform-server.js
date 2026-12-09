@@ -47,6 +47,7 @@ const app = buildPlatform({
   signingKey,
   trustProxy: process.env.TRUST_PROXY === "true",
   adminEmails: adminEmailsFrom(process.env.PLATFORM_ADMIN_EMAILS),
+  billingKey: process.env.PLATFORM_BILLING_KEY?.trim() || null,
   logger: process.env.NODE_ENV === "production"
 });
 

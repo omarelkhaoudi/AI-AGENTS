@@ -102,6 +102,10 @@ services:
       # The platform's administrators (their portal e-mails, separated by
       # commas): they see every company and set the offers. Empty: nobody.
       PLATFORM_ADMIN_EMAILS: ${PLATFORM_ADMIN_EMAILS:-}
+      # The key H-KIDS' cockpit gives to read the companies it invoices and set
+      # their state (platform/billing.js); the same in deploy/.env, which the
+      # cockpit reads too. Empty: no billing link.
+      PLATFORM_BILLING_KEY: ${PLATFORM_BILLING_KEY:-}
       # The mail server the portal sends from (confirmation, new password,
       # invitations), its own and not the cockpit's SMTP_*: PORTAL_SMTP_* in
       # deploy/.env. Without PORTAL_SMTP_HOST, the e-mails go to its test inbox.

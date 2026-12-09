@@ -817,6 +817,30 @@ vue **Abonnements**, visible de la direction seule :
 Rien n'est émis, envoyé ou suspendu seul. Le paiement est noté à réception du
 virement (« Virement reçu »). Tout est gardé dans `data/abonnements.json`.
 
+**Le lien avec le portail** (Lot 2, `src/platform/billing.js`,
+`src/integrations/portal-billing.js`) : avec `PLATFORM_BILLING_KEY` (la même
+clé dans le portail et dans ce cockpit, `deploy/.env`) et `PORTAL_URL`, les
+entreprises du portail arrivent seules dans la vue, toutes les six heures ou
+avec « Suivre le portail maintenant » (`POST /api/saas/sync`) :
+
+- leur nom légal, leur e-mail, leur offre et son prix ; en essai, elles ne
+  sont pas facturées ; actives ou en attente de paiement, elles le sont ;
+  suspendues ou résiliées, non. Une entreprise ajoutée à la main n'est jamais
+  touchée ;
+- elles arrivent sans adresse de siège ni ICE : la vue les liste « à compléter
+  avant facturation » (`POST /api/saas/clients/<entreprise>/details`), et leur
+  facture du mois se prépare une fois complétées ; rien n'est inventé ;
+- « Virement reçu » sur leur dernière facture impayée les remet **actives sur
+  le portail** ; « Suspendre », proposé après 30 jours de retard, les
+  **suspend sur le portail** (cockpit en lecture seule, données gardées), sans
+  commande à lancer (`POST /api/saas/clients/<entreprise>/suspend`).
+
+Côté portail, `GET /api/billing/companies` et
+`POST /api/billing/companies/<entreprise>/status` (`active` ou
+`suspended`) n'existent que pour cette clé ; chaque changement d'état est au
+journal du portail (`billing_status_set`). L'émission des factures reste
+confirmée par la direction, une à une.
+
 ### Pack du comptable
 
 Chaque mois, la direction télécharge pour le comptable un seul fichier ZIP :

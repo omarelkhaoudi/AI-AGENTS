@@ -8,6 +8,7 @@ import { createCompanyService, publicMembership } from "./companies.js";
 import { createMemberService } from "./members.js";
 import { createAdministration } from "./administration.js";
 import { createSupportAccess } from "./support.js";
+import { billingKeyMatches, createBillingService } from "./billing.js";
 import { signPortalNotice, signPortalTicket } from "../security/portal-token.js";
 
 // The portal: the one place where a person signs up, signs in and, later,
@@ -69,7 +70,10 @@ export function buildPlatform({
   fetchImpl = globalThis.fetch,
   notifyCockpit = null,
   // The platform's administrators, by their e-mail (PLATFORM_ADMIN_EMAILS).
-  adminEmails = []
+  adminEmails = [],
+  // The key H-KIDS' cockpit, which invoices the subscriptions, gives to read
+  // the companies and set their state (PLATFORM_BILLING_KEY); null: closed.
+  billingKey = null
 }) {
   const accounts = createAccountService({ store, mailer, clock, baseUrl });
   const companies = createCompanyService({ store });
@@ -90,6 +94,7 @@ export function buildPlatform({
   const members = createMemberService({ store, mailer, clock, baseUrl, notifyCockpit: tellCockpit });
   const administration = createAdministration({ store, clock, adminEmails });
   const support = createSupportAccess({ store, administration, signingKey, clock });
+  const billing = createBillingService({ store, clock });
   const origin = new URL(baseUrl).origin;
   const app = Fastify({ logger, bodyLimit: 64 * 1024, trustProxy });
 
@@ -226,6 +231,22 @@ export function buildPlatform({
     app.post("/api/companies/:slug/offer-request", async (request) => administration.requestOffer(await signedIn(request), slugOf(request), body(request)));
 
     // The platform's administration (screen 11).
+    // H-KIDS' invoicing of the subscriptions (billing.js): its cockpit alone,
+    // with the shared key; without a key, these routes answer « not found ».
+    const billed = (request) => {
+      if (!billingKeyMatches(request.headers.authorization, billingKey)) {
+        throw new AccountError("Introuvable.", "NOT_FOUND", 404);
+      }
+    };
+    app.get("/api/billing/companies", async (request) => {
+      billed(request);
+      return { companies: await billing.companies() };
+    });
+    app.post("/api/billing/companies/:slug/status", async (request) => {
+      billed(request);
+      return billing.setStatus(slugOf(request), body(request).status, { reason: body(request).reason });
+    });
+
     // The support's access to a company: opened and closed by its direction,
     // used by the platform's administrators (support.js).
     app.get("/api/companies/:slug/support", async (request) => support.status(await signedIn(request), slugOf(request)));

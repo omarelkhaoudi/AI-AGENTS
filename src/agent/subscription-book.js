@@ -18,7 +18,17 @@ import { roundMoney } from "../documents/document-calculations.js";
 
 export const DEFAULT_SUBSCRIPTION_PATH = join(DATA_DIR, "abonnements.json");
 export const SUBSCRIPTION_TVA_RATE = 20;
-export const CLIENT_STATUSES = Object.freeze({ actif: "actif", suspendu: "suspendu", resilie: "résilié" });
+export const CLIENT_STATUSES = Object.freeze({ essai: "en essai", actif: "actif", suspendu: "suspendu", resilie: "résilié" });
+
+// A company of the portal, as its state there reads here: in its trial, it is
+// not invoiced; active or awaiting its payment, it is; suspended or ended, not.
+export const PORTAL_STATUS_TO_CLIENT = Object.freeze({ trial: "essai", active: "actif", payment_pending: "actif", suspended: "suspendu", terminated: "resilie" });
+
+// What an invoice cannot print without: a client of the portal comes without
+// its registered address nor its ICE, which the direction adds.
+export function missingDetails(client) {
+  return [!text(client.address) ? "adresse du siège" : "", !(client.priceHt > 0) ? "prix mensuel" : ""].filter(Boolean);
+}
 export const DEFAULT_SUBSCRIPTION_SETTINGS = Object.freeze({
   // Days to pay after the invoice date (contractual; within loi 69-21's 60 days).
   dueDays: 30,
@@ -150,6 +160,74 @@ function subscriptionBook(book, clock, overrides) {
     },
 
     // A change of plan or price applies from the next invoice prepared.
+    // The legal name, address, ICE and e-mail an invoice prints, set by the
+    // direction (a client of the portal comes without its address).
+    async updateClient(slug, { name, address, ice, email, priceHt, by = "direction" } = {}) {
+      return book.change((state) => {
+        const client = findClient(state, slug);
+        for (const [key, value] of Object.entries({ name, address, ice, email })) {
+          if (value !== undefined) {
+            client[key] = text(value);
+          }
+        }
+        if (priceHt !== undefined && text(priceHt) !== "") {
+          client.priceHt = priceOf(priceHt, planOf(client.plan));
+        }
+        if (!client.name) {
+          throw new SubscriptionError("Le nom légal est obligatoire : il est imprimé sur ses factures.", "SUBSCRIPTION_IDENTITY_MISSING");
+        }
+        client.history.push({ at: clock().toISOString(), by: text(by), change: "coordonnées de facturation complétées" });
+        return Object.freeze({ ...client });
+      });
+    },
+
+    // The companies of the portal (platform/billing.js), each as the portal
+    // sees it: a new one is added, its offer and state followed. What the
+    // direction completed (address, ICE) is kept; a company added by hand is
+    // never touched. Returns what changed.
+    async syncFromPortal(companies, { by = "portail" } = {}) {
+      return book.change((state) => {
+        const changes = [];
+        for (const company of Array.isArray(companies) ? companies : []) {
+          const slug = text(company?.slug).toLowerCase();
+          const status = PORTAL_STATUS_TO_CLIENT[company?.status];
+          if (!/^[a-z0-9][a-z0-9-]{1,29}$/.test(slug) || slug === "hkids" || !status) {
+            continue;
+          }
+          const plan = PLANS[text(company.offer?.cockpitPlan).toLowerCase()] ?? PLANS.starter;
+          const price = Number(company.offer?.priceMad) > 0 ? roundMoney(Number(company.offer.priceMad)) : 0;
+          const existing = state.clients.find((client) => client.slug === slug);
+          if (!existing) {
+            state.clients.push({
+              slug, name: text(company.legalName) || slug, address: "", ice: "", email: text(company.contactEmail),
+              plan: plan.id, offerLabel: text(company.offer?.label), priceHt: price, since: isoDay(text(company.activeSince ?? "")) ?? today(), status, source: "portail",
+              history: [{ at: clock().toISOString(), by: text(by), change: `venue du portail, offre ${text(company.offer?.label) || plan.label}` }]
+            });
+            changes.push({ slug, change: "ajoutée" });
+            continue;
+          }
+          if (existing.source !== "portail") {
+            continue;
+          }
+          if (existing.plan !== plan.id || existing.priceHt !== price || existing.offerLabel !== text(company.offer?.label)) {
+            Object.assign(existing, { plan: plan.id, priceHt: price, offerLabel: text(company.offer?.label) });
+            existing.history.push({ at: clock().toISOString(), by: text(by), change: `offre ${text(company.offer?.label) || plan.label} à ${price} DH HT par mois` });
+            changes.push({ slug, change: "offre" });
+          }
+          if (existing.status !== status) {
+            // Invoiced from the day it is active: its trial is not.
+            if (existing.status === "essai" && status === "actif") {
+              existing.since = today();
+            }
+            existing.status = status;
+            existing.history.push({ at: clock().toISOString(), by: text(by), change: CLIENT_STATUSES[status] });
+            changes.push({ slug, change: CLIENT_STATUSES[status] });
+          }
+        }
+        return Object.freeze(changes);
+      });
+    },
+
     async changePlan(slug, { plan, priceHt, by = "direction" }) {
       const chosen = planOf(plan);
       return book.change((state) => {
@@ -183,7 +261,9 @@ function subscriptionBook(book, clock, overrides) {
       return book.change((state) => {
         const prepared = [];
         for (const client of state.clients) {
-          if (client.status !== "actif" || client.since.slice(0, 7) > period) {
+          // Not invoiced: not active, not started, or what its invoice must
+          // print still to complete.
+          if (client.status !== "actif" || client.since.slice(0, 7) > period || missingDetails(client).length > 0) {
             continue;
           }
           if (state.invoices.some((invoice) => invoice.slug === client.slug && invoice.period === period)) {
@@ -307,13 +387,15 @@ export function subscriptionOverview(state, today, settings = DEFAULT_SUBSCRIPTI
     .sort((a, b) => b.daysLate - a.daysLate);
   const toSuspend = active
     .filter((client) => unpaid.some((invoice) => invoice.slug === client.slug && invoice.daysLate >= settings.suspendAfterDays))
-    .map((client) => Object.freeze({ slug: client.slug, name: client.name, command: `sh scripts/tenant.sh suspend ${client.slug}` }));
+    .map((client) => Object.freeze({ slug: client.slug, name: client.name, source: client.source ?? "manuel", command: `sh scripts/tenant.sh suspend ${client.slug}` }));
   return Object.freeze({
     today,
     settings: Object.freeze({ dueDays: settings.dueDays, reminderDays: [...settings.reminderDays], suspendAfterDays: settings.suspendAfterDays }),
     clients: Object.freeze(state.clients.map((client) => Object.freeze({
       slug: client.slug, name: client.name, address: client.address, ice: client.ice, email: client.email,
-      plan: client.plan, planLabel: PLANS[client.plan]?.label ?? client.plan, priceHt: client.priceHt, since: client.since, status: client.status,
+      plan: client.plan, planLabel: client.offerLabel || (PLANS[client.plan]?.label ?? client.plan), priceHt: client.priceHt, since: client.since, status: client.status,
+      // Come from the portal, and what its invoice still needs.
+      source: client.source ?? "manuel", missing: Object.freeze(missingDetails(client)),
       unpaidTtc: roundMoney(unpaid.filter((invoice) => invoice.slug === client.slug).reduce((sum, invoice) => sum + invoice.totalTtc, 0))
     }))),
     activeCount: active.length,

@@ -90,6 +90,7 @@ import { createOwnership, teamOf } from "../security/ownership.js";
 import { COMPANY_ROLE_LABELS, SCOPES as RIGHT_SCOPES, RightsError, MODULES as RIGHT_MODULES, ACTIONS as RIGHT_ACTIONS, AGENT_LABELS as RIGHT_AGENTS, ADJUSTABLE_ROLES, createMemoryRightsBook, limitToPlan, moduleInPlan, rightsFor, routeRight } from "../security/rights.js";
 import { planRightsModules } from "../company/plans.js";
 import { createStorageMeter, storageFull } from "../company/storage-usage.js";
+import { PortalBillingError, createPortalBilling } from "../integrations/portal-billing.js";
 import { COCKPIT_ROLE_OF, PortalTokenError, createUsedTicketBook, publicKeyFrom, verifyPortalNotice, verifyPortalTicket } from "../security/portal-token.js";
 import QRCode from "qrcode";
 import {
@@ -255,6 +256,9 @@ export function buildApi({
   // cockpit (data/abonnements.json for the server process). Only an instance
   // with no plan of its own sells it: H-KIDS.
   subscriptionBook = null,
+  // The portal, for the subscriptions this cockpit invoices (portal-billing.js);
+  // made from PORTAL_URL and PLATFORM_BILLING_KEY when not given.
+  portalBilling = null,
   saasOperator = undefined,
   // The site's own address, for the links sent to clients. Left empty, a link
   // made from the cockpit takes the address the cockpit was opened at.
@@ -548,6 +552,27 @@ export function buildApi({
   const reports = reportBook ?? createMemoryReportBook({ clock });
   const sellsSubscriptions = saasOperator ?? subscription === null;
   const subscriptions = subscriptionBook ?? createMemorySubscriptionBook({ clock });
+  const billingLink = portalBilling ?? createPortalBilling({ url: portalUrl, key: process.env.PLATFORM_BILLING_KEY });
+  // The companies of the portal into the subscriptions, then the month's
+  // invoices prepared (issued by the direction only).
+  const syncSubscriptions = async (by = "portail") => {
+    const companies = await billingLink.companies();
+    const changes = await subscriptions.syncFromPortal(companies, { by });
+    const prepared = await subscriptions.prepareMonth(isoDay(clock()).slice(0, 7));
+    return { changes, prepared, companies: companies.length };
+  };
+  // Every six hours on its own, when this cockpit sells the subscriptions and
+  // the portal is linked; a failure waits for the next turn.
+  const billingTimer = sellsSubscriptions && billingLink.configured
+    ? setInterval(() => {
+      syncSubscriptions().then(async ({ changes, prepared }) => {
+        if (changes.length + prepared.length > 0) {
+          await teamFeed.log({ agent: "finance", kind: "abonnement", text: `Abonnements suivis depuis le portail : ${changes.length} changement(s), ${prepared.length} facture(s) du mois préparée(s), à émettre.`, by: "portail" });
+        }
+      }).catch(() => {});
+    }, 6 * 3600 * 1000)
+    : null;
+  billingTimer?.unref?.();
   const improvementRecords = improvementBook ?? createMemoryImprovementBook({ clock });
   // Wherever the workshop book is read (the Director, the cockpit, the timer),
   // a step newly blocked or late is told to its order's chef de charge.
@@ -1031,6 +1056,9 @@ export function buildApi({
       clearInterval(publishTimer);
     }
     clearInterval(automationTimer);
+    if (billingTimer) {
+      clearInterval(billingTimer);
+    }
     stopDocumentEvents?.();
     await repository.disconnect();
   });
@@ -3439,7 +3467,61 @@ export function buildApi({
       if (await subscriptionRefused(request, reply)) {
         return reply;
       }
-      return { overview: await subscriptions.overview() };
+      return { overview: await subscriptions.overview(), portalLinked: billingLink.configured };
+    });
+
+    // The companies of the portal, now (also every six hours on its own).
+    app.post("/api/saas/sync", writeRouteOptions(), async (request, reply) => {
+      if (await subscriptionRefused(request, reply)) {
+        return reply;
+      }
+      try {
+        const result = await syncSubscriptions(byOf(request));
+        await teamFeed.log({ agent: "finance", kind: "abonnement", text: `Abonnements suivis depuis le portail : ${result.companies} entreprise(s), ${result.changes.length} changement(s), ${result.prepared.length} facture(s) préparée(s).`, by: byOf(request) });
+        return result;
+      } catch (error) {
+        if (error instanceof PortalBillingError) {
+          return reply.code(502).send({ error: error.message, details: { code: error.code } });
+        }
+        return sendSubscriptionError(reply, error);
+      }
+    });
+
+    // What an invoice prints of a client: its legal name, address, ICE, e-mail.
+    app.post("/api/saas/clients/:slug/details", writeRouteOptions(), async (request, reply) => {
+      if (await subscriptionRefused(request, reply)) {
+        return reply;
+      }
+      try {
+        const body = request.body && typeof request.body === "object" ? request.body : {};
+        const client = await subscriptions.updateClient(request.params.slug, { name: body.name, address: body.address, ice: body.ice, email: body.email, priceHt: body.priceHt, by: byOf(request) });
+        await subscriptions.prepareMonth(isoDay(clock()).slice(0, 7));
+        return { client };
+      } catch (error) {
+        return sendSubscriptionError(reply, error);
+      }
+    });
+
+    // An unpaid company past the time allowed: suspended on the portal (its
+    // cockpit in reading only, its data kept) and here.
+    app.post("/api/saas/clients/:slug/suspend", writeRouteOptions(), async (request, reply) => {
+      if (await subscriptionRefused(request, reply)) {
+        return reply;
+      }
+      try {
+        const known = (await subscriptions.state()).clients.find((entry) => entry.slug === request.params.slug);
+        if (known?.source === "portail") {
+          await billingLink.setStatus(request.params.slug, "suspended", "impayé");
+        }
+        const client = await subscriptions.setStatus(request.params.slug, { status: "suspendu", reason: "impayé", by: byOf(request) });
+        await teamFeed.log({ agent: "finance", kind: "abonnement", text: `Abonnement de ${client.name} suspendu pour impayé${known?.source === "portail" ? " (cockpit en lecture seule, par le portail)" : ""}.`, ref: `abonnement:${client.slug}`, by: byOf(request) });
+        return { client };
+      } catch (error) {
+        if (error instanceof PortalBillingError) {
+          return reply.code(502).send({ error: error.message, details: { code: error.code } });
+        }
+        return sendSubscriptionError(reply, error);
+      }
     });
 
     app.post("/api/saas/clients", writeRouteOptions(), async (request, reply) => {
@@ -3540,7 +3622,19 @@ export function buildApi({
       try {
         const invoice = await subscriptions.markPaid(request.params.slug, request.params.period, { paidOn: bodyText(request, "paidOn"), note: bodyText(request, "note"), by: byOf(request) });
         await teamFeed.log({ agent: "finance", kind: "abonnement", text: `Facture n° ${invoice.number} payée (abonnement ${invoice.slug}, ${invoice.totalTtc} DH TTC).`, ref: `facture:${invoice.number}`, by: byOf(request) });
-        return { invoice };
+        // A company of the portal that paid is active there again; nothing
+        // else unpaid of it stays.
+        let portal = null;
+        const state = await subscriptions.state();
+        const client = state.clients.find((entry) => entry.slug === invoice.slug);
+        const stillUnpaid = state.invoices.some((entry) => entry.slug === invoice.slug && entry.status === "emise");
+        if (client?.source === "portail" && !stillUnpaid) {
+          portal = await billingLink.setStatus(invoice.slug, "active", `facture n° ${invoice.number} payée`).catch((error) => ({ error: error.message }));
+          if (portal?.changed && client.status === "suspendu") {
+            await subscriptions.setStatus(invoice.slug, { status: "actif", reason: "facture payée", by: byOf(request) });
+          }
+        }
+        return { invoice, portal };
       } catch (error) {
         return sendSubscriptionError(reply, error);
       }

@@ -2920,6 +2920,18 @@ saasBody.addEventListener("click", async (event) => {
   const action = button.dataset.saasAction;
   button.disabled = true;
   try {
+    if (action === "sync") {
+      const result = await postJson("/api/saas/sync", {});
+      showToast(`Portail suivi : ${result.companies} entreprise(s), ${result.changes.length} changement(s), ${result.prepared.length} facture(s) préparée(s).`);
+    }
+    if (action === "suspend") {
+      if (!globalThis.confirm?.(`Suspendre ${button.dataset.name} pour impayé ? Son cockpit passe en lecture seule ; ses données sont gardées et tout revient dès le paiement.`)) {
+        button.disabled = false;
+        return;
+      }
+      await postJson(`/api/saas/clients/${encodeURIComponent(button.dataset.slug)}/suspend`, {});
+      showToast(`${button.dataset.name} suspendue.`);
+    }
     if (action === "prepare") {
       const { prepared } = await postJson("/api/saas/prepare", {});
       showToast(prepared.length > 0 ? `${prepared.length} facture(s) du mois préparée(s).` : "Toutes les factures du mois sont déjà préparées.");
@@ -2941,8 +2953,8 @@ saasBody.addEventListener("click", async (event) => {
         button.disabled = false;
         return;
       }
-      await postJson(`${saasInvoiceUrl(button)}/paid`, { paidOn: day.trim() });
-      showToast("Paiement noté.");
+      const paid = await postJson(`${saasInvoiceUrl(button)}/paid`, { paidOn: day.trim() });
+      showToast(paid.portal?.changed ? "Paiement noté : l'entreprise est de nouveau active sur le portail." : "Paiement noté.");
     }
     if (action === "copy-reminder") {
       await globalThis.navigator?.clipboard?.writeText(button.dataset.text);
@@ -2960,6 +2972,19 @@ saasBody.addEventListener("click", async (event) => {
 });
 
 saasBody.addEventListener("submit", async (event) => {
+  const details = event.target.closest?.("[data-saas-details]");
+  if (details) {
+    event.preventDefault();
+    const value = (name) => details.querySelector(`[name='${name}']`)?.value ?? "";
+    try {
+      await postJson(`/api/saas/clients/${encodeURIComponent(details.dataset.saasDetails)}/details`, { address: value("address"), ice: value("ice"), email: value("email"), ...(details.querySelector("[name='priceHt']") ? { priceHt: value("priceHt") } : {}) });
+      showToast("Coordonnées de facturation enregistrées : sa facture du mois est préparée.");
+      await refreshSaas();
+    } catch (error) {
+      showToast(error.message, "warn");
+    }
+    return;
+  }
   const formNode = event.target.closest?.("[data-saas-client-form]");
   if (!formNode) {
     return;
@@ -2985,15 +3010,17 @@ async function refreshSaas() {
     if (!response.ok) {
       throw new Error((await response.json().catch(() => ({}))).error ?? "Impossible de charger les abonnements.");
     }
-    renderSaas((await response.json()).overview);
+    const payload = await response.json();
+    renderSaas(payload.overview, { portalLinked: payload.portalLinked === true });
   } catch (error) {
     saasStats.innerHTML = "";
     saasBody.innerHTML = card("Abonnements indisponibles", escapeHtml(error.message), "warning");
   }
 }
 
-function renderSaas(overview) {
-  const pending = overview.toIssue.length + overview.unpaid.filter((invoice) => invoice.reminderDue !== null).length + overview.toSuspend.length;
+function renderSaas(overview, { portalLinked = false } = {}) {
+  const toComplete = overview.clients.filter((client) => client.missing?.length > 0 && client.status !== "resilie");
+  const pending = overview.toIssue.length + overview.unpaid.filter((invoice) => invoice.reminderDue !== null).length + overview.toSuspend.length + toComplete.length;
   saasCount.textContent = String(pending);
   saasCount.hidden = pending === 0;
   const tiles = [
@@ -3008,6 +3035,24 @@ function renderSaas(overview) {
   const table = (head, rows) => `<div class="answer-table"><table><thead><tr>${head.map((value) => `<th>${escapeHtml(value)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
   const data = (entry) => `data-slug="${escapeHtml(entry.slug)}" data-period="${escapeHtml(entry.period)}"`;
   const sections = [];
+
+  // The companies of the portal come here on their own every six hours.
+  sections.push(portalLinked
+    ? `<p class="muted">Les entreprises du portail, leur offre et leur état arrivent ici seules toutes les six heures. <button type="button" class="secondary" data-saas-action="sync">${icon("refresh")}Suivre le portail maintenant</button></p>`
+    : `<p class="muted">Lien avec le portail non configuré (PORTAL_URL et PLATFORM_BILLING_KEY) : les entreprises s'ajoutent à la main.</p>`);
+
+  if (toComplete.length > 0) {
+    sections.push(improvementSection("À compléter avant facturation", "Une entreprise venue du portail arrive sans son adresse de siège ni son ICE : sa facture ne se prépare qu'une fois complétée.",
+      toComplete.map((client) => `
+        <form class="rule-card" data-saas-details="${escapeHtml(client.slug)}">
+          <p><strong>${escapeHtml(client.name)}</strong> (${escapeHtml(client.slug)}, offre ${escapeHtml(client.planLabel)}) · manque : ${escapeHtml(client.missing.join(", "))}</p>
+          <label class="wide">Adresse du siège<input name="address" value="${escapeHtml(client.address ?? "")}" required></label>
+          <label>ICE<input name="ice" inputmode="numeric" value="${escapeHtml(client.ice ?? "")}"></label>
+          <label>E-mail de facturation<input name="email" type="email" value="${escapeHtml(client.email ?? "")}"></label>
+          ${client.missing.includes("prix mensuel") ? '<label>Prix HT / mois<input name="priceHt" inputmode="decimal" required></label>' : ""}
+          <div class="flex gap-2"><button type="submit">${icon("check")}Enregistrer</button></div>
+        </form>`).join("")));
+  }
 
   sections.push(improvementSection("Factures à émettre", "Préparées le 1er du mois pour chaque entreprise active. Vous voyez le numéro et le montant avant d'émettre.",
     overview.toIssue.length > 0
@@ -3034,14 +3079,17 @@ function renderSaas(overview) {
     sections.push(improvementSection("Suspensions à décider", `Impayé depuis plus de ${overview.settings.suspendAfterDays} jours après l'échéance. La suspension met le cockpit du client en lecture seule ; ses données restent intactes et exportables.`,
       overview.toSuspend.map((entry) => `
         <article class="rule-card is-alert">
-          <p><strong>${escapeHtml(entry.name)}</strong> · sur le serveur : <code>${escapeHtml(entry.command)}</code></p>
-          <div class="flex gap-2"><button type="button" class="secondary" data-saas-action="copy-command" data-text="${escapeHtml(entry.command)}">${icon("link")}Copier la commande</button></div>
+          ${entry.source === "portail"
+            ? `<p><strong>${escapeHtml(entry.name)}</strong> · venue du portail : la suspension s'y applique et met son cockpit en lecture seule.</p>
+          <div class="flex gap-2"><button type="button" class="secondary" data-saas-action="suspend" data-slug="${escapeHtml(entry.slug)}" data-name="${escapeHtml(entry.name)}">${icon("x")}Suspendre</button></div>`
+            : `<p><strong>${escapeHtml(entry.name)}</strong> · sur le serveur : <code>${escapeHtml(entry.command)}</code></p>
+          <div class="flex gap-2"><button type="button" class="secondary" data-saas-action="copy-command" data-text="${escapeHtml(entry.command)}">${icon("link")}Copier la commande</button></div>`}
         </article>`).join("")));
   }
 
   sections.push(improvementSection("Entreprises clientes", "Le nom légal et l'adresse du siège sont ceux imprimés sur leurs factures.",
     overview.clients.length > 0
-      ? table(["Entreprise", "Identifiant", "Offre", "Prix HT / mois", "Depuis", "Statut", "Impayé TTC"], overview.clients.map((client) => `<tr><td>${escapeHtml(client.name)}</td><td>${escapeHtml(client.slug)}</td><td>${escapeHtml(client.planLabel)}</td><td class="num">${escapeHtml(formatDh(client.priceHt))}</td><td>${formatIsoDay(client.since)}</td><td>${escapeHtml(client.status)}</td><td class="num">${client.unpaidTtc > 0 ? escapeHtml(formatDh(client.unpaidTtc)) : "—"}</td></tr>`))
+      ? table(["Entreprise", "Identifiant", "Offre", "Prix HT / mois", "Depuis", "Statut", "Impayé TTC"], overview.clients.map((client) => `<tr><td>${escapeHtml(client.name)}</td><td>${escapeHtml(client.slug)}</td><td>${escapeHtml(client.planLabel)}</td><td class="num">${escapeHtml(formatDh(client.priceHt))}</td><td>${formatIsoDay(client.since)}</td><td>${escapeHtml(client.status)}${client.source === "portail" ? " · portail" : ""}${client.missing?.length ? " · à compléter" : ""}</td><td class="num">${client.unpaidTtc > 0 ? escapeHtml(formatDh(client.unpaidTtc)) : "—"}</td></tr>`))
       : `<p class="muted">Aucune entreprise cliente pour l'instant.</p>`));
 
   sections.push(`

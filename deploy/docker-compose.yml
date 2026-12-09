@@ -102,6 +102,16 @@ services:
       # The platform's administrators (their portal e-mails, separated by
       # commas): they see every company and set the offers. Empty: nobody.
       PLATFORM_ADMIN_EMAILS: ${PLATFORM_ADMIN_EMAILS:-}
+      # The mail server the portal sends from (confirmation, new password,
+      # invitations), its own and not the cockpit's SMTP_*: PORTAL_SMTP_* in
+      # deploy/.env. Without PORTAL_SMTP_HOST, the e-mails go to its test inbox.
+      SMTP_HOST: ${PORTAL_SMTP_HOST:-}
+      SMTP_PORT: ${PORTAL_SMTP_PORT:-}
+      SMTP_SECURE: ${PORTAL_SMTP_SECURE:-}
+      SMTP_USER: ${PORTAL_SMTP_USER:-}
+      SMTP_PASSWORD: ${PORTAL_SMTP_PASSWORD:-}
+      SMTP_FROM: ${PORTAL_SMTP_FROM:-}
+      SMTP_FROM_NAME: ${PORTAL_SMTP_FROM_NAME:-}
     volumes:
       - ./secrets/portail-signature.pem:/run/portail/signature.pem:ro
       # Its test inbox, until the sending address is chosen.

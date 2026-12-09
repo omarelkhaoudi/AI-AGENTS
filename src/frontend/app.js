@@ -1513,6 +1513,26 @@ accountingPack?.addEventListener?.("submit", async (event) => {
   }
 });
 
+// The month's entries in the file Sage imports.
+accountingPack?.querySelector?.("#accounting-sage")?.addEventListener("click", async () => {
+  const error = accountingPack.querySelector("#accounting-pack-error");
+  error.hidden = true;
+  try {
+    const month = accountingPackMonth.value || previousMonth();
+    const response = await fetch(`/api/accounting/sage.txt?month=${encodeURIComponent(month)}`, { headers: await authHeaders() });
+    if (!response.ok) {
+      throw new Error((await response.json().catch(() => ({}))).error ?? "Le fichier pour Sage n'a pas pu être préparé.");
+    }
+    saveBlob(await response.blob(), `ecritures-sage-${month}.txt`);
+    const lines = Number(response.headers.get("x-sage-lines") ?? 0);
+    const skipped = Number(response.headers.get("x-sage-skipped") ?? 0);
+    showToast(lines === 0 ? "Aucune écriture ce mois-ci." : `Fichier pour Sage prêt : ${lines} ligne${lines > 1 ? "s" : ""}${skipped > 0 ? `, ${skipped} pièce${skipped > 1 ? "s" : ""} à saisir à la main (voir le pack)` : ""}.`);
+  } catch (failure) {
+    error.textContent = failure.message;
+    error.hidden = false;
+  }
+});
+
 function previousMonth(today = new Date()) {
   const first = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
   return first.toISOString().slice(0, 7);

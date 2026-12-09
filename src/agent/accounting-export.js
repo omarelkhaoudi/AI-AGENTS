@@ -71,8 +71,10 @@ export async function buildJournal({ issued, readIssued, cashEntries, accounts =
   const inRange = (day) => Boolean(day) && (!from || day >= from) && (!to || day <= to);
   const lines = [];
   const notes = [];
-  const add = (day, journal, piece, [account, name], label, debit, credit) => {
-    lines.push(Object.freeze({ day, journal, piece, account, accountName: name, label, debit: roundMoney(debit), credit: roundMoney(credit) }));
+  // party: the client or supplier of the line, for a third-party account
+  // (Sage's « compte tiers »); empty when none.
+  const add = (day, journal, piece, [account, name], label, debit, credit, party = "") => {
+    lines.push(Object.freeze({ day, journal, piece, account, accountName: name, label, debit: roundMoney(debit), credit: roundMoney(credit), party: String(party ?? "") }));
   };
 
   for (const entry of issued.filter((item) => [HKIDS_DOCUMENT_TYPES.INVOICE, HKIDS_DOCUMENT_TYPES.CREDIT_NOTE].includes(item.type))) {
@@ -87,11 +89,11 @@ export async function buildJournal({ issued, readIssued, cashEntries, accounts =
     const totals = kept?.source === "content" ? kept.input?.totals : null;
     if (!totals || !Number.isFinite(totals.totalHt) || !Number.isFinite(totals.totalTtc)) {
       notes.push(`${credit ? "L'avoir" : "La facture"} n° ${entry.number} (${entry.client}) a été émis(e) avant la conservation de son contenu : son montant avant taxe et sa TVA sont à compléter à la main.`);
-      add(day, "VT", piece, accounts.client, label, credit ? 0 : entry.totalTtc ?? 0, credit ? entry.totalTtc ?? 0 : 0);
+      add(day, "VT", piece, accounts.client, label, credit ? 0 : entry.totalTtc ?? 0, credit ? entry.totalTtc ?? 0 : 0, entry.client);
       continue;
     }
     const vat = roundMoney(totals.totalTtc - totals.totalHt);
-    add(day, "VT", piece, accounts.client, label, credit ? 0 : totals.totalTtc, credit ? totals.totalTtc : 0);
+    add(day, "VT", piece, accounts.client, label, credit ? 0 : totals.totalTtc, credit ? totals.totalTtc : 0, entry.client);
     add(day, "VT", piece, accounts.sales, label, credit ? totals.totalHt : 0, credit ? 0 : totals.totalHt);
     if (vat !== 0) {
       add(day, "VT", piece, accounts.vatDue, label, credit ? vat : 0, credit ? 0 : vat);
@@ -108,7 +110,7 @@ export async function buildJournal({ issued, readIssued, cashEntries, accounts =
     if (entry.kind === "entree") {
       const counterpart = entry.category === "solde_depart" ? accounts.opening : ["acompte_client", "solde_client"].includes(entry.category) || entry.quoteNumber || entry.orderNumber ? accounts.client : accounts.otherIncome;
       add(entry.day, journal, piece, treasury, label, entry.amount, 0);
-      add(entry.day, journal, piece, counterpart, label, 0, entry.amount);
+      add(entry.day, journal, piece, counterpart, label, 0, entry.amount, counterpart === accounts.client && !hidden ? entry.party : "");
     } else {
       const expense = accounts.expense[entry.category] ?? accounts.expense.autre_sortie;
       add(entry.day, journal, piece, expense, label, entry.amount, 0);

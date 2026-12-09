@@ -4,6 +4,7 @@ import { roundMoney } from "../documents/document-calculations.js";
 import { moneySymbol } from "../company/company-profile.js";
 import { renderXlsx } from "../documents/xlsx-writer.js";
 import { buildJournal, JOURNAL_COLUMNS, journalRows } from "./accounting-export.js";
+import { sageExport, sageFormatNote } from "./sage-export.js";
 
 // The month's pack for the accountant (CDC section 7): what he asks for every
 // month, in one archive, taken from the books of the cockpit only.
@@ -74,6 +75,13 @@ export async function buildAccountingPack({ month, issued, readIssued, readPdf, 
   const journal = await buildJournal({ issued, readIssued, cashEntries, accounts, from, to, confidential: true });
   const entryRows = [...journalRows(journal), ...journal.notes.map((note) => ["", "NOTE", "", "", "", note, "", ""])];
   add("ecritures.xlsx", await renderXlsx({ title: `${company} — écritures proposées, ${frenchMonth(month)}`, columns: [...JOURNAL_COLUMNS], rows: entryRows, total: true, sheetName: "Journal" }));
+  // The same entries, in the file Sage 100 imports, and how to import it.
+  const sage = sageExport(journal, { accounts });
+  add("ecritures-sage.txt", sage.bytes);
+  add("IMPORT-SAGE.txt", Buffer.from(`﻿${sageFormatNote()}`, "utf8"));
+  for (const piece of sage.skipped) {
+    missing.push(`Pièce ${piece} absente du fichier Sage (débit et crédit différents) : à saisir à la main.`);
+  }
 
   // The sales register and the pieces of the month.
   const sales = [];
@@ -202,6 +210,7 @@ function packReadme(company, summary, at) {
     "",
     "Contenu",
     "  ecritures.xlsx       écritures proposées sur les comptes du CGNC (ventes, caisse, banque)",
+    "  ecritures-sage.txt   les mêmes écritures, à importer dans Sage 100 (voir IMPORT-SAGE.txt)",
     "  ventes.xlsx          factures et avoirs du mois, HT, TVA facturée, TTC",
     "  caisse-banque.xlsx   encaissements et dépenses, avec le justificatif de chacune",
     ...(summary.employees > 0 ? ["  variables-paie.xlsx  jours, absences, congés, retards et heures supplémentaires, sans montant"] : []),

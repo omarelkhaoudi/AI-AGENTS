@@ -109,6 +109,7 @@ import { renderPreviewPdf } from "../documents/preview-pdf.js";
 import { createAiUsageFromEnv, createMemoryAiUsageBook } from "../agent/ai-usage.js";
 import { JOURNAL_COLUMNS, accountsFromEnv, buildJournal, journalRows } from "../agent/accounting-export.js";
 import { AccountingPackError, buildAccountingPack, packFileName } from "../agent/accounting-pack.js";
+import { sageExport } from "../agent/sage-export.js";
 import { createCommercialFileService, normalizeCommercialFileError } from "../documents/commercial-file-service.js";
 
 // The one outbound tool. It is never routed by a planner, so the only way to
@@ -1745,6 +1746,39 @@ export function buildApi({
         .header("Content-Disposition", `attachment; filename="${xlsxFileName("ecritures comptables", clock())}"`)
         .header("X-Journal-Balanced", String(journal.totals.balanced))
         .send(bytes);
+    });
+
+    // The month's entries in the file Sage 100 imports (sage-export.js), on
+    // their own: ?month=AAAA-MM, last month by default. Direction only, as the
+    // pack: it holds the confidential expenses.
+    app.get("/api/accounting/sage.txt", readRouteOptions(), async (request, reply) => {
+      if (!seesConfidential(request)) {
+        return reply.code(403).send({ error: "Seule la direction exporte les écritures vers Sage.", details: { code: "ACCOUNTING_DIRECTION_ONLY" } });
+      }
+      const given = String(request.query?.month ?? "");
+      const today = clock();
+      const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(given) ? given : new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+      const [year, monthNumber] = month.split("-").map(Number);
+      const last = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+      const accounts = accountsFromEnv();
+      const journal = await buildJournal({
+        issued: await hkidsDocuments.listIssued(),
+        readIssued: (type, number) => hkidsDocuments.readIssued(type, number),
+        cashEntries: await cash.entries(),
+        accounts,
+        from: `${month}-01`,
+        to: `${month}-${String(last).padStart(2, "0")}`,
+        confidential: true
+      });
+      const sage = sageExport(journal, { accounts });
+      await auditSecurityEvent(repository, { type: "accounting_pack_exported", actorUserId: request.principal.userId ?? null, resourceType: "company", resourceId: companyId, metadata: { month, format: "sage", lines: sage.lines } });
+      return reply
+        .type("text/plain; charset=windows-1252")
+        .header("Content-Disposition", `attachment; filename="ecritures-sage-${month}.txt"`)
+        .header("Cache-Control", "no-store")
+        .header("X-Sage-Lines", String(sage.lines))
+        .header("X-Sage-Skipped", String(sage.skipped.length))
+        .send(sage.bytes);
     });
 
     // The month's pack for the accountant, in one ZIP: the entries, the sales

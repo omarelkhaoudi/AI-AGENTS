@@ -876,6 +876,8 @@ contient les dépenses confidentielles et les absences de l'équipe.
 | Fichier | Contenu |
 | --- | --- |
 | `ecritures.xlsx` | Les écritures proposées sur les comptes du CGNC (voir `export_comptable`) |
+| `ecritures-sage.txt` | Les mêmes écritures, à importer dans Sage 100 (voir ci-dessous) |
+| `IMPORT-SAGE.txt` | La marche à suivre pour l'import dans Sage |
 | `ventes.xlsx` | Factures et avoirs du mois : HT, TVA facturée, TTC, avoirs déduits |
 | `caisse-banque.xlsx` | Encaissements et dépenses, avec le nom de leur justificatif ou « manquant » |
 | `variables-paie.xlsx` | Jours, absences, congés, retards et heures supplémentaires, sans montant (s'il y a des salariés) |
@@ -886,6 +888,21 @@ contient les dépenses confidentielles et les absences de l'équipe.
 Rien n'est inventé : les comptes sont une proposition, la TVA est celle des
 factures ; la TVA due et la TVA récupérable sur les achats se calculent par le
 comptable sur les pièces. Le téléchargement est noté au journal d'audit.
+
+**Le connecteur Sage** (Lot 2, `src/agent/sage-export.js`) : le bouton
+« Fichier pour Sage » du même panneau (`GET /api/accounting/sage.txt?month=AAAA-MM`,
+direction seule) donne les écritures du mois au « format paramétrable » de
+Sage 100 Comptabilité, une ligne par ligne d'écriture, séparées par « ; » :
+code journal, date JJMMAA, n° de pièce, compte général, compte tiers, libellé
+(35 caractères), débit, crédit. Le fichier est en Windows-1252, fins de ligne
+CRLF, montants à la virgule sans séparateur de milliers, comme Sage les lit.
+La ligne du client porte son compte tiers (« C » suivi de son nom sans
+accents, 17 caractères au plus). Une pièce dont le débit et le crédit
+diffèrent (facture émise avant que son contenu soit gardé) n'est pas mise dans
+le fichier, que Sage refuserait ; le pack la signale, à saisir à la main. Le
+comptable décrit le format une fois dans Sage (Fichier > Format import/export
+paramétrable), puis importe le fichier chaque mois (Fichier > Import/Export >
+Import paramétrable) ; `IMPORT-SAGE.txt` le lui explique.
 
 ### Double authentification obligatoire pour la direction
 

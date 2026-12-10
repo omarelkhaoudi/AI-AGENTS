@@ -441,7 +441,44 @@ let AGENT_BRIEF = "";
 export function setAgentBrief(brief) {
   AGENT_BRIEF = typeof brief === "string" ? brief.trim() : "";
 }
-function withBrief(payload, company) {
+// Whether the company announces its prices before or after tax (the start
+// questionnaire, « Prix annoncés aux clients »). The agents' texts were
+// written for the pilot, which announces them TTC: a price said without
+// « HT » or « TTC » is then TTC. A company that announces them HT reads the
+// same texts the other way round. Nothing answered: as before, TTC.
+let PRICE_MODE = "ttc";
+export function setPriceMode(mode) {
+  PRICE_MODE = mode === "ht" ? "ht" : "ttc";
+}
+export const priceMode = () => PRICE_MODE;
+const PRICE_TEXTS = Object.freeze([
+  ["Un prix est TTC (prix_ttc = true) sauf si la mission écrit explicitement « HT ».", "Un prix est HT (prix_ttc = false) sauf si la mission écrit explicitement « TTC » ; un prix lu au catalogue est TTC (prix_ttc = true), comme sa colonne le dit."],
+  ["true si le prix donné est TTC (cas par défaut quand l'utilisatrice ne précise pas), false s'il est HT.", "true si le prix donné est TTC, false s'il est HT (cas par défaut quand la personne ne précise pas : cette entreprise annonce ses prix hors taxes)."]
+]);
+const PRICE_RULE = "Règle de l'entreprise sur les prix, qui remplace toute consigne contraire : elle annonce ses prix HORS TAXES. Un montant dit sans précision est HT ; il n'est TTC que si la personne dit « TTC ». Quand tu annonces un prix à la direction ou dans un message à un client, dis toujours s'il est HT ou TTC.";
+const priceText = (text) => PRICE_TEXTS.reduce((told, [from, to]) => told.replaceAll(from, to), text);
+function priceDescriptions(value) {
+  if (Array.isArray(value)) {
+    return value.map(priceDescriptions);
+  }
+  if (!value || typeof value !== "object") {
+    return value;
+  }
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, key === "description" && typeof entry === "string" ? priceText(entry) : priceDescriptions(entry)]));
+}
+function withPriceMode(payload, company) {
+  if (PRICE_MODE !== "ht" || company !== COMPANY || typeof payload.instructions !== "string") {
+    return payload;
+  }
+  return {
+    ...payload,
+    instructions: [priceText(payload.instructions), PRICE_RULE].join("\n\n"),
+    ...(Array.isArray(payload.tools) ? { tools: payload.tools.map(priceDescriptions) } : {})
+  };
+}
+
+function withBrief(given, company) {
+  const payload = withPriceMode(given, company);
   if (!AGENT_BRIEF || company !== COMPANY || typeof payload.instructions !== "string") {
     return payload;
   }

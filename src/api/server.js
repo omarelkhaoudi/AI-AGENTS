@@ -36,7 +36,7 @@ import { createMvpToolRegistry } from "../tools/mvp-tools.js";
 import { CONSISTENCY_DOMAINS, checkConsistency } from "../agent/consistency.js";
 import { PlanStoreError, createMemoryPlanStore } from "../agent/plan-store.js";
 import { ORDER_ROLE_IDS, WORKSHOP_STEPS, WorkshopError, createMemoryWorkshopStore, createWorkshop } from "../agent/workshop-book.js";
-import { COMPANY, FILE_TAG, applyCompanySettings, brandPage, currencyText, isPilotCompany, missingForIssue, moneySymbol, privacyMention, setAgentBrief } from "../company/company-profile.js";
+import { COMPANY, FILE_TAG, applyCompanySettings, brandPage, currencyText, isPilotCompany, missingForIssue, moneySymbol, priceMode, privacyMention, setAgentBrief, setPriceMode } from "../company/company-profile.js";
 import { OnboardingError, agentBrief, createMemoryOnboardingBook, onboardingProgress, sectionsFor, sectorOf } from "../company/onboarding.js";
 import { COMPANY_IMAGES, CONFIDENTIAL_FIELDS, CompanySettingsError, FONT_FAMILIES, MAX_LOGO_BYTES, SETTING_FIELDS, STAMP_MODES, createCompanySettingsBook } from "../company/company-settings.js";
 import { ACTIVE_PAYMENT_SCHEDULE_RULES, STANDARD_PAYMENT_SCHEDULE_RULE_ID } from "../documents/payment-schedule.js";
@@ -146,6 +146,7 @@ const FRONTEND_ASSETS = Object.freeze({
   "/app/": { file: "index.html", type: "text/html; charset=utf-8" },
   "/app/app.js": { file: "app.js", type: "text/javascript; charset=utf-8" },
   "/app/styles.css": { file: "styles.css", type: "text/css; charset=utf-8" },
+  "/app/interface-language.js": { file: "interface-language.js", type: "text/javascript; charset=utf-8" },
   "/suivi/": { file: "suivi.html", type: "text/html; charset=utf-8" },
   "/app/suivi.js": { file: "suivi.js", type: "text/javascript; charset=utf-8" }
 });
@@ -502,7 +503,16 @@ export function buildApi({
   const companySettings = companySettingsBook ?? createCompanySettingsBook({ clock, apply: applyCompanySettings });
   const onboarding = onboardingBook ?? createMemoryOnboardingBook({ clock, sector: () => sectorOf({ pilot: isPilotCompany() }) });
   // What the company answered at its start is told to its agents from now on.
-  onboarding.state().then((state) => setAgentBrief(agentBrief(state))).catch(() => {});
+  // So is whether it announces its prices before or after tax.
+  // The language its team works in names the cockpit's menu (the screens
+  // themselves stay in French, frontend/interface-language.js).
+  let teamLanguage = "fr";
+  const tellAgents = (state) => {
+    setAgentBrief(agentBrief(state));
+    setPriceMode(state.answers?.["vente.prix"]);
+    teamLanguage = ["ar", "en"].includes(state.answers?.["langues.interface"]) ? state.answers["langues.interface"] : "fr";
+  };
+  onboarding.state().then(tellAgents).catch(() => {});
   const rights = rightsBook ?? createMemoryRightsBook({ clock });
   // What one person may do, from their company's role; null for an account of
   // the cockpit itself.
@@ -1564,6 +1574,7 @@ export function buildApi({
     app.get("/app/", async (_request, reply) => serveFrontendAsset(reply, "/app/"));
     app.get("/app/app.js", async (_request, reply) => serveFrontendAsset(reply, "/app/app.js"));
     app.get("/app/styles.css", async (_request, reply) => serveFrontendAsset(reply, "/app/styles.css"));
+    app.get("/app/interface-language.js", async (_request, reply) => serveFrontendAsset(reply, "/app/interface-language.js"));
     // The client's follow-up page. The token in the address is read by the page
     // itself; nothing here tells whether it is valid.
     app.get("/suivi/:token", async (_request, reply) => serveFrontendAsset(clientPageHeaders(reply), "/suivi/"));
@@ -3588,7 +3599,7 @@ export function buildApi({
       const by = request.principal.userId ?? "direction";
       try {
         await onboarding.answer(request.body?.answers, { by });
-        setAgentBrief(agentBrief(await onboarding.state()));
+        tellAgents(await onboarding.state());
         await auditSecurityEvent(repository, { type: "company_onboarding_answered", actorUserId: request.principal.userId, resourceType: "company", resourceId: companyId, metadata: { questions: Object.keys(request.body?.answers ?? {}) } });
         return await onboardingView(request);
       } catch (error) {
@@ -4352,6 +4363,8 @@ export function buildApi({
       mustEnableTwoFactor: await mustEnableTwoFactor(request.principal),
       // What the person's company role opens: the page shows only that.
       rights: rightsSummary(await rightsOfPrincipal(request.principal)),
+      language: teamLanguage,
+      priceMode: priceMode(),
       portalUrl
     }));
 

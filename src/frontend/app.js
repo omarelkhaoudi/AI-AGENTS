@@ -1,3 +1,5 @@
+import { interfaceLanguage, viewLabel, viewTitle } from "./interface-language.js";
+
 const state = {
   current: null,
   history: [],
@@ -427,8 +429,44 @@ function applyRights(rights) {
   });
 }
 
-function showSession({ user, demo, portalUrl, rights }) {
+// The menu in the language the company's team works in. The French labels
+// are the page's own, kept to be put back.
+let cockpitLanguage = "fr";
+const frenchLabels = new Map();
+function applyLanguage(language) {
+  cockpitLanguage = interfaceLanguage(language);
+  for (const item of document.querySelectorAll(".nav-item[data-view], .sheet-item[data-view], #more-button")) {
+    const view = item.dataset.view ?? "more";
+    // The label is the nav's own span, or the text after the icon.
+    const holder = item.querySelector(".nav-label") ?? [...item.childNodes].reverse().find((node) => node.nodeType === 3 && node.textContent.trim());
+    if (!holder) {
+      continue;
+    }
+    if (!frenchLabels.has(holder)) {
+      frenchLabels.set(holder, holder.textContent);
+    }
+    holder.textContent = viewLabel(cockpitLanguage, view, frenchLabels.get(holder));
+  }
+}
+// A sign-in answers without the language: it is asked once the session is open.
+async function refreshLanguage() {
+  try {
+    const response = await fetch("/api/auth/me", { headers: await authHeaders() });
+    if (response.ok) {
+      applyLanguage((await response.json()).language);
+    }
+  } catch {
+    // The menu stays as it is.
+  }
+}
+
+function showSession({ user, demo, portalUrl, rights, language }) {
   applyRights(rights);
+  if (language) {
+    applyLanguage(language);
+  } else if (!demo) {
+    refreshLanguage();
+  }
   // The forms' plans need the session: read once it is open.
   loadPaymentPlans();
   // Where the company stands in its start: the briefing says it until validated.
@@ -7612,7 +7650,7 @@ function showView(name) {
   if (view === "documents" || view === "file") {
     loadPaymentPlans();
   }
-  document.querySelector("#director-title").textContent = COCKPIT_VIEWS[view];
+  document.querySelector("#director-title").textContent = viewTitle(cockpitLanguage, view, COCKPIT_VIEWS[view]);
   // A view opens at its top, not where the previous one was left scrolled.
   if (document.querySelector(`[data-view-panel="${view}"]`)?.hidden === true) {
     globalThis.scrollTo?.({ top: 0, behavior: "instant" });

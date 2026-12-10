@@ -61,12 +61,12 @@ export const ONBOARDING_SECTIONS = Object.freeze([
     q("sites", "Sites, ateliers ou magasins", { help: "Leur ville, et ce qui s'y fait." })
   ]) }),
   Object.freeze({ id: "langues", label: "Langues", usage: "Communication adaptée", questions: Object.freeze([
-    q("interface", "Langue de travail de l'équipe", { kind: "choice", choices: LANGS }),
+    q("interface", "Langue de travail de l'équipe", { kind: "choice", choices: LANGS, help: "Arabe ou anglais : le menu et les titres du cockpit passent dans cette langue ; les écrans eux-mêmes restent en français pour l'instant." }),
     q("echanges", "Langues des échanges avec les clients", { kind: "multi", required: true, choices: LANGS }),
     q("ton", "Ton souhaité", { kind: "choice", choices: { formel: "Formel, vouvoiement", cordial: "Cordial, vouvoiement", direct: "Direct et simple" } })
   ]) }),
   Object.freeze({ id: "vente", label: "Vente et documents", usage: "Calculs et conditions commerciales", questions: Object.freeze([
-    q("prix", "Prix annoncés aux clients", { kind: "choice", required: true, choices: { ht: "Hors taxes (HT)", ttc: "Toutes taxes comprises (TTC)" } }),
+    q("prix", "Prix annoncés aux clients", { kind: "choice", required: true, choices: { ht: "Hors taxes (HT)", ttc: "Toutes taxes comprises (TTC)" }, help: "Un prix dit aux agents sans préciser « HT » ou « TTC » est compris ainsi. Sans réponse : TTC. Les documents affichent toujours le HT, la TVA et le TTC." }),
     q("validite_devis", "Validité d'un devis", { required: true, help: "En jours, par exemple « 30 jours »." }),
     q("delais", "Délais habituels", { help: "Entre la commande et la livraison ou la fin de la prestation." }),
     q("garanties", "Garanties données", { help: "Durée et ce qu'elles couvrent." }),

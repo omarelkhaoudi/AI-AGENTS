@@ -1140,6 +1140,28 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
 - La validité des devis et la remise maximale restent dans **Règles
   commerciales** (vue Amélioration).
 
+### Prix HT ou TTC, langue du menu
+
+Cahier des charges plateforme, section 4 (« prix HT ou TTC », « langue de
+l'interface »). Deux réponses du questionnaire de démarrage qui n'avaient pas
+d'effet en ont un.
+
+- **Prix annoncés aux clients** : les consignes des agents disaient en dur
+  qu'un prix donné sans précision est TTC, ce qui est l'usage du pilote. Une
+  entreprise qui répond « Hors taxes » voit ses agents lire la règle inverse :
+  un prix dit sans « HT » ni « TTC » est HT, et ils disent toujours lequel ils
+  annoncent (`setPriceMode`, `src/company/company-profile.js`). Sans
+  réponse, rien ne change : TTC. Les prix du catalogue restent TTC, comme le
+  dit sa colonne. Les documents ne changent pas : ils affichent toujours le
+  HT, la TVA et le TTC. C'est une consigne donnée au modèle, pas un calcul :
+  l'aperçu avant validation reste le contrôle.
+- **Langue de travail de l'équipe** : en arabe ou en anglais, le menu et le
+  titre de chaque vue du cockpit passent dans cette langue
+  (`src/frontend/interface-language.js`). Les écrans eux-mêmes restent en
+  français, et la page garde son sens de lecture : traduire tout le cockpit
+  est un chantier à part. La langue des documents se règle séparément, dans
+  la fiche de l'entreprise.
+
 ### Données personnelles (loi 09-08) et journal des actions
 
 Cahier des charges, section 14 ; cahier des charges plateforme, sections 10

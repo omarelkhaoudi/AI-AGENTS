@@ -1855,6 +1855,26 @@ const stockStats = document.querySelector("#stock-stats");
 const stockBody = document.querySelector("#stock-body");
 const stockCount = document.querySelector("#stock-count");
 document.querySelector("#refresh-stock").addEventListener("click", () => refreshStock());
+// The direction validates or refuses a supplier order prepared by Achats.
+stockBody.addEventListener("click", async (event) => {
+  const button = event.target.closest?.("[data-supplier-order-decision]");
+  if (!button) {
+    return;
+  }
+  const decision = button.dataset.supplierOrderDecision;
+  const reason = decision === "refuser" ? (globalThis.prompt?.("Pourquoi refuser cette commande ? Achats la corrigera.") ?? "").trim() : "";
+  if (decision === "refuser" && reason.length < 3) {
+    return;
+  }
+  button.disabled = true;
+  try {
+    await postJson(`/api/stock/supplier-orders/${encodeURIComponent(button.dataset.supplierOrder)}/decision`, { decision, reason });
+    showToast(decision === "valider" ? "Commande fournisseur validée." : "Commande fournisseur refusée.");
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+  await refreshStock();
+});
 
 async function refreshStock() {
   try {
@@ -1888,9 +1908,54 @@ function stockMovementLine(movement) {
   ].join("");
 }
 
-function renderStock({ overview }) {
-  stockCount.textContent = String(overview.alerts.length);
-  stockCount.hidden = overview.alerts.length === 0;
+// One supplier order: its lines, what is awaited, its invoices.
+function supplierOrderCard(order, canDecide) {
+  const lines = order.lines.map((line) => `${stockQuantity(line.quantity, line.unit)} de ${escapeHtml(line.name)}${line.unitCost !== null ? ` à ${stockDh(line.unitCost)} HT` : " (prix non donné)"}${line.received > 0 ? ` — reçu ${stockQuantity(line.received, line.unit)}` : ""}`).join("<br>");
+  const facts = [
+    order.orderedHt !== null ? `Total ${stockDh(order.orderedHt)} HT` : "Total inconnu : une ligne n'a pas de prix",
+    order.expectedDay ? `livraison annoncée le ${formatIsoDay(order.expectedDay)}` : "",
+    order.orderNumber ? `pour le BC n° ${escapeHtml(order.orderNumber)}` : "",
+    order.decided?.reason ? `motif : ${escapeHtml(order.decided.reason)}` : ""
+  ].filter(Boolean).join(" · ");
+  const invoices = order.invoices.map((invoice) => `<li>Facture n° ${escapeHtml(invoice.number)} du ${formatIsoDay(invoice.day)} : ${stockDh(invoice.amountTtc)} TTC${invoice.dueDay ? `, échéance le ${formatIsoDay(invoice.dueDay)}` : ""}</li>`).join("");
+  return `
+    <article class="rule-card">
+      <p><strong>Commande fournisseur n° ${order.number}</strong> — ${escapeHtml(order.supplier)}, du ${formatIsoDay(order.day)} <span class="tag ${order.late || order.status === "a_valider" ? "warning" : ""}">${escapeHtml(order.late ? "en retard" : order.statusLabel)}</span></p>
+      <p>${lines}</p>
+      <p><small>${facts}</small></p>
+      ${invoices ? `<ul>${invoices}</ul>` : ""}
+      ${order.status === "a_valider" && canDecide ? `<div class="flex gap-2"><button type="button" data-supplier-order="${order.number}" data-supplier-order-decision="valider">${icon("check")}Valider</button><button type="button" class="secondary" data-supplier-order="${order.number}" data-supplier-order-decision="refuser">Refuser</button></div>` : ""}
+    </article>
+  `;
+}
+
+function supplierOrderSections(purchases, canDecide) {
+  if (!purchases || purchases.orders.length === 0) {
+    return [];
+  }
+  const sections = [];
+  if (purchases.toValidate.length > 0) {
+    sections.push(improvementSection("Commandes fournisseur à valider", canDecide ? "Préparées par Achats. Rien n'est commandé tant que vous n'avez pas validé." : "Préparées par Achats ; la direction les valide.", purchases.toValidate.map((order) => supplierOrderCard(order, canDecide)).join("")));
+  }
+  const running = purchases.orders.filter((order) => order.open && order.status !== "a_valider");
+  if (running.length > 0) {
+    sections.push(improvementSection("Commandes fournisseur en cours", "Validées, en attente de livraison. Une livraison se dit au Director ou à Achats : « reçu la commande fournisseur 3 ».", running.map((order) => supplierOrderCard(order, false)).join("")));
+  }
+  const closed = purchases.orders.filter((order) => !order.open).slice(0, 20);
+  if (closed.length > 0) {
+    sections.push(`
+      <details class="panel improvement-history">
+        <summary><strong>Commandes fournisseur terminées</strong><small>${closed.length} commande(s)</small></summary>
+        <div class="flex flex-col gap-3">${closed.map((order) => supplierOrderCard(order, false)).join("")}</div>
+      </details>
+    `);
+  }
+  return sections;
+}
+
+function renderStock({ overview, purchases = null, canDecide = false }) {
+  stockCount.textContent = String(overview.alerts.length + (purchases?.toValidate.length ?? 0));
+  stockCount.hidden = overview.alerts.length + (purchases?.toValidate.length ?? 0) === 0;
   if (overview.items.length === 0) {
     stockStats.innerHTML = "";
     stockBody.innerHTML = `
@@ -1912,7 +1977,7 @@ function renderStock({ overview }) {
     <div class="stat-tile ${index === 1 && value > 0 ? "is-alert" : ""}"><strong>${value}</strong><span>${escapeHtml(label)}</span><small>${escapeHtml(hint)}</small></div>
   `).join("");
   const table = (head, rows) => `<div class="answer-table"><table><thead><tr>${head.map((value) => `<th>${escapeHtml(value)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
-  const sections = [];
+  const sections = supplierOrderSections(purchases, canDecide);
   if (overview.alerts.length > 0) {
     sections.push(improvementSection("À commander", "Au niveau ou sous le minimum que vous avez fixé. L'agent Achats prépare la commande fournisseur.", overview.alerts.map((item) => `
       <article class="rule-card">
@@ -2545,6 +2610,9 @@ companyForm.addEventListener("submit", async (event) => {
   const fields = Object.fromEntries(["name", "shortName", "activity", "addressLines", "city", "phone", "email", "website", "ice", "if", "rc", "patente", "cnss", "tagline", "footerMention", "leaders", "primaryColor", "secondaryColor", "fontFamily", "stampMode", "documentModel", "documentLanguage", "currency", "vatRates", "paymentPlans", "numbering", "conversationRetentionDays", "bankName", "rib"]
     .filter((field) => field in (companyShown ?? {}))
     .map((field) => [field, companyForm.elements[field].value.trim()]));
+  if ("depositBeforeProduction" in (companyShown ?? {})) {
+    fields.depositBeforeProduction = companyForm.elements.depositBeforeProduction.checked;
+  }
   if ("printBankOnInvoices" in (companyShown ?? {})) {
     fields.printBankOnInvoices = companyForm.elements.printBankOnInvoices.checked;
   }
@@ -5920,7 +5988,7 @@ function orderDocuments(order) {
   return parts.join(" · ");
 }
 
-async function sendOrderChange(number, step, body) {
+async function sendOrderChange(number, step, body, afterWaiver = false) {
   try {
     const response = await fetch(`/api/workshop/${encodeURIComponent(number)}/steps/${encodeURIComponent(step)}`, {
       method: "PATCH",
@@ -5928,7 +5996,18 @@ async function sendOrderChange(number, step, body) {
       body: JSON.stringify(body)
     });
     if (!response.ok) {
-      throw new Error((await response.json()).error ?? "La mise à jour a échoué.");
+      const refusal = await response.json();
+      // No deposit received: the direction may let this one order start.
+      if (refusal.details?.code === "WORKSHOP_DEPOSIT_MISSING" && !afterWaiver) {
+        const reason = globalThis.prompt?.(`${refusal.error}
+
+Direction : pour lancer quand même cette commande, écrivez pourquoi.`) ?? "";
+        if (reason.trim().length >= 3) {
+          await postJson(`/api/workshop/${encodeURIComponent(number)}/deposit-waiver`, { reason: reason.trim() });
+          return sendOrderChange(number, step, body, true);
+        }
+      }
+      throw new Error(refusal.error ?? "La mise à jour a échoué.");
     }
     showToast(`BC n° ${number} mis à jour.`);
   } catch (error) {

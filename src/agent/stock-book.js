@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { DATA_DIR, createFileJsonBook, createMemoryJsonBook, createRepositoryJsonBook } from "./json-book.js";
 import { frenchDay, isoDay } from "./sales-book.js";
+import { supplierOrderMethods } from "./supplier-orders.js";
 
 // The register of the materials in stock (CDC V1 section 1, V2 section 9):
 // each material (« MDF 18 mm », in « panneau »), what came in (a supplier's
@@ -100,7 +101,14 @@ function stockBook(book, clock) {
     return iso;
   };
 
+  const fail = (message, code) => {
+    throw new StockBookError(message, code);
+  };
+
   return Object.freeze({
+    // The orders placed with suppliers and their invoices (supplier-orders.js).
+    ...supplierOrderMethods({ book, clock, findItem, today, pastDay: day, fail, balance }),
+
     async state() {
       return book.load();
     },
@@ -244,6 +252,13 @@ function stockBook(book, clock) {
           throw new StockBookError(`Annuler la ligne n° ${movement.number} rendrait le stock de ${movement.name} négatif (${quantityText(after, movement.unit)}) : annuler d'abord les sorties qui en dépendent.`, "STOCK_NOT_ENOUGH");
         }
         movement.cancelled = { at: clock().toISOString(), by: text(by) || "direction", reason: text(reason) };
+        // A reception cancelled is awaited again on its supplier order.
+        const order = movement.purchase ? (state.purchases ?? []).find((entry) => entry.number === movement.purchase) : null;
+        const line = order?.lines.find((entry) => entry.item === movement.item);
+        if (line) {
+          line.received = round(Math.max(0, line.received - movement.quantity));
+          order.status = order.lines.some((entry) => entry.received > 0) ? "recue_partiellement" : "validee";
+        }
         return Object.freeze({ ...movement, onHand: after });
       });
     }

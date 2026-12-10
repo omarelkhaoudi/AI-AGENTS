@@ -13,6 +13,7 @@ import { createRepositoryJsonBook } from "./json-book.js";
 import { normalizeWhatsAppNumber } from "./whatsapp.js";
 import { fabricationArtifacts, fingerprint, safeReference, sheetQuestions, technicalArtifacts } from "./fabrication.js";
 import { QualityError, failedPoints, readQualityResults } from "./quality-control.js";
+import { paidOn } from "./business-analysis.js";
 
 // The workshop book: every purchase order validated in the cockpit follows the
 // manufacturing route of the specification (section 5), from the technical
@@ -530,6 +531,18 @@ function createWorkshopStore({ load, save, clock, photoFiles, cncFiles, signatur
 
     // Who answers for the order. Only the roles given change; an empty name
     // removes one.
+    // The direction's word: this order starts though nothing was received.
+    async allowWithoutDeposit(number, { reason, by = "direction" } = {}) {
+      if (!text(reason)) {
+        throw new WorkshopError("Dire pourquoi cette commande démarre sans acompte.", "WORKSHOP_DEPOSIT_REASON_MISSING");
+      }
+      return mutate(number, (order, at) => {
+        order.depositWaiver = { at, by, reason: text(reason) };
+        order.journal.push({ at, by, text: `Lancement sans acompte autorisé par la direction : ${text(reason)}` });
+        return order.depositWaiver;
+      });
+    },
+
     async setTeam(number, roles = {}, { by = "direction" } = {}) {
       const next = {};
       for (const role of ORDER_ROLES) {
@@ -731,7 +744,10 @@ function createWorkshopStore({ load, save, clock, photoFiles, cncFiles, signatur
 // The workshop of the cockpit: the issued purchase orders, read from the
 // document service, and what happened to them, read from the store. A step is
 // only moved for an order that was actually issued.
-export function createWorkshop({ store, documentService, clock = () => new Date(), publicBaseUrl = "" }) {
+// depositRequired() says whether the company starts no order before a first
+// payment; cashEntries() gives the lines of the cash book. Without them
+// nothing is refused.
+export function createWorkshop({ store, documentService, clock = () => new Date(), publicBaseUrl = "", depositRequired = () => false, cashEntries = null }) {
   const book = async () => buildWorkshopBook(await documentService.listIssued(), await store.all(), clock());
   const order = async (number) => (await book()).find((entry) => entry.number === String(number).trim()) ?? null;
   const issuedOrder = async (number) => {
@@ -850,7 +866,14 @@ export function createWorkshop({ store, documentService, clock = () => new Date(
       return store.addFabricationFiles(String(number).trim(), dossierId, files);
     },
     async advance(number, stepId, fields) {
-      await issuedOrder(number);
+      const found = await issuedOrder(number);
+      // An order nothing was received for does not start (CDC, « blocage
+      // d'une commande sans acompte »), unless the direction said so. An
+      // order already started is left alone.
+      if (["en_cours", "terminee"].includes(fields?.status) && found.status === "à lancer" && !found.depositWaiver && cashEntries && depositRequired()
+        && paidOn(found, await cashEntries()) <= 0) {
+        throw new WorkshopError(`Aucun acompte n'est enregistré pour le BC n° ${found.number} (${found.client}) : la commande ne démarre pas. Enregistrer l'acompte reçu (reçu de paiement ou ligne de caisse sur ce BC), ou la direction autorise le lancement sans acompte depuis le cockpit (vue Atelier).`, "WORKSHOP_DEPOSIT_MISSING");
+      }
       const { changed } = await store.updateStep(String(number).trim(), stepId, fields);
       return { changed, order: await order(number) };
     },
@@ -880,6 +903,12 @@ export function createWorkshop({ store, documentService, clock = () => new Date(
     async removePhoto(number, id, { by = "direction" } = {}) {
       await issuedOrder(number);
       return store.removePhoto(String(number).trim(), id, { by });
+    },
+
+    async allowWithoutDeposit(number, { reason = "", by = "direction" } = {}) {
+      await issuedOrder(number);
+      await store.allowWithoutDeposit(String(number).trim(), { reason, by });
+      return order(number);
     },
 
     async setTeam(number, roles, { by = "direction" } = {}) {
@@ -1216,6 +1245,7 @@ function workshopOrder(order, record = { steps: {}, journal: [] }, issued, day) 
     receipts: (dossier?.receipts ?? []).map((entry) => entry.number),
     received: dossier?.received ?? 0,
     remainingToPay: dossier?.remainingToPay ?? null,
+    depositWaiver: record.depositWaiver ? Object.freeze({ ...record.depositWaiver }) : null,
     steps: Object.freeze(steps),
     progress: Object.freeze({ done, total: steps.length, percent: Math.round((done / steps.length) * 100) }),
     currentStep: current ? current.label : null,

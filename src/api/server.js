@@ -58,7 +58,7 @@ import { ANOMALY_STATUSES, ImprovementError, RULE_STATUSES, SEVERITIES, TASK_STA
 import { TeamBookError, createMemoryTeamBook } from "../agent/team-book.js";
 import { minutesPerMissionFromEnv, pilotIndicators, pilotPeriod } from "../agent/pilot-indicators.js";
 import { COMMERCIAL_RULE_LIMITS, commercialFacts, readCommercialRules } from "../agent/commercial-alerts.js";
-import { createMemoryStockBook, stockFacts } from "../agent/stock-book.js";
+import { StockBookError, createMemoryStockBook, stockFacts } from "../agent/stock-book.js";
 import { REPORT_KINDS, ReportError, composeReport, createMemoryReportBook, reportDue, reportPeriod } from "../agent/periodic-reports.js";
 import { BUDGET_CATEGORIES, BudgetBookError, budgetFacts, budgetStatus, createMemoryBudgetBook } from "../agent/budget-book.js";
 import { QUALITY_GRID_MODELS, QualityError, createMemoryQualityGridBook } from "../agent/quality-control.js";
@@ -471,7 +471,7 @@ export function buildApi({
       return "";
     }
   }
-  const workshop = createWorkshop({ store: workshopBook, documentService: hkidsDocuments, clock, publicBaseUrl });
+  const workshop = createWorkshop({ store: workshopBook, documentService: hkidsDocuments, clock, publicBaseUrl, depositRequired: () => COMPANY.depositBeforeProduction === true, cashEntries: () => cashRecords.entries() });
   const cashRecords = cashBook ?? createMemoryCashBook({ clock });
   // A confidential expense (salaries) never starts a rule: what a rule writes
   // is read by the team.
@@ -2135,6 +2135,19 @@ export function buildApi({
       }
     });
 
+    // The direction lets an order start though no deposit was received.
+    app.post("/api/workshop/:number/deposit-waiver", writeRouteOptions(), async (request, reply) => {
+      if (!seesConfidential(request)) {
+        await auditSecurityEvent(repository, { type: "authorization_denied", actorUserId: request.principal.userId, resourceType: "workshop_order", resourceId: String(request.params.number), metadata: { method: request.method, route: "deposit-waiver" } });
+        return reply.code(403).send({ error: "Réservé à la direction : elle seule autorise un lancement sans acompte." });
+      }
+      try {
+        return { order: await workshop.allowWithoutDeposit(request.params.number, { reason: typeof request.body?.reason === "string" ? request.body.reason : "", by: request.principal.userId ?? "direction" }) };
+      } catch (error) {
+        return sendWorkshopError(reply, error, "Deposit waiver failed.");
+      }
+    });
+
     // The client's link, made or switched off from the cockpit.
     app.post("/api/workshop/:number/portal", writeRouteOptions(), async (request, reply) => {
       const by = request.principal.userId ?? "direction";
@@ -3581,9 +3594,32 @@ export function buildApi({
     app.get("/api/stock", readRouteOptions(), async (request, reply) => {
       try {
         await syncAnomalies(await workshop.book());
-        return { overview: await stock.overview() };
+        return { overview: await stock.overview(), purchases: await stock.supplierOrders(), canDecide: seesConfidential(request) };
       } catch (error) {
         return sendDomainError(reply, "Stock register unavailable.", error);
+      }
+    });
+
+    // A supplier order prepared by Achats engages the company: the direction
+    // alone validates or refuses it (supplier-orders.js).
+    app.post("/api/stock/supplier-orders/:number/decision", writeRouteOptions(), async (request, reply) => {
+      if (!seesConfidential(request)) {
+        await auditSecurityEvent(repository, { type: "authorization_denied", actorUserId: request.principal.userId, resourceType: "supplier_order", resourceId: String(request.params.number), metadata: { method: request.method } });
+        return reply.code(403).send({ error: "Réservé à la direction : elle seule valide une commande fournisseur." });
+      }
+      if (!["valider", "refuser"].includes(request.body?.decision)) {
+        return reply.code(400).send({ error: "decision must be valider or refuser." });
+      }
+      try {
+        const by = request.principal.userId ?? "direction";
+        const order = await stock.decideSupplierOrder(request.params.number, { approve: request.body.decision === "valider", reason: typeof request.body?.reason === "string" ? request.body.reason : "", by });
+        await teamFeed.log({ agent: "purchasing", kind: "stock", text: `Commande fournisseur n° ${order.number} (${order.supplier}) ${order.status === "validee" ? "validée" : "refusée"} par la direction (cockpit).`, ref: `commande-fournisseur:${order.number}`, by });
+        return { order };
+      } catch (error) {
+        if (error instanceof StockBookError) {
+          return reply.code(error.code === "SUPPLIER_ORDER_NOT_FOUND" ? 404 : 400).send({ error: error.message, code: error.code });
+        }
+        throw error;
       }
     });
 

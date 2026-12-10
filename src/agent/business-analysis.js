@@ -27,7 +27,7 @@ const live = (entries) => entries.filter((entry) => !entry.cancelled);
 
 // What the client already paid on an order: the receipts issued, or the cash
 // recorded against its quote or order, whichever says more.
-function paidOn(order, entries) {
+export function paidOn(order, entries) {
   const cash = live(entries).filter((entry) => entry.kind === "entree"
     && ((order.quoteNumber && entry.quoteNumber === String(order.quoteNumber)) || entry.orderNumber === String(order.number)));
   return roundMoney(Math.max(order.received ?? 0, cash.reduce((sum, entry) => sum + entry.amount, 0)));

@@ -34,7 +34,7 @@ export const SETTING_FIELDS = Object.freeze([
   "name", "shortName", "addressLines", "city", "email", "phone", "website",
   "ice", "if", "rc", "patente", "cnss", "activity", "tagline", "footerMention", "leaders", "primaryColor",
   "secondaryColor", "fontFamily", "stampMode", "currency", "vatRates", "documentModel", "documentLanguage",
-  "paymentPlans", "numbering", "conversationRetentionDays", "bankName", "rib", "printBankOnInvoices"
+  "paymentPlans", "depositBeforeProduction", "numbering", "conversationRetentionDays", "bankName", "rib", "printBankOnInvoices"
 ]);
 // What only the direction reads: the bank details.
 export const CONFIDENTIAL_FIELDS = Object.freeze(["bankName", "rib", "printBankOnInvoices"]);
@@ -135,7 +135,7 @@ function cleanField(field, value) {
     }
     return color;
   }
-  if (field === "printBankOnInvoices") {
+  if (field === "printBankOnInvoices" || field === "depositBeforeProduction") {
     return value === true || value === "true" || value === "on";
   }
   if (field === "paymentPlans") {

@@ -698,6 +698,7 @@
             <fieldset>
               <legend>Règles de vente</legend>
               <label class="wide">Échéanciers de paiement <small>un par ligne, le premier est le standard ; chaque échéance avec ce qui la déclenche : à la commande, avant livraison, à la livraison, après installation. Exemple : 50 % à la commande ; 50 % à la livraison</small><textarea name="paymentPlans" rows="5" maxlength="1200"></textarea></label>
+              <label class="wide company-check"><input type="checkbox" name="depositBeforeProduction"> Pas de production sans acompte <small>un bon de commande pour lequel rien n'a été reçu ne démarre pas à l'atelier, sauf autorisation de la direction pour cette commande. Les commandes déjà commencées ne sont pas concernées.</small></label>
               <p class="wide company-plans-note" id="company-plans-note"></p>
               <label>Devise des documents <small>obligatoire pour émettre</small>
                 <select name="currency"><option value="">À choisir</option><option value="MAD">Dirham marocain (DH)</option><option value="EUR">Euro (€)</option><option value="USD">Dollar américain ($)</option></select>

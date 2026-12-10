@@ -1140,6 +1140,40 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
 - La validité des devis et la remise maximale restent dans **Règles
   commerciales** (vue Amélioration).
 
+### Achats : commande et facture fournisseur, pas de production sans acompte
+
+Cahier des charges, section 7.
+
+- **Commande fournisseur** (`src/agent/supplier-orders.js`, tenue dans le
+  registre de stock) : Achats la prépare à partir des matières du registre —
+  quantités, fournisseur, prix HT donnés par le fournisseur, date annoncée,
+  BC client concerné. Un prix non donné reste inconnu et la commande n'est
+  alors pas totalisée. Elle engage l'entreprise : elle attend la direction,
+  qui la valide ou la refuse (avec le motif) dans la vue **Stock**. Les agents
+  ne valident jamais.
+- **Réception** : ce qui est livré se note sur la commande validée (« reçu la
+  commande fournisseur 3 », ou ligne par ligne). Chaque réception est une
+  entrée de stock au prix de la commande ; la commande dit ce qui reste
+  attendu et passe « en retard » après la date annoncée. Une réception notée
+  par erreur s'annule comme toute ligne de stock et redevient attendue. Un
+  surplus livré se note par une entrée de stock à part.
+- **Facture fournisseur** : Finance (ou Achats) l'enregistre sur sa commande —
+  numéro, date, montant TTC, échéance. Le cockpit refuse la même facture deux
+  fois et dit les écarts : rien de reçu, reçu en partie, facturé moins que le
+  commandé, commande sans prix. Il ne corrige rien. Les prix de la commande
+  sont HT et la facture TTC : seul « facturé TTC inférieur au commandé HT »
+  est certain, un dépassement se lit à l'œil. Le paiement se note au journal
+  de caisse ; une échéance atteinte est rappelée, sans dire si elle est payée.
+- **Pas de production sans acompte** : réglage de la fiche entreprise, éteint
+  par défaut. Allumé, un bon de commande pour lequel rien n'a été reçu (ni
+  reçu de paiement, ni ligne de caisse sur ce BC ou son devis) ne démarre pas
+  à l'atelier : ni depuis le cockpit, ni par le Director, ni par WhatsApp. La
+  direction seule autorise le lancement d'une commande précise, avec sa
+  raison, écrite au journal du BC. Une commande déjà commencée n'est pas
+  concernée ; planifier une date ou bloquer une étape reste possible. Le
+  contrôle porte sur « quelque chose a été reçu », pas sur le pourcentage de
+  l'échéancier.
+
 ### Secret du second facteur, « envoie » et reprise après panne
 
 Cahier des charges, sections 4 et 14.

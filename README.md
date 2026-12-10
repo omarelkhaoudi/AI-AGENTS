@@ -2123,6 +2123,37 @@ supposez pas, exécutez-le.
 - **Non-dérive des permissions** — un instantané figé du modèle de moindre
   privilège, qui échoue à tout élargissement non délibéré.
 
+### La recette de la chaîne complète
+
+`test/recette-chaine-complete.test.js` déroule une vente d'un bout à l'autre
+dans une entreprise inventée (cahier des charges, sections 15 et 17), sans
+appel à un service extérieur : le modèle et WhatsApp sont simulés, tout le
+reste est le code réel.
+
+1. La direction écrit sur WhatsApp ; le Director confie le devis au
+   Commercial, qui le prépare. Rien n'est émis avant « valide » et le code de
+   l'application d'authentification.
+2. Le même message livré deux fois par Meta ne produit rien de plus.
+3. Le bon de commande reprend les lignes du devis : celles que le modèle a
+   tapées à côté n'atteignent aucun document. Un second bon de commande sur le
+   même devis est refusé, avec le numéro du premier.
+4. La commande est dans le carnet d'atelier ; le Director y note un fait et
+   crée le lien de suivi du client.
+5. Le client, sans compte, voit l'avancement réel et rien d'interne.
+6. La facture d'acompte (60 %) puis la facture de solde sont calculées sur le
+   devis ; redemandée, la facture de solde est refusée : rien ne reste à
+   facturer.
+7. L'atelier termine la commande dans le cockpit : la fiche technique validée
+   fixe le parcours, le contrôle qualité se termine par sa grille et non par
+   une déclaration.
+8. À la fin : un devis, un bon de commande, deux factures, chacun une fois ;
+   la vente facturée au centime ; le lien du client à 100 % avec ses documents.
+
+Ce que cette recette ne couvre pas : la découpe CNC (un G-code ne se valide
+qu'avec sa simulation, produite par le moteur de dessin en Python), le bon de
+livraison signé, l'encaissement, et un vrai modèle : elle prouve ce que le
+cockpit fait de ce que le modèle demande, pas ce que le modèle demandera.
+
 ---
 
 ## 10. Génération des documents H-KIDS

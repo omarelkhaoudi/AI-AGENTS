@@ -51,7 +51,7 @@ const DOCUMENT_EXTENSIONS = Object.freeze({
   "text/csv": "csv"
 });
 // The Director's errors the sender can act on, told word for word.
-const TOLD_AS_IS = Object.freeze(["AGENT_NOT_CONFIGURED", "AGENT_MODEL_UNAVAILABLE", "AGENT_PHOTO_INVALID", "AGENT_FILE_INVALID", "AGENT_BUDGET_REACHED"]);
+const TOLD_AS_IS = Object.freeze(["AGENT_FORBIDDEN", "AGENT_NOT_CONFIGURED", "AGENT_MODEL_UNAVAILABLE", "AGENT_PHOTO_INVALID", "AGENT_FILE_INVALID", "AGENT_BUDGET_REACHED"]);
 
 // The direction's word on what waits for it: « valide », « validé »,
 // « je valide le devis 172 », « annule », « envoie », « ok envoie le message ».
@@ -89,6 +89,15 @@ export function looksLikeRecoveryValidation(text) {
   return VALIDATION_START.test(said) && [...said.matchAll(RECOVERY_LIKE)].some(([found]) => /[A-Za-z]/.test(found));
 }
 
+// « Annule le mouvement 12, il est en double. Code 482913 »: an order to the
+// Director that ends with the code of the authenticator app. Only at the end
+// and only after the word, so an amount or a phone number is never taken for
+// a code.
+const ACTION_CODE = /(?:^|[\s,.;:!?])code\s*:?\s*(\d{6})[\s.!]*$/i;
+export function actionCode(text) {
+  return ACTION_CODE.exec(String(text ?? ""))?.[1] ?? null;
+}
+
 // What is kept of a message that carries a code: neither the code of the app
 // nor a recovery code is written in the inbox or given to the Director.
 export function withoutCode(text) {
@@ -97,6 +106,10 @@ export function withoutCode(text) {
   }
   const word = decisionWord(text);
   let kept = word?.code ? text.replace(new RegExp(`\\b${word.code}\\b`), "••••••") : text;
+  const ordered = word ? null : actionCode(kept);
+  if (ordered) {
+    kept = kept.replace(new RegExp(`${ordered}([\\s.!]*)$`), "••••••$1");
+  }
   if (looksLikeRecoveryValidation(kept)) {
     kept = kept.replace(RECOVERY_LIKE, (found) => (/[A-Za-z]/.test(found) ? "••••-••••" : found));
   }
@@ -138,9 +151,14 @@ function firstName(name) {
 // « number=account »): "ok", "wrong", "no_account" or "not_enabled". Without it,
 // no document is validated on WhatsApp: the number alone never proves who
 // validates (CDC section 4).
+// identity: of(number) gives the account linked to a number of the direction
+// and what its role opens: { active, name, rights, ownership, confidential },
+// or null when the number is linked to none. The Director then works within
+// that person's rights, as in the cockpit; a number whose account is closed
+// gets nothing.
 // clients: the clients' sheets (client-book.js); an unknown number that writes
 // gets its prospect sheet.
-export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, workshop = null, recordFollowUp = null, tasks = null, transcriber = null, documents = null, secondFactor = null, clients = null, clock = () => new Date(), log = () => {} }) {
+export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, workshop = null, recordFollowUp = null, tasks = null, transcriber = null, documents = null, secondFactor = null, identity = null, clients = null, clock = () => new Date(), log = () => {} }) {
   const wrongCodes = new Map();
   // One number's messages are handled in the order they came.
   const lanes = new Map();
@@ -315,17 +333,21 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
 
   // Why the code does not let these documents be generated, or null when it
   // does. What waits stays waiting, for the code or for the cockpit.
+  // chosen: the documents to validate; null for an order to the Director that
+  // ends with a code (« … code 123456 »).
   async function refusedCode(number, code, chosen) {
-    const example = `« valide${chosen.length === 1 && chosen[0].number ? ` ${chosen[0].number}` : ""} 123456 »`;
+    const example = chosen ? `« valide${chosen.length === 1 && chosen[0].number ? ` ${chosen[0].number}` : ""} 123456 »` : "votre demande, terminée par « code 123456 »";
+    const nothing = chosen ? "Rien n'a été généré." : "Rien n'a été fait.";
+    const elsewhere = chosen ? "Validez dans le cockpit" : "Passez par le cockpit";
     if (!secondFactor) {
-      return "La validation des documents par WhatsApp n'est pas activée : validez-les dans le cockpit.";
+      return chosen ? "La validation des documents par WhatsApp n'est pas activée : validez-les dans le cockpit." : "La validation par code n'est pas activée sur WhatsApp : faites cette action dans le cockpit.";
     }
     const lock = wrongCodes.get(number);
     if (lock?.until && lock.until > clock().getTime()) {
-      return "Trop de codes refusés : la validation par WhatsApp est bloquée 15 minutes. Validez dans le cockpit, ou réessayez plus tard.";
+      return `Trop de codes refusés : la validation par WhatsApp est bloquée 15 minutes. ${elsewhere}, ou réessayez plus tard.`;
     }
     if (!code) {
-      return `Pour valider, ajoutez le code à 6 chiffres de votre application d'authentification : ${example}. Rien n'a été généré.`;
+      return `Pour valider, ajoutez le code à 6 chiffres de votre application d'authentification : ${example}. ${nothing}`;
     }
     const outcome = await secondFactor.check(number, code);
     if (outcome === "ok") {
@@ -333,17 +355,21 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       return null;
     }
     if (outcome === "no_account") {
-      return "Ce numéro n'est relié à aucun compte de la direction : validez dans le cockpit. Rien n'a été généré.";
+      return `Ce numéro n'est relié à aucun compte de la direction : ${elsewhere.toLowerCase()}. ${nothing}`;
     }
     if (outcome === "not_enabled") {
-      return "La double authentification n'est pas activée sur votre compte : activez-la dans le cockpit (Sécurité du compte), ou validez-y le document. Rien n'a été généré.";
+      return `La double authentification n'est pas activée sur votre compte : activez-la dans le cockpit (Sécurité du compte), ou ${chosen ? "validez-y le document" : "faites-y cette action"}. ${nothing}`;
     }
     const failures = (lock?.failures ?? 0) + 1;
     wrongCodes.set(number, failures >= MAX_WRONG_CODES ? { failures: 0, until: clock().getTime() + WRONG_CODES_LOCK_MS } : { failures, until: null });
     return failures >= MAX_WRONG_CODES
-      ? "Code refusé, pour la cinquième fois : la validation par WhatsApp est bloquée 15 minutes. Rien n'a été généré."
-      : `Code refusé (déjà utilisé, expiré ou faux) : renvoyez ${example} avec le code affiché maintenant. Rien n'a été généré.`;
+      ? `Code refusé, pour la cinquième fois : la validation par WhatsApp est bloquée 15 minutes. ${nothing}`
+      : `Code refusé (déjà utilisé, expiré ou faux) : renvoyez ${example} avec le code affiché maintenant. ${nothing}`;
   }
+
+  // How to give the code, said after the Director's answer when an action
+  // waited for it.
+  const CODE_HOW = "Pour cette action, renvoyez votre demande en la terminant par « code » suivi du code à 6 chiffres de votre application d'authentification (par exemple : « … code 123456 »). Rien n'a été fait.";
 
   // The direction's word on what waits for it: « valide 172 123456 »,
   // « envoie », « annule ». Null when the message is something else, or when
@@ -455,6 +481,22 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
   }
 
   async function fromDirection(message, recorded) {
+    // The person behind the number: the Director works within the rights of
+    // their role, as in the cockpit. A number linked to a closed account gets
+    // nothing; a number linked to none is the direction named at installation.
+    const person = identity ? await identity.of(message.from) : null;
+    if (person && !person.active) {
+      return reply(message, "Ce numéro est relié à un compte qui n'est plus actif : je ne peux rien faire pour lui. Voyez la direction.");
+    }
+    // An order that ends with « code 123456 »: the code is checked before
+    // anything is read or done, and used once.
+    const code = message.type === "text" ? actionCode(message.text) : null;
+    if (code) {
+      const refused = await refusedCode(message.from, code, null);
+      if (refused) {
+        return reply(message, refused);
+      }
+    }
     const read = await readMedia(message, { forDirector: true });
     if (read.heard) {
       await inbox.transcribed(recorded.id, [read.heard, message.text].filter(Boolean).join("\n\n"));
@@ -473,10 +515,15 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
         files: read.files ?? [],
         conversationId: await inbox.conversationOf(message.from),
         userId: `whatsapp:${message.from}`,
-        channel: "whatsapp"
+        channel: "whatsapp",
+        secondFactor: code ? "verified" : "missing",
+        ...(person ? { rights: person.rights ?? null, ownership: person.ownership ?? null, confidential: person.confidential === true, author: person.name ?? "" } : {})
       });
       await inbox.setConversation(message.from, outcome.conversationId);
       delivery = await deliveryOf(outcome);
+      if (outcome.needsCode) {
+        delivery.lines.push(CODE_HOW);
+      }
       if (delivery.pending.length > 0) {
         await inbox.addPending(message.from, delivery.pending);
       }

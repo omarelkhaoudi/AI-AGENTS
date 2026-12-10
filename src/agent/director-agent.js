@@ -718,6 +718,31 @@ const TOOLS = Object.freeze([
 ]);
 
 // What changes when the direction writes on WhatsApp instead of the cockpit.
+// What engages the company's money, its people or its contracts, or changes
+// what it does alone. On WhatsApp the number never proves who asks (CDC
+// section 4): these run only in a message that carried the code of the
+// authenticator app of the account linked to the number. In the cockpit the
+// person signed in, and nothing changes.
+export const SECOND_FACTOR_TOOLS = Object.freeze([
+  "annuler_mouvement_caisse",
+  "fixer_budget",
+  "decider_conge",
+  "contrat_salarie",
+  "corriger_rh",
+  "contrat_entreprise",
+  "creer_automatisation"
+]);
+
+// The refusal given to the agent for such a tool when the code is missing, or
+// null. It also marks the turn, for the channel to say how to give the code.
+function codeRequired(context, name) {
+  if (context.secondFactor !== "missing" || !SECOND_FACTOR_TOOLS.includes(name)) {
+    return null;
+  }
+  context.outcome.needsCode = true;
+  return { ok: false, code_requis: true, erreur: "Action non exécutée : sur WhatsApp, elle demande le code à 6 chiffres de l'application d'authentification de la personne. Dis-lui que rien n'a été fait et qu'elle doit renvoyer sa demande en la terminant par « code » suivi de ce code. Ne présente pas l'action comme faite et ne la retente pas dans ce message." };
+}
+
 const WHATSAPP_CHANNEL_NOTE = "La direction t'écrit en ce moment sur WhatsApp, pas dans le cockpit. Réponds en quelques lignes, sans tableau Markdown ni titre (une liste à tirets au plus). Un document préparé (devis, bon de commande, facture…) lui est envoyé en aperçu PDF dans cette conversation, et elle le valide en répondant « valide » (ou l'abandonne avec « annule ») : dis-le ainsi, jamais « Valider et générer dans le cockpit ». Un document retrouvé au registre (trois au plus), un PDF joint ou un fichier Excel lui est envoyé en fichier dans la conversation. Un message préparé pour un client ou un fournisseur dont le numéro est connu part quand elle répond « envoie ». Les validations sensibles (dépense à approuver, fichier CNC, règle d'amélioration, clôture) restent dans le cockpit.";
 
 function instructions(today, briefing = []) {
@@ -1095,7 +1120,7 @@ export function createDirectorAgent({
     // agents then use only the tools of those modules. Null: everything.
     // ownership: for a person held to « ses propres dossiers », what is theirs
     // (security/ownership.js); the agents then read only that.
-    async chat({ message, photos = [], files = [], conversationId = null, userId = null, confidential = true, channel = "cockpit", agent = null, author = "", rights = null, ownership = null } = {}) {
+    async chat({ message, photos = [], files = [], conversationId = null, userId = null, confidential = true, channel = "cockpit", agent = null, author = "", rights = null, ownership = null, secondFactor = null } = {}) {
       const direct = agent && agent !== "director" ? String(agent) : null;
       if (direct && !SPECIALISTS[direct]) {
         throw new DirectorAgentError(`Agent inconnu : ${direct}.`, "AGENT_UNKNOWN");
@@ -1143,6 +1168,9 @@ export function createDirectorAgent({
       const outcome = freshOutcome(conversationPhotos);
       const context = baseContext(outcome, userId, confidential !== false);
       context.rights = rights;
+      // "missing" on WhatsApp when the message carried no accepted code;
+      // "verified" when it did; null in the cockpit.
+      context.secondFactor = secondFactor;
       if (ownership) {
         scopeContext(context, ownership);
       }
@@ -1220,7 +1248,9 @@ export function createDirectorAgent({
         // The Excel files made in this turn, to download from the answer.
         exports: Object.freeze(outcome.exports),
         plan: outcome.planId ? await withObjectiveMeasure(await planStore.get(outcome.planId), { loadObjectiveRecords, clock }) : null,
-        alerts: outcome.alerts
+        alerts: outcome.alerts,
+        // An action waited for the authenticator's code (WhatsApp).
+        needsCode: outcome.needsCode === true
       });
     }
   });
@@ -1442,6 +1472,10 @@ async function runTool(call, context) {
   // A tool outside the person's rights is never run, even if asked for.
   if (context.rights && !context.rights.allowsTool(call.name)) {
     return { ok: false, erreur: "Le rôle de la personne qui demande ne donne pas accès à cette information : je n'ai pas l'information." };
+  }
+  const refused = codeRequired(context, call.name);
+  if (refused) {
+    return refused;
   }
   try {
     if (AUTOMATION_TOOL_NAMES.includes(call.name)) {
@@ -2627,6 +2661,7 @@ async function runAgent(agentId, mission, context) {
     forbiddenTools: personForbids(settings?.forbiddenTools ?? [], context.rights),
     heldTools: settings?.heldTools ?? [],
     heldThresholds: settings?.heldThresholds ?? {},
+    refuseCall: (name) => codeRequired(context, name),
     holdCall: agentConfig ? async (tool, args) => {
       const action = await agentConfig.holdAction(agentId, { tool, args, mission, by: context.userId ?? "director" });
       await books?.team.log({ agent: agentId, kind: "validation", text: `Action « ${tool} » gardée pour la validation de la direction (n° ${action.number}).`, ref: `validation:${action.number}`, by: agentId });

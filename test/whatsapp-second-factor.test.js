@@ -165,12 +165,17 @@ test("a number without an account, or an account that may not validate, validate
   assert.match(await unlinked.post(`valide 172 ${unlinked.code()}`, OTHER_OWNER), /n'est relié à aucun compte de la direction/);
   assert.equal(await unlinked.issued(), null);
 
-  for (const options of [{ role: "operator" }, { status: "disabled" }]) {
-    const context = await setUp(t, options);
-    await context.post("Fais le devis de Client Exemple");
-    assert.match(await context.post(`valide 172 ${context.code()}`), /n'est relié à aucun compte de la direction/, JSON.stringify(options));
-    assert.equal(await context.issued(), null);
-  }
+  const operator = await setUp(t, { role: "operator" });
+  await operator.post("Fais le devis de Client Exemple");
+  assert.match(await operator.post(`valide 172 ${operator.code()}`), /n'est relié à aucun compte de la direction/);
+  assert.equal(await operator.issued(), null);
+
+  // A closed account gets nothing at all: the Director is not even asked.
+  const closed = await setUp(t, { status: "disabled" });
+  assert.match(await closed.post("Fais le devis de Client Exemple"), /relié à un compte qui n'est plus actif/);
+  assert.match(await closed.post(`valide 172 ${closed.code()}`), /relié à un compte qui n'est plus actif/);
+  assert.equal(closed.chats.length, 0);
+  assert.equal(await closed.issued(), null);
 });
 
 test("without the two-step sign-in on the account, the cockpit is the way", async (t) => {

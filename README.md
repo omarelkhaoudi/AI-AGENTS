@@ -464,6 +464,25 @@ message écrit au numéro de H-KIDS dépend de qui l'écrit :
 | Un responsable relié à un agent (vue Équipe) | C'est un **compte rendu** : il entre dans le fil d'équipe, que lisent le Director et l'agent concerné, et un accusé de réception part. Ce n'est jamais un ordre. |
 | Toute autre personne (client, fournisseur) | Le message attend dans la vue **WhatsApp** du cockpit. Personne ne répond automatiquement : une personne répond depuis le cockpit. |
 
+**Qui écrit, et ce qu'il peut.** Sur WhatsApp, le Director travaille dans les
+droits du compte relié au numéro, comme dans le cockpit : un numéro relié au
+compte d'un commercial ne lit ni la caisse ni les salaires, et un numéro relié
+à un compte désactivé n'obtient plus rien. Un numéro de la direction relié à
+aucun compte garde l'accès de la direction, mais ne peut donner aucun code.
+
+**Les actions qui engagent l'entreprise demandent le code.** Annuler un
+mouvement de caisse, fixer un budget, décider d'un congé, enregistrer ou
+corriger un contrat de salarié ou le carnet RH, enregistrer ou résilier un
+contrat de l'entreprise, créer une automatisation : sur WhatsApp, aucune ne
+s'exécute sur le numéro seul, que le Director la fasse lui-même ou la confie à
+un agent. Le Director répond que rien n'a été fait, et la personne renvoie sa
+demande **terminée par « code » et le code à 6 chiffres** de son application
+(« Garde toujours 20 000 DH en caisse. Code 123456 »). Le code est vérifié
+avant que le message soit lu, ne sert qu'une fois, n'est ni gardé dans la boîte
+ni donné au modèle, et cinq codes faux bloquent le numéro 15 minutes. Dans le
+cockpit, où la personne s'est connectée, rien ne change. La liste est
+`SECOND_FACTOR_TOOLS` (`src/agent/director-agent.js`).
+
 Les messages préparés par les agents gardent leur validation humaine : le bouton
 « Envoyer depuis le numéro H-KIDS » du cockpit, ou le mot « envoie » de la
 direction sur WhatsApp, les envoie tels que relus. WhatsApp n'autorise
@@ -487,7 +506,8 @@ Mise en route, une fois :
    `WHATSAPP_VERIFY_TOKEN` (une longue chaîne au choix) et
    `WHATSAPP_OWNER_NUMBERS` : les numéros de la direction, chacun relié à
    l'identifiant de son compte du cockpit (`"0661000001=hiba, 0661000002=hicham"`).
-   Un numéro sans compte parle au Director, mais ne valide aucun document.
+   Un numéro sans compte parle au Director, mais ne valide aucun document et
+   ne fait aucune action qui demande le code.
 3. Le serveur doit être joignable en **HTTPS** depuis internet (voir `deploy/`).
    Dans Meta → WhatsApp → Configuration, donner comme URL de rappel (*Callback
    URL*) `https://<votre-domaine>/webhooks/whatsapp` (la vue WhatsApp du cockpit

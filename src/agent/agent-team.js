@@ -323,6 +323,9 @@ export async function runSpecialist({
   // Up to which amount a held tool runs alone (agent-config.js).
   heldThresholds = {},
   holdCall = null,
+  // Says why a call may not run for the person asking (a result to give the
+  // agent), or null: on WhatsApp, what asks for the authenticator's code.
+  refuseCall = null,
   // A response test: the agent reads what it needs, but nothing it would
   // write is written.
   dryRun = false
@@ -359,6 +362,8 @@ export async function runSpecialist({
       const reads = READ_ONLY_TOOLS.includes(call.name) || readTools.some((tool) => tool.id === call.name) || [consultTool, dossierTool, bookTool, catalogue].some((tool) => tool && tool.name === call.name);
       if (!allowed.has(call.name)) {
         result = { ok: false, erreur: `Outil non autorisé pour l'agent ${specialist.label}.` };
+      } else if (!dryRun && refuseCall && refuseCall(call.name)) {
+        result = refuseCall(call.name);
       } else if (dryRun && !reads) {
         result = { ok: true, mode_test: "Mode test : l'action n'est pas exécutée. Réponds comme si elle avait réussi, sans inventer de numéro." };
       } else if (!LOCKED_TOOLS.includes(call.name) && holdCall && needsValidation({ heldTools, heldThresholds }, call.name, parseArguments(call.arguments))) {

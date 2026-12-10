@@ -81,7 +81,7 @@ import { createOpenAiTranscriberFromEnv } from "../agent/transcriber.js";
 import { createOpenAiEmbedderFromEnv } from "../agent/semantic-search.js";
 import { WhatsAppCloudError, createWhatsAppCloudClient, loadWhatsAppCloudConfig, verifyWebhookSignature } from "../integrations/whatsapp-cloud.js";
 import { timingSafeEqual } from "node:crypto";
-import { AuthenticationError, authenticatePrincipal, extractBearerToken } from "../security/authentication.js";
+import { AuthenticationError, authenticatePrincipal, createPrincipal, extractBearerToken } from "../security/authentication.js";
 import { assertCapability, roleSatisfiesCapability } from "../security/authorization.js";
 import { DEFAULT_RATE_LIMITS, createSecurityConfig } from "../security/security-config.js";
 import { createApiTokenMaterial, hashApiTokenSecret } from "../security/api-token.js";
@@ -927,6 +927,34 @@ export function buildApi({
     // proves who validates (CDC section 4). A code is used once, here or at
     // sign-in; a recovery code is not accepted on WhatsApp.
     clients,
+    // The account linked to a number of the direction, and what its role
+    // opens: on WhatsApp the Director reads and does what that person may in
+    // the cockpit, no more (CDC section 4). Null for a number linked to none.
+    identity: {
+      async of(number) {
+        const userId = whatsAppSettings.ownerAccounts?.[number];
+        if (!userId) {
+          return null;
+        }
+        const user = await repository.getUser(userId);
+        // An account that does not exist is a number linked to none: the
+        // direction named at installation, which can give no code.
+        if (!user) {
+          return null;
+        }
+        if (user.status !== "active") {
+          return { active: false };
+        }
+        const principal = createPrincipal({ user });
+        return {
+          active: true,
+          name: principal.name ?? "",
+          rights: await rightsOfPrincipal(principal),
+          ownership: await ownershipFor(principal),
+          confidential: roleSatisfiesCapability(principal.role, "view_confidential")
+        };
+      }
+    },
     secondFactor: {
       async check(number, code) {
         const userId = whatsAppSettings.ownerAccounts?.[number];

@@ -17,6 +17,7 @@ import { createFileAdminBook } from "./agent/admin-book.js";
 import { createDatabaseClientBook, createFileClientBook } from "./agent/client-book.js";
 import { isDatabaseUrlConfigured } from "./persistence/repository-factory.js";
 import { createDatabaseStockBook, createFileStockBook } from "./agent/stock-book.js";
+import { createFilePrivacyBook } from "./agent/privacy-book.js";
 import { createFileBudgetBook } from "./agent/budget-book.js";
 import { createFileCapacityBook } from "./agent/workshop-capacity.js";
 import { DEFAULT_SETTINGS_PATH, createCompanySettingsBook } from "./company/company-settings.js";
@@ -166,7 +167,7 @@ const subscriptionBook = createFileSubscriptionBook();
 // DocumentsH-KIDS Administratif unless HKIDS_ARCHIVE_DIR says where.
 const archiveDir = process.env.HKIDS_ARCHIVE_DIR?.trim() || DEFAULT_ARCHIVE_DIR;
 
-const app = buildApi({ repository, companyId: process.env.HKIDS_COMPANY_ID?.trim() || "hkids", config, toolRegistry, planStore, conversationStore, workshopStore, designProfileBook, aiUsageBook, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, companySettingsBook, onboardingBook, rightsBook, restart: restartable ? () => app.close().catch(() => {}).finally(() => process.exit(0)) : null, stockBook, budgetBook, capacityBook, qualityGridBook, brandKitBook, reportBook, subscriptionBook, autoAnalyseAnomalies, whatsAppStore, emailOutbox, emailInbox, imapReader, booksInDatabase, socialStore, agentConfigStore, automationBook, archiveDir });
+const app = buildApi({ repository, companyId: process.env.HKIDS_COMPANY_ID?.trim() || "hkids", config, toolRegistry, planStore, conversationStore, workshopStore, designProfileBook, aiUsageBook, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, companySettingsBook, onboardingBook, rightsBook, restart: restartable ? () => app.close().catch(() => {}).finally(() => process.exit(0)) : null, stockBook, privacyBook: createFilePrivacyBook(), budgetBook, capacityBook, qualityGridBook, brandKitBook, reportBook, subscriptionBook, autoAnalyseAnomalies, whatsAppStore, emailOutbox, emailInbox, imapReader, booksInDatabase, socialStore, agentConfigStore, automationBook, archiveDir });
 
 // Every half hour, the workshop book is read for steps that became late, and
 // the quotes for follow-ups that became due.

@@ -14,7 +14,7 @@ import { loadFoundationConfig } from "../config.js";
 import { PlannerConfigurationError, createPlannerFromConfig } from "../director/planner-factory.js";
 import { PlannerContractError, PlanningError } from "../director/planner-contract.js";
 import { orchestrateRequest } from "../director/request-orchestration.js";
-import { createAuditEvent } from "../observability/audit.js";
+import { AUDIT_EVENT_LABELS, AUDIT_EVENT_TYPES, AUDIT_SENSITIVE_TYPES, createAuditEvent } from "../observability/audit.js";
 import { InMemoryRepository } from "../persistence/in-memory-repository.js";
 import { IdempotencyConflictError, assertRepositoryContract } from "../persistence/repository-contract.js";
 import { ApprovalStateError } from "../security/approval.js";
@@ -36,7 +36,7 @@ import { createMvpToolRegistry } from "../tools/mvp-tools.js";
 import { CONSISTENCY_DOMAINS, checkConsistency } from "../agent/consistency.js";
 import { PlanStoreError, createMemoryPlanStore } from "../agent/plan-store.js";
 import { ORDER_ROLE_IDS, WORKSHOP_STEPS, WorkshopError, createMemoryWorkshopStore, createWorkshop } from "../agent/workshop-book.js";
-import { COMPANY, FILE_TAG, applyCompanySettings, brandPage, currencyText, isPilotCompany, missingForIssue, moneySymbol, setAgentBrief } from "../company/company-profile.js";
+import { COMPANY, FILE_TAG, applyCompanySettings, brandPage, currencyText, isPilotCompany, missingForIssue, moneySymbol, privacyMention, setAgentBrief } from "../company/company-profile.js";
 import { OnboardingError, agentBrief, createMemoryOnboardingBook, onboardingProgress, sectionsFor, sectorOf } from "../company/onboarding.js";
 import { COMPANY_IMAGES, CONFIDENTIAL_FIELDS, CompanySettingsError, FONT_FAMILIES, MAX_LOGO_BYTES, SETTING_FIELDS, STAMP_MODES, createCompanySettingsBook } from "../company/company-settings.js";
 import { ACTIVE_PAYMENT_SCHEDULE_RULES, STANDARD_PAYMENT_SCHEDULE_RULE_ID } from "../documents/payment-schedule.js";
@@ -48,7 +48,7 @@ import { assertSeatAvailable, planFromEnv } from "../company/plans.js";
 import { AUTOMATION_ACTIONS, AUTOMATION_EVENTS, AutomationError, MAX_RUNS_PER_RULE_PER_DAY, createAutomation, createMemoryAutomationBook } from "../agent/automation.js";
 import { HrBookError, LEAVE_STATUSES as HR_LEAVE_STATUSES, createMemoryHrBook } from "../agent/hr-book.js";
 import { AdminBookError, createMemoryAdminBook } from "../agent/admin-book.js";
-import { CLIENT_STATUSES, ClientBookError, clientView, createMemoryClientBook, searchClients } from "../agent/client-book.js";
+import { CLIENT_STATUSES, ClientBookError, clientView, createMemoryClientBook, nameKey, searchClients } from "../agent/client-book.js";
 import { letterhead } from "../agent/admin-tools.js";
 import { SubscriptionError, createMemorySubscriptionBook } from "../agent/subscription-book.js";
 import { CASH_CATEGORIES, CASH_METHODS, CONFIDENTIAL_CATEGORIES, CashBookError, EXPENSE_STATUSES, OPENING_CATEGORY, createMemoryCashBook, describeEntry } from "../agent/cash-book.js";
@@ -59,6 +59,7 @@ import { TeamBookError, createMemoryTeamBook } from "../agent/team-book.js";
 import { minutesPerMissionFromEnv, pilotIndicators, pilotPeriod } from "../agent/pilot-indicators.js";
 import { COMMERCIAL_RULE_LIMITS, commercialFacts, readCommercialRules } from "../agent/commercial-alerts.js";
 import { StockBookError, createMemoryStockBook, stockFacts } from "../agent/stock-book.js";
+import { PRIVACY_REQUEST_KINDS, PrivacyBookError, createMemoryPrivacyBook, processingRegister } from "../agent/privacy-book.js";
 import { REPORT_KINDS, ReportError, composeReport, createMemoryReportBook, reportDue, reportPeriod } from "../agent/periodic-reports.js";
 import { BUDGET_CATEGORIES, BudgetBookError, budgetFacts, budgetStatus, createMemoryBudgetBook } from "../agent/budget-book.js";
 import { QUALITY_GRID_MODELS, QualityError, createMemoryQualityGridBook } from "../agent/quality-control.js";
@@ -199,6 +200,7 @@ export function buildApi({
   stockBook = null,
   // The direction's budgets and minimum cash (data/budgets.json for the server process).
   budgetBook = null,
+  privacyBook = null,
   // The direction's scheduled reports and their settings (data/rapports.json).
   reportBook = null,
   // The workshop's step durations and capacity (data/capacite-atelier.json for the server process).
@@ -555,6 +557,7 @@ export function buildApi({
   const notYours = (reply, what = "Introuvable.") => reply.code(404).send({ error: what, details: { code: "NOT_IN_SCOPE" } });
   const rightsOfPrincipal = async (principal) => (principal?.companyRole ? rightsFor(await rights.state(), principal.companyRole) : null);
   const stock = stockBook ?? createMemoryStockBook({ clock });
+  const privacy = privacyBook ?? createMemoryPrivacyBook({ clock });
   const budgets = budgetBook ?? createMemoryBudgetBook({ clock });
   const capacity = capacityBook ?? createMemoryCapacityBook({ clock });
   const qualityGrid = qualityGridBook ?? createMemoryQualityGridBook({ clock });
@@ -3181,6 +3184,46 @@ export function buildApi({
       }
     });
 
+    // What the person said of receiving the company's offers (loi 09-08).
+    app.post("/api/clients/:reference/consent", writeRouteOptions(), async (request, reply) => {
+      try {
+        const client = await clients.setConsent(request.params.reference, { consent: request.body?.consent, source: typeof request.body?.source === "string" ? request.body.source : "", by: request.principal.userId ?? "direction" });
+        return { client: (await clientViews())(client) };
+      } catch (error) {
+        return clientError(reply, error);
+      }
+    });
+
+    // The right of access (loi 09-08): everything the cockpit holds under
+    // one client's sheet, in one file the direction hands to the person.
+    app.get("/api/clients/:reference/personal-data", readRouteOptions(), async (request, reply) => {
+      if (!seesConfidential(request)) {
+        await auditSecurityEvent(repository, { type: "authorization_denied", actorUserId: request.principal.userId, resourceType: "client", resourceId: String(request.params.reference), metadata: { method: request.method, route: "personal-data" } });
+        return reply.code(403).send({ error: "Réservé à la direction : l'extraction des données d'une personne." });
+      }
+      try {
+        const client = await clients.get(request.params.reference);
+        const view = (await clientViews())(client);
+        const issued = (await hkidsDocuments.listIssued()).filter((entry) => nameKey(entry.client) === nameKey(client.name));
+        await auditSecurityEvent(repository, { type: "personal_data_exported", actorUserId: request.principal.userId ?? null, resourceType: "client", resourceId: String(client.number) });
+        return reply
+          .header("Content-Disposition", `attachment; filename="donnees-personnelles-${view.reference}.json"`)
+          .header("Cache-Control", "no-store")
+          .send({
+            extraitLe: clock().toISOString(),
+            responsableDuTraitement: { nom: COMPANY.name, contact: COMPANY.email ?? "" },
+            fiche: { reference: view.reference, nom: client.name, telephone: client.phone, email: client.email, adresse: client.address, ville: client.city, ice: client.ice, source: view.sourceLabel, suiviPar: client.seller, statut: view.statusLabel, note: client.note, ouverteLe: client.at },
+            prospection: client.marketingConsent ? { reponse: view.consentLabel, le: client.marketingConsent.at, comment: client.marketingConsent.source } : { reponse: "non demandé" },
+            historique: client.history.map((line) => ({ le: line.at, texte: line.text })),
+            documents: issued.map((entry) => ({ type: entry.type, numero: entry.number, date: entry.date, totalTtc: entry.totalTtc ?? null })),
+            demandes: (await privacy.requests()).filter((entry) => entry.client === view.reference).map((entry) => ({ numero: entry.number, demande: entry.kindLabel, recueLe: entry.receivedDay, etat: entry.statusLabel })),
+            nonInclus: "Les messages WhatsApp, e-mails et messages des réseaux échangés avec cette personne ne sont pas dans ce fichier : ils se lisent dans leurs vues, et se suppriment avec la durée de conservation ou à la main."
+          });
+      } catch (error) {
+        return clientError(reply, error);
+      }
+    });
+
     // Removing a sheet wipes what identifies the person (loi 09-08): the
     // direction's decision.
     app.delete("/api/clients/:reference", decisionRouteOptions(), async (request, reply) => {
@@ -3280,14 +3323,109 @@ export function buildApi({
     // What the company is told of the processing of its data: the AI and the
     // providers this cockpit really uses, whose key, what is kept and how
     // long (data-processing.js). Read by everyone who signs in.
-    app.get("/api/company/data-processing", readRouteOptions(), async () => dataProcessingNotice({
+    const processingNotice = () => dataProcessingNotice({
       aiConfigured: agent.isConfigured(),
       model: agent.model,
       whatsAppConfigured: whatsApp.configured,
       emailConfigured: imapReader?.configured === true,
       socialConfigured: social.connected,
       retentionDays: COMPANY.conversationRetentionDays
-    }));
+    });
+    app.get("/api/company/data-processing", readRouteOptions(), async () => processingNotice());
+
+    // --- Personal data (loi 09-08, privacy-book.js) ---------------------------
+    // The register of the processing is read by everyone who signs in; the
+    // requests of the persons, which name them, by the direction alone.
+    const privacySetting = (key) => (typeof process.env[key] === "string" ? process.env[key].trim().slice(0, 60) : "");
+    const privacyRefused = async (request, reply, what) => {
+      await auditSecurityEvent(repository, { type: "authorization_denied", actorUserId: request.principal.userId, resourceType: "privacy", resourceId: what, metadata: { method: request.method } });
+      return reply.code(403).send({ error: "Réservé à la direction : les demandes des personnes sur leurs données." });
+    };
+    const privacyError = (reply, error) => {
+      if (error instanceof PrivacyBookError) {
+        return reply.code(error.code === "PRIVACY_REQUEST_NOT_FOUND" ? 404 : 400).send({ error: error.message, details: { code: error.code } });
+      }
+      throw error;
+    };
+    app.get("/api/privacy", readRouteOptions(), async (request) => {
+      const canDecide = seesConfidential(request);
+      return {
+        register: processingRegister(processingNotice(), { company: COMPANY, cndpNumber: privacySetting("CNDP_NUMBER"), hostingCountry: privacySetting("DATA_HOSTING_COUNTRY") }),
+        mention: privacyMention(COMPANY),
+        kinds: PRIVACY_REQUEST_KINDS,
+        requests: canDecide ? await privacy.requests() : null,
+        canDecide
+      };
+    });
+    app.post("/api/privacy/requests", writeRouteOptions(), async (request, reply) => {
+      if (!seesConfidential(request)) {
+        return privacyRefused(request, reply, "request");
+      }
+      const field = (name) => (typeof request.body?.[name] === "string" ? request.body[name] : "");
+      try {
+        const recorded = await privacy.record({ person: field("person"), contact: field("contact"), kind: field("kind"), channel: field("channel"), detail: field("detail"), client: field("client"), receivedDate: field("receivedDate"), by: request.principal.userId ?? "direction" });
+        // The journal says a request came, never what it says.
+        await auditSecurityEvent(repository, { type: "privacy_request_recorded", actorUserId: request.principal.userId ?? null, resourceType: "privacy_request", resourceId: String(recorded.number), metadata: { kind: recorded.kind } });
+        return reply.code(201).send({ request: recorded });
+      } catch (error) {
+        return privacyError(reply, error);
+      }
+    });
+    app.post("/api/privacy/requests/:number/close", writeRouteOptions(), async (request, reply) => {
+      if (!seesConfidential(request)) {
+        return privacyRefused(request, reply, String(request.params.number));
+      }
+      try {
+        const closed = await privacy.close(request.params.number, { outcome: typeof request.body?.outcome === "string" ? request.body.outcome : "", refused: request.body?.refused === true, by: request.principal.userId ?? "direction" });
+        await auditSecurityEvent(repository, { type: "privacy_request_closed", actorUserId: request.principal.userId ?? null, resourceType: "privacy_request", resourceId: String(closed.number), metadata: { kind: closed.kind, status: closed.status } });
+        return { request: closed };
+      } catch (error) {
+        return privacyError(reply, error);
+      }
+    });
+
+    // --- The audit journal, read by the direction ----------------------------
+    // Newest first. By default what matters to a person (who came in, what
+    // was refused, decided, exported); « all=1 » adds the steps of the agents.
+    app.get("/api/audit", readRouteOptions(), async (request, reply) => {
+      if (!seesConfidential(request)) {
+        await auditSecurityEvent(repository, { type: "authorization_denied", actorUserId: request.principal.userId, resourceType: "audit", resourceId: "journal", metadata: { method: request.method } });
+        return reply.code(403).send({ error: "Réservé à la direction : le journal des actions." });
+      }
+      const query = request.query ?? {};
+      const said = (name) => (typeof query[name] === "string" ? query[name].trim() : "");
+      const type = said("type");
+      if (type && !AUDIT_EVENT_TYPES.includes(type)) {
+        return reply.code(400).send({ error: `Type d'événement inconnu : ${type}.` });
+      }
+      const limit = Math.min(500, Math.max(1, Number.parseInt(said("limit"), 10) || 100));
+      const from = said("from");
+      const to = said("to");
+      if ([from, to].some((day) => day && !/^\d{4}-\d{2}-\d{2}$/.test(day))) {
+        return reply.code(400).send({ error: "from et to s'écrivent AAAA-MM-JJ." });
+      }
+      const all = await Promise.resolve(repository.listAuditEvents(type ? { type } : {}));
+      const at = (event) => new Date(event.createdAt).toISOString();
+      const kept = all
+        .filter((event) => type || said("all") === "1" || AUDIT_SENSITIVE_TYPES.includes(event.type))
+        .filter((event) => !said("actor") || event.actorUserId === said("actor"))
+        .filter((event) => (!from || at(event).slice(0, 10) >= from) && (!to || at(event).slice(0, 10) <= to))
+        .sort((a, b) => at(b).localeCompare(at(a)));
+      return {
+        total: kept.length,
+        events: kept.slice(0, limit).map((event) => ({
+          id: event.id,
+          at: at(event),
+          type: event.type,
+          label: AUDIT_EVENT_LABELS[event.type] ?? event.type,
+          actor: event.actorUserId ?? null,
+          agent: event.agentId ?? null,
+          resource: event.resourceType ? `${event.resourceType}${event.resourceId ? ` ${event.resourceId}` : ""}` : null,
+          metadata: event.metadata ?? {}
+        })),
+        types: AUDIT_SENSITIVE_TYPES.map((id) => ({ id, label: AUDIT_EVENT_LABELS[id] ?? id }))
+      };
+    });
     app.put("/api/company/profile", decisionRouteOptions(), async (request, reply) => {
       const by = request.principal.userId ?? "direction";
       try {

@@ -2204,14 +2204,28 @@ clientsBody.addEventListener("click", (event) => {
     openClient(row.dataset.client);
   }
 });
+clientsDetail.addEventListener("click", async (event) => {
+  const button = event.target.closest?.("[data-client-personal-data]");
+  if (!button) {
+    return;
+  }
+  try {
+    await downloadGeneratedDocument(`/api/clients/${encodeURIComponent(button.dataset.clientPersonalData)}/personal-data`, `donnees-personnelles-${button.dataset.clientPersonalData}.json`);
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+});
 clientsDetail.addEventListener("submit", async (event) => {
-  const form = event.target.closest("form[data-client-note], form[data-client-edit]");
+  const form = event.target.closest("form[data-client-note], form[data-client-edit], form[data-client-consent]");
   if (!form) {
     return;
   }
   event.preventDefault();
   try {
-    if (form.dataset.clientNote) {
+    if (form.dataset.clientConsent) {
+      await postJson(`/api/clients/${encodeURIComponent(form.dataset.clientConsent)}/consent`, Object.fromEntries(new FormData(form)));
+      showToast("Noté sur la fiche.");
+    } else if (form.dataset.clientNote) {
       await postJson(`/api/clients/${encodeURIComponent(form.dataset.clientNote)}/notes`, { note: new FormData(form).get("note") });
       showToast("Note gardée sur la fiche.");
     } else {
@@ -2222,7 +2236,7 @@ clientsDetail.addEventListener("submit", async (event) => {
       }
       showToast("Fiche modifiée.");
     }
-    await openClient(form.dataset.clientNote || form.dataset.clientEdit);
+    await openClient(form.dataset.clientNote || form.dataset.clientEdit || form.dataset.clientConsent);
     await refreshClients();
   } catch (error) {
     showToast(error.message, "warn");
@@ -2294,6 +2308,136 @@ async function refreshDataProcessing() {
     document.querySelector("#data-processing").innerHTML = card("Information indisponible", escapeHtml(error.message), "warning");
   }
   refreshBrandKit();
+  refreshPrivacy();
+  refreshAudit();
+}
+
+// --- Données personnelles (loi 09-08, /api/privacy) ----------------------------
+const privacyPanel = document.querySelector("#privacy-panel");
+async function refreshPrivacy() {
+  try {
+    renderPrivacy(await companyRequest("GET", "/api/privacy"));
+  } catch (error) {
+    privacyPanel.innerHTML = card("Registre indisponible", escapeHtml(error.message), "warning");
+  }
+}
+
+function renderPrivacy({ register, mention, kinds, requests, canDecide }) {
+  const list = (items) => `<ul>${items.map((item) => `<li>${item}</li>`).join("")}</ul>`;
+  const processing = (entry) => `
+    <details class="mail-send"><summary><strong>${escapeHtml(entry.name)}</strong>${entry.active ? "" : ` <span class="tag">non branché sur ce cockpit</span>`}</summary>
+      <p><b>Pourquoi :</b> ${escapeHtml(entry.purpose)}</p>
+      <p><b>Qui :</b> ${escapeHtml(entry.people)}</p>
+      <p><b>Quelles données :</b> ${escapeHtml(entry.data.join(", "))}</p>
+      <p><b>Qui les reçoit :</b> ${escapeHtml(entry.recipients.join(" ; "))}</p>
+      <p><b>Combien de temps :</b> ${escapeHtml(entry.retention)}</p>
+    </details>`;
+  const requestCard = (request) => `
+    <article class="rule-card">
+      <p><strong>Demande n° ${request.number}</strong> — ${escapeHtml(request.person)}${request.contact ? ` (${escapeHtml(request.contact)})` : ""} <span class="tag ${request.status === "ouverte" ? "warning" : ""}">${escapeHtml(request.statusLabel)}</span></p>
+      <p>${escapeHtml(request.kindLabel)} · reçue le ${formatIsoDay(request.receivedDay)}${request.channel ? ` par ${escapeHtml(request.channel)}` : ""}${request.client ? ` · fiche ${escapeHtml(request.client)}` : ""}${request.daysOpen !== null ? ` · en attente depuis ${request.daysOpen} jour(s)` : ""}</p>
+      ${request.detail ? `<p>${escapeHtml(request.detail)}</p>` : ""}
+      ${request.closed ? `<p><small>Close le ${formatIsoDay(request.closed.day)} par ${escapeHtml(request.closed.by)} : ${escapeHtml(request.closed.outcome)}</small></p>` : `<div class="flex gap-2"><button type="button" data-privacy-close="${request.number}">${icon("check")}Marquer traitée</button><button type="button" class="secondary" data-privacy-close="${request.number}" data-privacy-refuse="1">Refuser</button></div>`}
+    </article>`;
+  privacyPanel.innerHTML = [
+    `<h3>Responsable du traitement</h3>`,
+    `<p>${escapeHtml([register.controller.name, register.controller.address, register.controller.contact].filter(Boolean).join(" · "))}</p>`,
+    register.missing.length > 0 ? card("À compléter", list(register.missing.map(escapeHtml)), "warning") : "",
+    `<h3>Mention imprimée et envoyée aux personnes</h3><p>${escapeHtml(mention)}</p>`,
+    `<h3>Registre des traitements</h3>`,
+    register.processings.map(processing).join(""),
+    `<h3>Mesures de sécurité</h3>`, list(register.security.map(escapeHtml)),
+    `<p class="muted">${escapeHtml(register.limits)}</p>`,
+    canDecide ? `<h3>Demandes des personnes</h3>
+      <p class="muted">Inscrivez chaque demande dès qu'elle arrive. Lire ses données : bouton « Extraire ses données » de sa fiche client. Effacer : retirer sa fiche. Refuser la prospection : le noter sur sa fiche.</p>
+      ${requests.length > 0 ? requests.map(requestCard).join("") : `<p class="muted">Aucune demande inscrite.</p>`}
+      <form id="privacy-request-form" class="register-form">
+        <label>Qui demande<input name="person" required maxlength="160"></label>
+        <label>Comment la joindre<input name="contact" maxlength="160" placeholder="téléphone ou e-mail"></label>
+        <label>Demande<select name="kind">${Object.entries(kinds).map(([id, label]) => `<option value="${id}">${escapeHtml(label)}</option>`).join("")}</select></label>
+        <label>Reçue par<input name="channel" maxlength="80" placeholder="WhatsApp, e-mail, courrier…"></label>
+        <label>Fiche client<input name="client" maxlength="20" placeholder="C-012, si elle en a une"></label>
+        <label>Ce qu'elle demande<input name="detail" maxlength="600"></label>
+        <button type="submit" class="secondary">Inscrire la demande</button>
+      </form>` : `<p class="muted">Les demandes des personnes sont suivies par la direction.</p>`
+  ].join("");
+}
+
+privacyPanel.addEventListener("submit", async (event) => {
+  const form = event.target.closest("#privacy-request-form");
+  if (!form) {
+    return;
+  }
+  event.preventDefault();
+  try {
+    await postJson("/api/privacy/requests", Object.fromEntries(new FormData(form)));
+    showToast("Demande inscrite au registre.");
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+  await refreshPrivacy();
+});
+privacyPanel.addEventListener("click", async (event) => {
+  const button = event.target.closest?.("[data-privacy-close]");
+  if (!button) {
+    return;
+  }
+  const refused = button.dataset.privacyRefuse === "1";
+  const outcome = (globalThis.prompt?.(refused ? "Pourquoi cette demande est-elle refusée ?" : "Qu'avez-vous fait pour cette personne ? (données remises le…, fiche corrigée, fiche retirée…)") ?? "").trim();
+  if (outcome.length < 3) {
+    return;
+  }
+  try {
+    await postJson(`/api/privacy/requests/${encodeURIComponent(button.dataset.privacyClose)}/close`, { outcome, refused });
+    showToast(refused ? "Demande refusée, avec son motif." : "Demande close.");
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+  await refreshPrivacy();
+});
+
+// --- Journal des actions (/api/audit), for the direction ------------------------
+const auditSection = document.querySelector("#audit-section");
+const auditPanel = document.querySelector("#audit-panel");
+const auditFilter = document.querySelector("#audit-filter");
+auditFilter.addEventListener("submit", (event) => {
+  event.preventDefault();
+  refreshAudit();
+});
+
+async function refreshAudit() {
+  const filter = new FormData(auditFilter);
+  const query = new URLSearchParams();
+  for (const name of ["type", "from", "to"]) {
+    if (filter.get(name)) {
+      query.set(name, filter.get(name));
+    }
+  }
+  if (filter.get("all")) {
+    query.set("all", "1");
+  }
+  const response = await fetch(`/api/audit?${query}`, { headers: await authHeaders() }).catch(() => null);
+  // Whoever is not the direction has no journal to read: the panel stays hidden.
+  if (!response || response.status === 403) {
+    auditSection.hidden = true;
+    return;
+  }
+  auditSection.hidden = false;
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload) {
+    auditPanel.innerHTML = card("Journal indisponible", escapeHtml(payload?.error ?? "Le journal n'a pas pu être lu."), "warning");
+    return;
+  }
+  const select = auditFilter.elements.type;
+  if (select.options.length === 1) {
+    select.insertAdjacentHTML("beforeend", payload.types.map((type) => `<option value="${escapeHtml(type.id)}">${escapeHtml(type.label)}</option>`).join(""));
+  }
+  const when = (iso) => `${iso.slice(0, 10).split("-").reverse().join("/")} ${iso.slice(11, 16)} UTC`;
+  const details = (metadata) => Object.entries(metadata).filter(([, value]) => ["string", "number", "boolean"].includes(typeof value)).map(([key, value]) => `${key} : ${value}`).join(" · ");
+  auditPanel.innerHTML = payload.events.length === 0
+    ? `<p class="muted">Aucune action pour ce filtre.</p>`
+    : `<div class="answer-table"><table><thead><tr><th>Quand</th><th>Action</th><th>Qui</th><th>Sur quoi</th><th>Détail</th></tr></thead><tbody>${payload.events.map((event) => `<tr><td>${escapeHtml(when(event.at))}</td><td>${escapeHtml(event.label)}</td><td>${escapeHtml(event.actor ?? event.agent ?? "—")}</td><td>${escapeHtml(event.resource ?? "—")}</td><td>${escapeHtml(details(event.metadata))}</td></tr>`).join("")}</tbody></table></div>
+      <p class="muted">${payload.events.length} action(s) affichée(s) sur ${payload.total}. L'export des données de l'entreprise contient le journal entier.</p>`;
 }
 
 // --- Kit de marque (company/brand-kit.js) --------------------------------------
@@ -2930,6 +3074,9 @@ function renderClientDetail(client) {
     <p class="muted">Commandé ${escapeHtml(formatDh(client.totals.ordered))} · facturé ${escapeHtml(formatDh(client.totals.invoiced))} (avoirs déduits)${client.lastDocument ? ` · dernier document le ${escapeHtml(day(client.lastDocument))}` : ""}</p>
     ${client.quotes.length + client.orders.length + client.invoices.length > 0 ? `<ul class="summary-list">${rows(client.quotes, "Devis")}${rows(client.orders, "BC")}${rows(client.invoices, "Facture")}</ul>` : `<p class="muted">Aucun document émis à ce nom.</p>`}
     ${client.note ? `<p><b>Note :</b> ${escapeHtml(client.note)}</p>` : ""}
+    <p><b>Prospection (loi 09-08) :</b> <span class="tag ${client.marketingConsent?.value === "refuse" ? "warning" : ""}">${escapeHtml(client.consentLabel)}</span>${client.marketingConsent ? ` <small class="muted">${escapeHtml(client.marketingConsent.source)}, noté le ${escapeHtml(day(client.marketingConsent.at))}</small>` : ""}</p>
+    <form data-client-consent="${escapeHtml(client.reference)}" class="register-form"><label>Ce que la personne a dit<select name="consent"><option value="accepte">Accepte de recevoir les offres</option><option value="refuse">Refuse toute prospection</option></select></label><label>Comment elle l'a dit<input name="source" required maxlength="200" placeholder="par WhatsApp le 10/12, au showroom…"></label><button type="submit" class="secondary">Noter</button></form>
+    <p><button type="button" class="secondary" data-client-personal-data="${escapeHtml(client.reference)}">${icon("file")}Extraire ses données</button> <small class="muted">Direction : le fichier à remettre à la personne qui demande à lire ses données.</small></p>
     <details class="mail-send"><summary>${icon("history")}Historique (${client.history.length})</summary><ul class="summary-list">${[...client.history].reverse().map((entry) => `<li><small class="muted">${escapeHtml(day(entry.at))} · ${escapeHtml(entry.by)}</small> ${escapeHtml(entry.text)}</li>`).join("")}</ul></details>
     <form data-client-note="${escapeHtml(client.reference)}" class="register-form"><label>Noter ce qui a été dit<input name="note" required maxlength="2000" placeholder="Rappeler lundi, veut le lit en blanc…"></label><button type="submit" class="secondary">Noter</button></form>
     <details class="mail-send"><summary>${icon("wrench")}Modifier la fiche</summary>

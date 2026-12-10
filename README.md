@@ -1140,6 +1140,44 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
 - La validité des devis et la remise maximale restent dans **Règles
   commerciales** (vue Amélioration).
 
+### Données personnelles (loi 09-08) et journal des actions
+
+Cahier des charges, section 14 ; cahier des charges plateforme, sections 10
+et 12 (« Historique des actions et accès autorisés »).
+
+- **Registre des traitements** (`src/agent/privacy-book.js`, vue
+  **Entreprise**) : ce que ce cockpit fait des données des personnes —
+  clients et prospects, WhatsApp, réseaux, e-mails, salariés, candidats,
+  comptes — avec pour chacun la finalité, les données, les destinataires et
+  la durée. Il est lu dans la configuration réelle : un canal non branché est
+  marqué comme tel, OpenAI n'apparaît que si une IA est branchée, la durée
+  des conversations est celle de la fiche. Ce qui manque est dit (numéro CNDP
+  `CNDP_NUMBER`, pays d'hébergement `DATA_HOSTING_COUNTRY`, durée de
+  conservation), jamais rempli. Il décrit l'outil, pas ce que l'entreprise
+  traite ailleurs, et ne remplace ni un juriste ni les formalités CNDP.
+- **Demandes des personnes** : accès, rectification, opposition, suppression.
+  La direction inscrit chaque demande à son arrivée (qui, comment, quoi) et la
+  clôt en disant ce qui a été fait, ou pourquoi elle est refusée. Le cockpit
+  montre depuis combien de jours une demande attend ; il n'affirme aucun
+  délai légal. Rien n'est exécuté tout seul.
+- **Droit d'accès** : « Extraire ses données » sur une fiche client donne un
+  fichier JSON à remettre à la personne — sa fiche, ce qu'elle a dit de la
+  prospection, l'historique, les documents à son nom, ses demandes. Les
+  messages WhatsApp, e-mails et messages des réseaux n'y sont pas, et le
+  fichier le dit.
+- **Prospection** : la fiche client garde ce que la personne a dit (accepte
+  ou refuse), quand et comment. Personne n'est supposé avoir accepté : une
+  fiche que nul n'a interrogée reste « non demandé ». Les agents lisent un
+  refus et ont pour consigne de ne préparer aucun message d'offre ; le suivi
+  de sa commande reste permis. C'est une consigne aux agents, pas un blocage
+  du code : chaque message à un client reste validé par une personne.
+- **Journal des actions** (`GET /api/audit`, vue **Entreprise**, direction
+  seule) : connexions, refus d'accès, validations, changements de la fiche et
+  des droits, exports, les plus récents d'abord, filtrés par type et par
+  dates. Le détail du travail des agents s'affiche sur demande. Le journal
+  dit qu'une demande d'une personne a été inscrite ou close, jamais ce
+  qu'elle contient.
+
 ### Achats : commande et facture fournisseur, pas de production sans acompte
 
 Cahier des charges, section 7.

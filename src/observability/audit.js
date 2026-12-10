@@ -51,6 +51,11 @@ export const AUDIT_EVENT_TYPES = Object.freeze([
   "password_changed",
   "authorization_denied",
   "rate_limit_exceeded",
+  // Personal data (loi 09-08): what the cockpit holds on one person was
+  // taken out for them; a request of a person was written or closed.
+  "personal_data_exported",
+  "privacy_request_recorded",
+  "privacy_request_closed",
   // The direction took all the company's data away (GET /api/company/export).
   "data_exported",
   "accounting_pack_exported",
@@ -62,6 +67,58 @@ export const AUDIT_EVENT_TYPES = Object.freeze([
   // A message left the company's e-mail address (POST /api/email/send).
   "email_sent"
 ]);
+
+// The same, as the direction reads them in the cockpit's journal.
+export const AUDIT_EVENT_LABELS = Object.freeze({
+  authentication_failed: "Connexion refusée",
+  login_succeeded: "Connexion",
+  logout: "Déconnexion",
+  two_factor_enabled: "Double authentification activée",
+  two_factor_disabled: "Double authentification désactivée",
+  recovery_code_used: "Code de secours utilisé",
+  whatsapp_code_accepted: "Code accepté sur WhatsApp",
+  whatsapp_code_refused: "Code refusé sur WhatsApp",
+  password_changed: "Mot de passe changé",
+  authorization_denied: "Accès refusé",
+  permission_denied: "Permission refusée à un agent",
+  rate_limit_exceeded: "Trop de requêtes",
+  approval_requested: "Validation demandée",
+  approval_granted: "Validation accordée",
+  approval_rejected: "Validation refusée",
+  action_prepared: "Action préparée",
+  client_removed: "Fiche client retirée",
+  personal_data_exported: "Données d'une personne extraites",
+  privacy_request_recorded: "Demande d'une personne inscrite",
+  privacy_request_closed: "Demande d'une personne close",
+  company_profile_changed: "Fiche de l'entreprise modifiée",
+  company_onboarding_answered: "Questionnaire de démarrage renseigné",
+  company_onboarding_completed: "Démarrage validé",
+  rights_changed: "Droits d'un rôle modifiés",
+  conversations_purged: "Conversations supprimées (durée de conservation)",
+  data_exported: "Données de l'entreprise exportées",
+  accounting_pack_exported: "Dossier comptable exporté",
+  support_access_entered: "Entrée du support de la plateforme",
+  portal_access_revoked: "Accès fermé depuis le portail",
+  portal_access_reopened: "Accès rouvert depuis le portail",
+  ai_pack_added: "Pack IA ajouté",
+  email_sent: "E-mail envoyé",
+  request_created: "Demande reçue",
+  request_duplicate_skipped: "Demande en double écartée",
+  plan_created: "Plan créé",
+  plan_step_created: "Étape de plan créée",
+  agent_selected: "Agent choisi",
+  agent_called: "Agent appelé",
+  execution_created: "Exécution lancée",
+  execution_completed: "Exécution terminée",
+  execution_failed: "Exécution échouée",
+  permission_checked: "Permission vérifiée",
+  tool_called: "Outil appelé",
+  tool_completed: "Outil terminé",
+  tool_failed: "Outil en échec"
+});
+// What the journal shows first: who came in, what was refused, what was
+// decided, what left. The steps of an agent's work are shown on request.
+export const AUDIT_SENSITIVE_TYPES = Object.freeze(AUDIT_EVENT_TYPES.filter((type) => !["request_created", "request_duplicate_skipped", "plan_created", "plan_step_created", "agent_selected", "agent_called", "execution_created", "execution_completed", "permission_checked", "tool_called", "tool_completed"].includes(type)));
 
 export class AuditEventError extends Error {
   constructor(message) {

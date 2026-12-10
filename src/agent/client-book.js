@@ -52,6 +52,9 @@ export function createDatabaseClientBook({ repository, importFrom = DEFAULT_CLIE
 }
 
 const text = (value) => (typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "");
+// What a person said of receiving the company's offers.
+export const MARKETING_CONSENTS = Object.freeze({ accepte: "accepte de recevoir les offres", refuse: "refuse toute prospection" });
+export const consentLabel = (client) => (client?.marketingConsent ? MARKETING_CONSENTS[client.marketingConsent.value] : "non demandé");
 export const clientReference = (number) => `C-${String(number).padStart(3, "0")}`;
 // The name as the documents are filed: civility left out, in capitals.
 export const nameKey = (name) => clientFolderName(name);
@@ -204,12 +207,32 @@ function clientBook(book, clock) {
       });
     },
 
+    // Whether the person agreed to receive the company's offers (loi 09-08:
+    // prospecting needs their agreement). What they said, when and how; never
+    // supposed: a sheet nobody asked stays « non demandé ».
+    async setConsent(who, { consent, source = "", by = "direction" } = {}) {
+      if (!Object.hasOwn(MARKETING_CONSENTS, consent)) {
+        throw new ClientBookError(`Consentement attendu : ${Object.keys(MARKETING_CONSENTS).join(", ")}.`, "CLIENT_CONSENT_UNKNOWN");
+      }
+      if (!text(source)) {
+        throw new ClientBookError("Dire comment la personne l'a dit (« par WhatsApp le 10/12 », « au showroom »).", "CLIENT_CONSENT_SOURCE_MISSING");
+      }
+      return book.change((state) => {
+        const client = find(state, who);
+        client.marketingConsent = { value: consent, at: now(), by: text(by), source: text(source).slice(0, 200) };
+        client.history.push({ at: now(), by: text(by), text: `Prospection : ${MARKETING_CONSENTS[consent]} (${text(source).slice(0, 200)}).` });
+        client.history.splice(0, Math.max(0, client.history.length - MAX_HISTORY));
+        client.updatedAt = now();
+        return structuredClone(client);
+      });
+    },
+
     // Removed from the list (a mistake, a request of the person, loi 09-08):
     // what identifies them is wiped, the documents issued stay as they were.
     async remove(who, { by = "direction", reason = "" } = {}) {
       return book.change((state) => {
         const client = find(state, who);
-        Object.assign(client, { removed: true, removedAt: now(), removedBy: text(by), phone: "", email: "", address: "", ice: "", note: "", history: [{ at: now(), by: text(by), text: `Fiche retirée${text(reason) ? ` : ${text(reason)}` : ""}.` }] });
+        Object.assign(client, { removed: true, removedAt: now(), removedBy: text(by), phone: "", email: "", address: "", ice: "", note: "", marketingConsent: null, history: [{ at: now(), by: text(by), text: `Fiche retirée${text(reason) ? ` : ${text(reason)}` : ""}.` }] });
         return structuredClone(client);
       });
     },
@@ -271,6 +294,8 @@ export function clientView(client, issued, followUpState = {}, { today = new Dat
     status,
     statusLabel: CLIENT_STATUSES[status],
     sourceLabel: SALE_CHANNELS[client.source] ?? "",
+    marketingConsent: client.marketingConsent ?? null,
+    consentLabel: consentLabel(client),
     quotes: quotes.map((quote) => Object.freeze({ number: quote.number, date: quote.date, totalTtc: quote.totalTtc, stage: quote.stage, stageLabel: quote.stageLabel })),
     orders: orders.map((order) => Object.freeze({ number: order.number, date: isoDay(order.date), totalTtc: order.totalTtc, quoteReference: order.quoteReference ?? "" })),
     invoices: invoices.map((invoice) => Object.freeze({ number: invoice.number, date: isoDay(invoice.date), totalTtc: invoice.totalTtc })),

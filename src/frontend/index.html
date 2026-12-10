@@ -729,6 +729,31 @@
             </div>
             <div id="data-processing" class="text-[13.5px]"></div>
           </section>
+          <section class="panel" aria-labelledby="privacy-title">
+            <div class="panel-heading">
+              <div>
+                <h2 id="privacy-title">Données personnelles (loi 09-08)</h2>
+                <p>Le registre de ce que ce cockpit fait des données des personnes, et les demandes qu'elles vous adressent : lire leurs données, les corriger, refuser la prospection, les faire effacer.</p>
+              </div>
+            </div>
+            <div id="privacy-panel" class="text-[13.5px]"></div>
+          </section>
+          <section class="panel" aria-labelledby="audit-title" id="audit-section" hidden>
+            <div class="panel-heading">
+              <div>
+                <h2 id="audit-title">Journal des actions</h2>
+                <p>Qui s'est connecté, ce qui a été refusé, validé, modifié ou exporté. Réservé à la direction ; rien ne s'y efface.</p>
+              </div>
+              <form id="audit-filter" class="flex flex-wrap items-end gap-2">
+                <label>Type<select name="type"><option value="">Tout ce qui compte</option></select></label>
+                <label>Du<input type="date" name="from"></label>
+                <label>Au<input type="date" name="to"></label>
+                <label class="company-check"><input type="checkbox" name="all"> Avec le détail du travail des agents</label>
+                <button type="submit" class="secondary">Afficher</button>
+              </form>
+            </div>
+            <div id="audit-panel" class="text-[13.5px]"></div>
+          </section>
           <section class="panel" aria-labelledby="brand-kit-title">
             <div class="panel-heading">
               <div>

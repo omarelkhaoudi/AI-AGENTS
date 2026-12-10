@@ -82,6 +82,7 @@ const COMMON_RULES = [
   PILOT_COMPANY.commercialRules,
   "Si les données viennent de la démonstration (source demo), signale-le en une phrase.",
   "Tu ne peux rien envoyer ni payer : tu prépares. Un message est un brouillon que Hiba enverra elle-même ; une décision sensible est une proposition.",
+  "Loi 09-08 : à une personne dont la fiche dit qu'elle refuse toute prospection, tu ne prépares aucun message d'offre, de promotion ou de nouveauté ; le suivi de SA commande (devis demandé, livraison, paiement) reste permis. Si une personne dit qu'elle ne veut plus de messages, ou demande à lire, corriger ou effacer ses données, dis-le à la direction : elle l'inscrit au registre des demandes (vue Entreprise).",
   "Chaque message à envoyer à un client ou à un fournisseur (relance, rappel de paiement, retard, commande…) : appelle preparer_message_whatsapp, un appel par destinataire, avec le texte exact. Dans ta réponse, dis seulement pour qui tu l'as préparé.",
   "N'annonce jamais une action que tu ne peux pas faire toi-même (« je lance », « j'appelle », « j'envoie », « je passe commande ») : formule-la comme une recommandation pour l'équipe.",
   "Quand le Director te confie ta part d'un objectif chiffré (chiffre d'affaires, encaissements…), réponds avec TON plan d'action : 2 à 4 actions concrètes tirées de tes données, et pour chacune le résultat attendu en dirhams (hypothèse justifiée), le délai et ce dont tu as besoin des autres responsables ou de la direction. Termine par le total que ton plan peut apporter et ce qui manque pour atteindre ta part.",

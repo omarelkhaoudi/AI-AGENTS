@@ -3900,6 +3900,21 @@ export function buildApi({
       }
     });
 
+    // Monthly or annual, set by the selling company's direction.
+    app.post("/api/saas/clients/:slug/cycle", writeRouteOptions(), async (request, reply) => {
+      if (await subscriptionRefused(request, reply)) {
+        return reply;
+      }
+      try {
+        const client = await subscriptions.setCycle(request.params.slug, { cycle: bodyText(request, "cycle"), yearlyPriceHt: bodyText(request, "yearlyPriceHt"), by: byOf(request) });
+        await teamFeed.log({ agent: "finance", kind: "abonnement", text: client.cycle === "annuel" ? `${client.name} passe en facturation annuelle (${client.yearlyPriceHt} DH HT par an).` : `${client.name} passe en facturation mensuelle.`, ref: `abonnement:${client.slug}`, by: byOf(request) });
+        await subscriptions.prepareMonth(isoDay(clock()).slice(0, 7));
+        return { client };
+      } catch (error) {
+        return sendSubscriptionError(reply, error);
+      }
+    });
+
     app.post("/api/saas/clients/:slug/status", writeRouteOptions(), async (request, reply) => {
       if (await subscriptionRefused(request, reply)) {
         return reply;
@@ -4000,7 +4015,8 @@ export function buildApi({
           description: `Facture H-KIDS n° ${invoice.number}, abonnement ${invoice.period}`,
           email: client.email,
           reference: `${invoice.slug}:${invoice.period}`,
-          metadata: { slug: invoice.slug, period: invoice.period, invoice: invoice.number },
+          metadata: { slug: invoice.slug, period: invoice.period, invoice: invoice.number, ...(request.body?.saveCard === true ? { saveCard: "1" } : {}) },
+          saveCard: request.body?.saveCard === true,
           successUrl: `${back}/#/accueil`,
           cancelUrl: `${back}/#/accueil`
         });
@@ -4011,6 +4027,62 @@ export function buildApi({
         if (error instanceof StripeError) {
           return reply.code(502).send({ error: error.message, details: { code: error.code } });
         }
+        return sendSubscriptionError(reply, error);
+      }
+    });
+
+    // An issued invoice taken from the card its payer agreed to keep. The
+    // direction asks for it, invoice by invoice: nothing is taken on its own.
+    app.post("/api/saas/invoices/:slug/:period/charge-card", writeRouteOptions(), async (request, reply) => {
+      if (await subscriptionRefused(request, reply)) {
+        return reply;
+      }
+      if (!stripe.configured || !stripeSettings.complete || typeof stripe.chargeSavedCard !== "function") {
+        return reply.code(409).send({ error: `Le paiement par carte n'est pas configuré : ${stripeSettings.missing.join(" et ")} dans deploy/.env.`, details: { code: "STRIPE_NOT_CONFIGURED", missing: stripeSettings.missing } });
+      }
+      try {
+        const state = await subscriptions.state();
+        const invoice = state.invoices.find((entry) => entry.slug === request.params.slug && entry.period === request.params.period);
+        const client = state.clients.find((entry) => entry.slug === request.params.slug);
+        if (!invoice || !client) {
+          return reply.code(404).send({ error: "Facture introuvable.", details: { code: "SUBSCRIPTION_INVOICE_NOT_FOUND" } });
+        }
+        if (invoice.status !== "emise") {
+          return reply.code(409).send({ error: invoice.status === "payee" ? "Cette facture est déjà payée." : "Émettre la facture avant d'en prélever le montant.", details: { code: invoice.status === "payee" ? "SUBSCRIPTION_ALREADY_PAID" : "SUBSCRIPTION_INVOICE_NOT_ISSUED" } });
+        }
+        if (!client.card?.customerId) {
+          return reply.code(409).send({ error: "Cette entreprise n'a pas accepté que sa carte soit gardée : envoyez-lui un lien de paiement qui le propose.", details: { code: "SUBSCRIPTION_NO_SAVED_CARD" } });
+        }
+        const taken = await stripe.chargeSavedCard({
+          customerId: client.card.customerId,
+          amountTtc: invoice.totalTtc,
+          description: `Facture H-KIDS n° ${invoice.number}, abonnement ${invoice.period}`,
+          metadata: { slug: invoice.slug, period: invoice.period, invoice: invoice.number },
+          idempotencyKey: `facture-${invoice.slug}-${invoice.period}-${invoice.number}`
+        });
+        if (taken.status !== "succeeded" || taken.amountReceived !== Math.round(Number(invoice.totalTtc) * 100)) {
+          await teamFeed.log({ agent: "finance", kind: "abonnement", text: `La carte gardée de ${client.name} n'a pas payé la facture n° ${invoice.number} (Stripe : ${taken.status}). Elle reste à régler.`, ref: `facture:${invoice.number}`, by: byOf(request) });
+          return reply.code(409).send({ error: `La carte n'a pas été débitée (Stripe : ${taken.status}). La facture reste à régler : envoyez un lien de paiement.`, details: { code: "STRIPE_CARD_NOT_CHARGED", status: taken.status } });
+        }
+        const paid = await subscriptions.markPaid(invoice.slug, invoice.period, { paidOn: isoDay(clock()).split("-").reverse().join("/"), note: `carte gardée, Stripe ${taken.id}`, by: byOf(request) });
+        await teamFeed.log({ agent: "finance", kind: "abonnement", text: `Facture n° ${paid.number} payée par la carte gardée (${client.name}, ${paid.totalTtc} DH TTC).`, ref: `facture:${paid.number}`, by: byOf(request) });
+        return { invoice: paid, portal: await afterInvoicePaid(paid, byOf(request)), testMode: stripe.testMode };
+      } catch (error) {
+        if (error instanceof StripeError) {
+          return reply.code(502).send({ error: error.message, details: { code: error.code } });
+        }
+        return sendSubscriptionError(reply, error);
+      }
+    });
+
+    // The card kept for a company, forgotten here (Stripe's copy is removed in Stripe).
+    app.post("/api/saas/clients/:slug/forget-card", writeRouteOptions(), async (request, reply) => {
+      if (await subscriptionRefused(request, reply)) {
+        return reply;
+      }
+      try {
+        return { client: await subscriptions.setCard(request.params.slug, { customerId: "", by: byOf(request) }) };
+      } catch (error) {
         return sendSubscriptionError(reply, error);
       }
     });
@@ -4240,6 +4312,10 @@ export function buildApi({
           return reply.code(200).send({ ok: true, mismatch: true });
         }
         const paid = await subscriptions.markPaid(slug, period, { paidOn: isoDay(clock()).split("-").reverse().join("/"), note: `carte, Stripe ${session.payment_intent ?? session.id}`, by: "stripe" });
+        // Its payer agreed, on that page, that the card be kept.
+        if (session.metadata?.saveCard === "1" && typeof session.customer === "string") {
+          await subscriptions.setCard(slug, { customerId: session.customer, by: "stripe" }).catch(() => {});
+        }
         await teamFeed.log({ agent: "finance", kind: "abonnement", text: `Facture n° ${paid.number} payée par carte (abonnement ${paid.slug}, ${paid.totalTtc} DH TTC).`, ref: `facture:${paid.number}`, by: "stripe" });
         await afterInvoicePaid(paid, "stripe");
         return reply.code(200).send({ ok: true, paid: paid.number });

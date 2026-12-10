@@ -1,6 +1,6 @@
 import { AccountError } from "./accounts.js";
 import { COMPANY_STATUSES } from "./companies.js";
-import { AGENT_SCOPES } from "./offers.js";
+import { AGENT_SCOPES, OFFER_MODULES } from "./offers.js";
 
 // The creation queue and the subscription states (étape 3).
 //
@@ -14,6 +14,41 @@ import { AGENT_SCOPES } from "./offers.js";
 // of trial) → payment_pending (the trial is over; still open) → suspended after
 // the grace days (the cockpit turns read-only, its data kept) → active once
 // paid. terminated is set by hand.
+
+// What a company must adjust when it moves to an offer with less (cahier des
+// charges plateforme, section 11 : « lors d'une baisse d'offre, conserver les
+// données et demander les ajustements nécessaires »). Nothing is deleted: each
+// line says what goes past the new limit and what to do about it. Empty when
+// the new offer holds everything the company uses.
+const SCOPE_RANK = Object.freeze({ essentials: 1, team: 2, library: 3 });
+const bounded = (value) => value !== null && value !== undefined;
+export function offerAdjustments({ from = null, to, members = 0, invited = 0 }) {
+  const lines = [];
+  if (bounded(to.maxUsers) && members > to.maxUsers) {
+    lines.push(`${members} membres actifs pour ${to.maxUsers} places : suspendre ou retirer ${members - to.maxUsers} accès. Les données sont gardées.`);
+  } else if (bounded(to.maxUsers) && members + invited > to.maxUsers) {
+    lines.push(`${invited} invitation${invited > 1 ? "s" : ""} en attente et ${members} membres pour ${to.maxUsers} places : annuler ${members + invited - to.maxUsers} invitation${members + invited - to.maxUsers > 1 ? "s" : ""}.`);
+  }
+  // Modules the company had and the new offer does not open.
+  const had = from?.modules ?? Object.keys(OFFER_MODULES);
+  const closed = to.modules ? had.filter((module) => !to.modules.includes(module)) : [];
+  if (from && closed.length > 0) {
+    lines.push(`Modules qui se ferment : ${closed.map((module) => OFFER_MODULES[module] ?? module).join(" ; ")}. Leurs données sont gardées et reviennent avec une offre qui les ouvre.`);
+  }
+  if (from && (SCOPE_RANK[to.agentScope] ?? 0) < (SCOPE_RANK[from.agentScope] ?? 0)) {
+    lines.push(`Agents : ${AGENT_SCOPES[to.agentScope]?.label ?? to.agentScope} au lieu de ${AGENT_SCOPES[from.agentScope]?.label ?? from.agentScope}. Les agents hors de l'offre ne répondent plus ; ce qu'ils ont fait est gardé.`);
+  }
+  if (from && bounded(to.maxAgents) && (!bounded(from.maxAgents) || to.maxAgents < from.maxAgents)) {
+    lines.push(`${to.maxAgents} agents au plus : choisir dans le cockpit ceux qui restent actifs.`);
+  }
+  if (from && bounded(to.aiBudgetUsd) && (!bounded(from.aiBudgetUsd) || to.aiBudgetUsd < from.aiBudgetUsd)) {
+    lines.push(`Budget IA mensuel ramené à ${to.aiBudgetUsd} USD : au-delà, les agents s'arrêtent jusqu'au mois suivant ou jusqu'à un pack accepté.`);
+  }
+  if (from && bounded(to.storageMb) && (!bounded(from.storageMb) || to.storageMb < from.storageMb)) {
+    lines.push(`Stockage ramené à ${to.storageMb} Mo : vérifier dans le cockpit la place utilisée ; rien n'est effacé, mais plus rien ne s'ajoute au-delà.`);
+  }
+  return lines;
+}
 
 // The team a new cockpit starts with, from the sector answered at creation.
 export const SECTOR_TEMPLATE = Object.freeze({
@@ -220,11 +255,14 @@ export function createProvisioningService({ store, clock = () => new Date(), gra
         throw new AccountError("Un travail est déjà en cours pour ce cockpit : réessayez une fois qu'il est fini.", "JOB_PENDING", 409);
       }
       const from = company.offerId;
+      const previous = from ? await store.findOffer(from) : null;
       const updated = await store.updateCompany(company.id, { offerId: offer.id });
       const members = (await store.listMembers(company.id)).filter((member) => member.status === "active").length;
-      const over = offer.maxUsers !== null && offer.maxUsers !== undefined && members > offer.maxUsers ? members - offer.maxUsers : 0;
-      await store.record({ type: "offer_changed", metadata: { slug, from, to: offer.id, by } });
-      return { company: updated, offer, adjustments: over > 0 ? [`${members} membres actifs pour ${offer.maxUsers} places : suspendre ou retirer ${over} accès. Les données sont gardées.`] : [] };
+      const now = clock().toISOString();
+      const invited = (await store.listInvitations(company.id)).filter((entry) => entry.status === "pending" && entry.expiresAt > now).length;
+      const adjustments = offerAdjustments({ from: previous, to: offer, members, invited });
+      await store.record({ type: "offer_changed", metadata: { slug, from, to: offer.id, by, adjustments: adjustments.length } });
+      return { company: updated, offer, adjustments };
     },
 
     // A creation that failed, put back in the queue once its cause is fixed.

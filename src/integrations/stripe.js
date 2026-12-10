@@ -79,16 +79,16 @@ export function verifyStripeSignature(rawBody, header, secret, { now = new Date(
 }
 
 export function createStripeClient(settings, { fetchImpl = globalThis.fetch } = {}) {
-  async function call(path, body) {
+  async function call(path, body, { method = "POST", idempotencyKey = "" } = {}) {
     if (!settings.configured) {
       throw new StripeError("Le paiement par carte n'est pas configuré (STRIPE_SECRET_KEY dans .env).", "STRIPE_NOT_CONFIGURED");
     }
     let response;
     try {
-      response = await fetchImpl(`${API}${path}`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${settings.secretKey}`, "content-type": "application/x-www-form-urlencoded" },
-        body: formEncode(body),
+      response = await fetchImpl(`${API}${path}${method === "GET" && body ? `?${formEncode(body)}` : ""}`, {
+        method,
+        headers: { authorization: `Bearer ${settings.secretKey}`, ...(method === "GET" ? {} : { "content-type": "application/x-www-form-urlencoded" }), ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {}) },
+        ...(method === "GET" ? {} : { body: formEncode(body) }),
         signal: AbortSignal.timeout(15_000)
       });
     } catch (error) {
@@ -109,7 +109,9 @@ export function createStripeClient(settings, { fetchImpl = globalThis.fetch } = 
 
     // A Checkout page for one invoice: its amount TTC, its client's e-mail,
     // what Stripe gives back in the event (the invoice it pays).
-    async checkoutForInvoice({ amountTtc, description, email = "", reference, metadata, successUrl, cancelUrl }) {
+    // saveCard: the page also asks the payer's agreement to keep the card for
+    // the invoices to come (Stripe keeps it, never this cockpit).
+    async checkoutForInvoice({ amountTtc, description, email = "", reference, metadata, successUrl, cancelUrl, saveCard = false }) {
       const minor = Math.round(Number(amountTtc) * 100);
       if (!(minor > 0)) {
         throw new StripeError("Montant à payer invalide.", "STRIPE_AMOUNT_INVALID");
@@ -118,13 +120,32 @@ export function createStripeClient(settings, { fetchImpl = globalThis.fetch } = 
         mode: "payment",
         line_items: { 0: { quantity: 1, price_data: { currency: settings.currency, unit_amount: minor, product_data: { name: description } } } },
         ...(email ? { customer_email: email } : {}),
+        ...(saveCard ? { customer_creation: "always" } : {}),
         client_reference_id: reference,
         metadata,
-        payment_intent_data: { metadata, description },
+        payment_intent_data: { metadata, description, ...(saveCard ? { setup_future_usage: "off_session" } : {}) },
         success_url: successUrl,
         cancel_url: cancelUrl
       });
       return { id: session.id, url: session.url };
+    },
+
+    // An issued invoice taken from the card its payer agreed to keep. The
+    // same invoice is never taken twice: Stripe answers a second call with
+    // the first one's result (idempotency key). Returns what Stripe did;
+    // « succeeded » alone means paid.
+    async chargeSavedCard({ customerId, amountTtc, description, metadata, idempotencyKey }) {
+      const minor = Math.round(Number(amountTtc) * 100);
+      if (!(minor > 0)) {
+        throw new StripeError("Montant à payer invalide.", "STRIPE_AMOUNT_INVALID");
+      }
+      const cards = await call("/payment_methods", { customer: customerId, type: "card", limit: 1 }, { method: "GET" });
+      const card = cards.data?.[0];
+      if (!card?.id) {
+        throw new StripeError("Stripe ne garde plus de carte pour cette entreprise : envoyez-lui un lien de paiement.", "STRIPE_NO_SAVED_CARD");
+      }
+      const intent = await call("/payment_intents", { amount: minor, currency: settings.currency, customer: customerId, payment_method: card.id, off_session: true, confirm: true, description, metadata }, { idempotencyKey });
+      return { id: intent.id, status: intent.status, amountReceived: Number(intent.amount_received ?? 0) };
     }
   });
 }

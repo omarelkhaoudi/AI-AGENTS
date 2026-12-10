@@ -3236,6 +3236,24 @@ saasBody.addEventListener("click", async (event) => {
       await postJson(`/api/saas/clients/${encodeURIComponent(button.dataset.slug)}/suspend`, {});
       showToast(`${button.dataset.name} suspendue.`);
     }
+    if (action === "cycle") {
+      if (button.dataset.cycle === "annuel") {
+        if (!globalThis.confirm?.(`Repasser ${button.dataset.name} en facturation mensuelle ? L'année déjà facturée reste acquise : les factures mensuelles reprennent après elle.`)) {
+          button.disabled = false;
+          return;
+        }
+        await postJson(`/api/saas/clients/${encodeURIComponent(button.dataset.slug)}/cycle`, { cycle: "mensuel" });
+        showToast(`${button.dataset.name} : facturation mensuelle.`);
+      } else {
+        const yearly = globalThis.prompt?.(`Prix annuel HT de ${button.dataset.name}, en DH (douze mois au prix mensuel : ${Number(button.dataset.monthly) * 12}) :`, String(Number(button.dataset.monthly) * 12));
+        if (!yearly) {
+          button.disabled = false;
+          return;
+        }
+        await postJson(`/api/saas/clients/${encodeURIComponent(button.dataset.slug)}/cycle`, { cycle: "annuel", yearlyPriceHt: yearly.trim() });
+        showToast(`${button.dataset.name} : facturation annuelle. Sa facture de l'année est à émettre.`);
+      }
+    }
     if (action === "prepare") {
       const { prepared } = await postJson("/api/saas/prepare", {});
       showToast(prepared.length > 0 ? `${prepared.length} facture(s) du mois préparée(s).` : "Toutes les factures du mois sont déjà préparées.");
@@ -3260,6 +3278,27 @@ saasBody.addEventListener("click", async (event) => {
       const paid = await postJson(`${saasInvoiceUrl(button)}/paid`, { paidOn: day.trim() });
       showToast(paid.portal?.changed ? "Paiement noté : l'entreprise est de nouveau active sur le portail." : "Paiement noté.");
     }
+    if (action === "card-link-save") {
+      const made = await postJson(`${saasInvoiceUrl(button)}/payment-link`, { saveCard: true });
+      await globalThis.navigator?.clipboard?.writeText(made.url);
+      showToast(`Lien copié${made.testMode ? " (mode test Stripe)" : ""} : la page de paiement demande aussi au client s'il accepte que sa carte soit gardée pour les prochaines factures.`);
+    }
+    if (action === "charge-card") {
+      if (!globalThis.confirm?.(`Prélever ${button.dataset.amount} sur la carte que ${button.dataset.name} a accepté de garder, pour la facture n° ${button.dataset.number} ?`)) {
+        button.disabled = false;
+        return;
+      }
+      await postJson(`${saasInvoiceUrl(button)}/charge-card`, {});
+      showToast(`Facture n° ${button.dataset.number} payée par la carte gardée.`);
+    }
+    if (action === "forget-card") {
+      if (!globalThis.confirm?.(`Oublier la carte gardée de ${button.dataset.name} ? Ses prochaines factures se régleront par virement ou par lien.`)) {
+        button.disabled = false;
+        return;
+      }
+      await postJson(`/api/saas/clients/${encodeURIComponent(button.dataset.slug)}/forget-card`, {});
+      showToast("Carte oubliée ici. Pour l'effacer aussi chez Stripe, supprimez-la dans votre tableau de bord Stripe.");
+    }
     if (action === "card-link") {
       const made = button.dataset.url ? { url: button.dataset.url } : await postJson(`${saasInvoiceUrl(button)}/payment-link`, {});
       await globalThis.navigator?.clipboard?.writeText(made.url);
@@ -3269,6 +3308,10 @@ saasBody.addEventListener("click", async (event) => {
       await globalThis.navigator?.clipboard?.writeText(button.dataset.text);
       await postJson(`${saasInvoiceUrl(button)}/reminder`, { step: button.dataset.step });
       showToast("Relance copiée : collez-la dans l'e-mail ou le WhatsApp du client.");
+    }
+    if (action === "copy-text") {
+      await globalThis.navigator?.clipboard?.writeText(button.dataset.text);
+      showToast("Message copié : envoyez-le vous-même à l'entreprise.");
     }
     if (action === "copy-command") {
       await globalThis.navigator?.clipboard?.writeText(button.dataset.text);
@@ -3367,7 +3410,7 @@ function renderSaas(overview, { portalLinked = false, cardPayments = null } = {}
     overview.toIssue.length > 0
       ? overview.toIssue.map((entry) => `
         <article class="rule-card">
-          <p><strong>${escapeHtml(entry.name)}</strong> : abonnement ${escapeHtml(entry.plan)}, ${escapeHtml(entry.month)}, ${escapeHtml(formatDh(entry.totalHt))} HT (${escapeHtml(formatDh(entry.totalTtc))} TTC)</p>
+          <p><strong>${escapeHtml(entry.name)}</strong> : ${entry.cycle === "annuel" ? "abonnement annuel" : entry.cycle === "complement" ? "compléments à l'abonnement annuel" : "abonnement"} ${escapeHtml(entry.plan)}, ${entry.cycle === "annuel" ? "douze mois à partir de " : ""}${escapeHtml(entry.month)}, ${escapeHtml(formatDh(entry.totalHt))} HT (${escapeHtml(formatDh(entry.totalTtc))} TTC)</p>
           <div class="flex gap-2"><button type="button" data-saas-action="issue" ${data(entry)}>${icon("check")}Voir le numéro et émettre</button></div>
         </article>`).join("")
       : `<p class="muted">Rien à émettre. <button type="button" class="secondary" data-saas-action="prepare">${icon("refresh")}Préparer les factures du mois</button></p>`));
@@ -3379,6 +3422,8 @@ function renderSaas(overview, { portalLinked = false, cardPayments = null } = {}
           <p><strong>${escapeHtml(invoice.name)}</strong> : facture n° ${escapeHtml(invoice.number)} du ${formatIsoDay(invoice.date)}, ${escapeHtml(invoice.month)}, ${escapeHtml(formatDh(invoice.totalTtc))} TTC · ${invoice.daysLate > 0 ? `<strong>${invoice.daysLate} jour(s) de retard</strong>` : `à payer avant le ${formatIsoDay(invoice.dueDate)}`}${invoice.remindersSent.length > 0 ? ` · relancée ${invoice.remindersSent.map((day) => `J+${day}`).join(", ")}` : ""}</p>
           <div class="flex flex-wrap gap-2">
             <button type="button" data-saas-action="paid" ${data(invoice)}>${icon("check")}Virement reçu</button>
+            ${cardPayments && invoice.cardSaved ? `<button type="button" data-saas-action="charge-card" data-name="${escapeHtml(invoice.name)}" data-number="${escapeHtml(invoice.number)}" data-amount="${escapeHtml(formatDh(invoice.totalTtc))} TTC" ${data(invoice)}>${icon("check")}Prélever la carte gardée</button>` : ""}
+            ${cardPayments && !invoice.cardSaved && !invoice.paymentUrl ? `<button type="button" class="secondary" data-saas-action="card-link-save" ${data(invoice)}>${icon("link")}Lien de paiement qui propose de garder la carte</button>` : ""}
             ${cardPayments ? `<button type="button" class="secondary" data-saas-action="card-link" ${invoice.paymentUrl ? `data-url="${escapeHtml(invoice.paymentUrl)}"` : ""} ${data(invoice)}>${icon("link")}${invoice.paymentUrl ? "Copier le lien de paiement par carte" : "Lien de paiement par carte"}${cardPayments.testMode ? " (test)" : ""}</button>` : ""}
             ${invoice.reminderDue !== null ? `<button type="button" class="secondary" data-saas-action="copy-reminder" data-step="${invoice.reminderDue}" data-text="${escapeHtml(invoice.reminderText)}" ${data(invoice)}>${icon("send")}Copier la relance J+${invoice.reminderDue}</button>` : ""}
           </div>
@@ -3397,9 +3442,18 @@ function renderSaas(overview, { portalLinked = false, cardPayments = null } = {}
         </article>`).join("")));
   }
 
+  if ((overview.renewals ?? []).length > 0) {
+    sections.push(improvementSection("Abonnements annuels à renouveler", "L'année payée se termine. La facture des douze mois suivants se prépare seule le mois d'après ; prévenez l'entreprise avant.",
+      overview.renewals.map((entry) => `
+        <article class="rule-card">
+          <p><strong>${escapeHtml(entry.name)}</strong> : payé jusqu'à fin ${escapeHtml(entry.untilLabel)}, renouvellement à ${escapeHtml(formatDh(entry.yearlyPriceHt))} HT.</p>
+          <div class="flex gap-2"><button type="button" class="secondary" data-saas-action="copy-text" data-text="${escapeHtml(entry.text)}">${icon("link")}Copier le message à lui envoyer</button></div>
+        </article>`).join("")));
+  }
+
   sections.push(improvementSection("Entreprises clientes", "Le nom légal et l'adresse du siège sont ceux imprimés sur leurs factures.",
     overview.clients.length > 0
-      ? table(["Entreprise", "Identifiant", "Offre", "Prix HT / mois", "Depuis", "Statut", "Impayé TTC"], overview.clients.map((client) => `<tr><td>${escapeHtml(client.name)}</td><td>${escapeHtml(client.slug)}</td><td>${escapeHtml(client.planLabel)}</td><td class="num">${escapeHtml(formatDh(client.priceHt))}</td><td>${formatIsoDay(client.since)}</td><td>${escapeHtml(client.status)}${client.source === "portail" ? " · portail" : ""}${client.missing?.length ? " · à compléter" : ""}</td><td class="num">${client.unpaidTtc > 0 ? escapeHtml(formatDh(client.unpaidTtc)) : "—"}</td></tr>`))
+      ? table(["Entreprise", "Identifiant", "Offre", "Prix HT", "Depuis", "Statut", "Impayé TTC"], overview.clients.map((client) => `<tr><td>${escapeHtml(client.name)}</td><td>${escapeHtml(client.slug)}</td><td>${escapeHtml(client.planLabel)}</td><td class="num">${client.cycle === "annuel" ? `${escapeHtml(formatDh(client.yearlyPriceHt))} / an${client.coveredUntil ? `<br><small>facturé jusqu'à ${escapeHtml(client.coveredUntil.split("-").reverse().join("/"))}</small>` : ""}` : `${escapeHtml(formatDh(client.priceHt))} / mois`}<br><button type="button" class="secondary" data-saas-action="cycle" data-slug="${escapeHtml(client.slug)}" data-name="${escapeHtml(client.name)}" data-cycle="${client.cycle}" data-monthly="${client.priceHt}">${client.cycle === "annuel" ? "Passer en mensuel" : "Passer en annuel"}</button>${client.cardSaved ? `<br><small>carte gardée chez Stripe</small> <button type="button" class="secondary" data-saas-action="forget-card" data-slug="${escapeHtml(client.slug)}" data-name="${escapeHtml(client.name)}">L'oublier</button>` : ""}</td><td>${formatIsoDay(client.since)}</td><td>${escapeHtml(client.status)}${client.source === "portail" ? " · portail" : ""}${client.missing?.length ? " · à compléter" : ""}</td><td class="num">${client.unpaidTtc > 0 ? escapeHtml(formatDh(client.unpaidTtc)) : "—"}</td></tr>`))
       : `<p class="muted">Aucune entreprise cliente pour l'instant.</p>`));
 
   sections.push(`

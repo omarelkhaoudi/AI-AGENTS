@@ -91,6 +91,23 @@ export function previousMonth(period) {
   return month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
 }
 
+// A company pays each month, or once for twelve months (cahier des charges
+// plateforme, section 11 : « facturation mensuelle, annuelle »).
+export const BILLING_CYCLES = Object.freeze({ mensuel: "mensuel", annuel: "annuel" });
+
+// « AAAA-MM » some months later.
+export function addMonths(period, months) {
+  const [year, month] = period.split("-").map(Number);
+  const index = year * 12 + (month - 1) + months;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
+}
+
+// The last month a company already paid for: the end of its latest annual
+// invoice; null when it has none.
+export function coveredUntil(invoices, slug) {
+  return invoices.filter((invoice) => invoice.slug === slug && invoice.cycle === "annuel" && invoice.coversUntil).map((invoice) => invoice.coversUntil).sort().at(-1) ?? null;
+}
+
 export function contractReference(slug) {
   return `ABO-${slug}`;
 }
@@ -250,6 +267,33 @@ function subscriptionBook(book, clock, overrides) {
       });
     },
 
+    // Monthly, or annual with the price of the twelve months. The yearly
+    // price is the direction's: with none given, twelve times the monthly
+    // one, and the history says so. A year already invoiced stays paid for:
+    // going back to monthly starts after it.
+    async setCycle(slug, { cycle, yearlyPriceHt, by = "direction" } = {}) {
+      if (!Object.hasOwn(BILLING_CYCLES, cycle)) {
+        throw new SubscriptionError("Facturation : mensuel ou annuel.", "SUBSCRIPTION_CYCLE_UNKNOWN");
+      }
+      return book.change((state) => {
+        const client = findClient(state, slug);
+        if (cycle === "mensuel") {
+          const until = coveredUntil(state.invoices, client.slug);
+          Object.assign(client, { cycle: "mensuel", yearlyPriceHt: null });
+          client.history.push({ at: clock().toISOString(), by: text(by), change: `facturation mensuelle${until && until >= today().slice(0, 7) ? `, à partir de ${monthLabel(addMonths(until, 1))} (année déjà facturée jusqu'à ${monthLabel(until)})` : ""}` });
+          return Object.freeze({ ...client });
+        }
+        const given = yearlyPriceHt !== undefined && yearlyPriceHt !== null && text(yearlyPriceHt) !== "";
+        const yearly = given ? Number(String(yearlyPriceHt).replace(/\s/g, "").replace(",", ".")) : roundMoney(client.priceHt * 12);
+        if (!(yearly > 0) || yearly > 12_000_000) {
+          throw new SubscriptionError("Le prix annuel HT doit être un montant en dirhams supérieur à zéro.", "SUBSCRIPTION_PRICE_INVALID");
+        }
+        Object.assign(client, { cycle: "annuel", yearlyPriceHt: roundMoney(yearly) });
+        client.history.push({ at: clock().toISOString(), by: text(by), change: `facturation annuelle à ${client.yearlyPriceHt} DH HT par an${given ? "" : " (douze fois le prix mensuel, aucun prix annuel donné)"}` });
+        return Object.freeze({ ...client });
+      });
+    },
+
     async changePlan(slug, { plan, priceHt, by = "direction" }) {
       const chosen = planOf(plan);
       return book.change((state) => {
@@ -297,7 +341,22 @@ function subscriptionBook(book, clock, overrides) {
           // And the prorata of an offer moved up to the month before.
           const prorata = (client.prorata ?? []).filter((entry) => entry.month === previousMonth(period));
           const prorataHt = roundMoney(prorata.reduce((sum, entry) => sum + entry.mad, 0));
-          const invoice = { slug: client.slug, period, plan: client.plan, subscriptionHt: roundMoney(client.priceHt), packs, packsHt, prorata, prorataHt, ...amountsOf(client.priceHt + packsHt + prorataHt), status: "a_emettre", preparedAt: clock().toISOString(), reminders: [] };
+          // A year already invoiced covers this month: only what was added to
+          // it (packs, prorata) is invoiced, and nothing when there is none.
+          const until = coveredUntil(state.invoices, client.slug);
+          const covered = until !== null && until >= period;
+          const annual = !covered && client.cycle === "annuel" && client.yearlyPriceHt > 0;
+          if (covered && packsHt + prorataHt === 0) {
+            continue;
+          }
+          const subscriptionHt = covered ? 0 : roundMoney(annual ? client.yearlyPriceHt : client.priceHt);
+          const invoice = {
+            slug: client.slug, period, plan: client.plan, subscriptionHt, packs, packsHt, prorata, prorataHt, ...amountsOf(subscriptionHt + packsHt + prorataHt),
+            // annuel: the twelve months from this one; complement: additions to a year already paid.
+            cycle: annual ? "annuel" : covered ? "complement" : "mensuel",
+            ...(annual ? { coversUntil: addMonths(period, 11) } : {}),
+            status: "a_emettre", preparedAt: clock().toISOString(), reminders: []
+          };
           state.invoices.push(invoice);
           prepared.push(Object.freeze({ ...invoice }));
         }
@@ -359,6 +418,25 @@ function subscriptionBook(book, clock, overrides) {
     },
 
     // A reminder written by the direction (sent by e-mail or WhatsApp by hand).
+    // The payer agreed, on Stripe's page, that its card be kept for the
+    // invoices to come: only Stripe's name for that customer is kept here,
+    // never a card number. Empty: forgotten.
+    async setCard(slug, { customerId = "", by = "direction" } = {}) {
+      return book.change((state) => {
+        const client = findClient(state, slug);
+        const id = text(customerId);
+        if (id && !/^cus_[A-Za-z0-9_]{3,80}$/.test(id)) {
+          throw new SubscriptionError("Identifiant de client Stripe illisible.", "SUBSCRIPTION_CARD_INVALID");
+        }
+        if ((client.card?.customerId ?? "") === id) {
+          return Object.freeze({ ...client });
+        }
+        client.card = id ? { customerId: id, since: today() } : null;
+        client.history.push({ at: clock().toISOString(), by: text(by), change: id ? "carte gardée chez Stripe pour les prochaines factures" : "carte oubliée" });
+        return Object.freeze({ ...client });
+      });
+    },
+
     async noteReminder(slug, period, { step, by = "direction" }) {
       return book.change((state) => {
         const invoice = findInvoice(state, slug, period);
@@ -389,13 +467,15 @@ export function invoiceDocument({ client, invoice, number, date, dueDays }) {
     object: "Abonnement au cockpit Director IA",
     subscriptionReference: contractReference(client.slug),
     client: { name: client.name, address: client.address },
-    items: [{
-      designation: `Abonnement Director IA, offre ${plan?.label ?? invoice.plan}, ${monthLabel(invoice.period)}`,
-      unit: "Mois",
+    items: [...(invoice.cycle === "complement" ? [] : [{
+      designation: invoice.cycle === "annuel"
+        ? `Abonnement Director IA, offre ${plan?.label ?? invoice.plan}, douze mois de ${monthLabel(invoice.period)} à ${monthLabel(invoice.coversUntil)}`
+        : `Abonnement Director IA, offre ${plan?.label ?? invoice.plan}, ${monthLabel(invoice.period)}`,
+      unit: invoice.cycle === "annuel" ? "An" : "Mois",
       quantity: 1,
       unitPriceHt: invoice.subscriptionHt ?? invoice.totalHt,
       amountHt: invoice.subscriptionHt ?? invoice.totalHt
-    },
+    }]),
     // Each offer moved up to the month before, for the days it was used.
     ...(invoice.prorata ?? []).map((entry) => ({
       designation: `Changement d'offre${entry.fromLabel && entry.toLabel ? ` ${entry.fromLabel} → ${entry.toLabel}` : ""}${entry.day ? `, du ${frenchDay(entry.day)}` : ""} à la fin de ${monthLabel(entry.month)} (prorata)`,
@@ -415,7 +495,7 @@ export function invoiceDocument({ client, invoice, number, date, dueDays }) {
     totals: { totalHt: invoice.totalHt, tva: invoice.tva, totalTtc: invoice.totalTtc },
     payment: {
       method: "virement bancaire",
-      terms: `Abonnement mensuel, payable à réception de la facture et au plus tard le ${frenchDay(due)}.`
+      terms: `Abonnement ${invoice.cycle === "annuel" || invoice.cycle === "complement" ? "annuel" : "mensuel"}, payable à réception de la facture et au plus tard le ${frenchDay(due)}.`
     },
     ...(client.ice ? { note: `ICE du client : ${client.ice}` } : {})
   });
@@ -425,7 +505,8 @@ export function subscriptionOverview(state, today, settings = DEFAULT_SUBSCRIPTI
   const clientOf = (slug) => state.clients.find((client) => client.slug === slug);
   const active = state.clients.filter((client) => client.status === "actif");
   const byPlan = Object.fromEntries(Object.keys(PLANS).map((id) => [id, active.filter((client) => client.plan === id).length]));
-  const monthlyHt = roundMoney(active.reduce((sum, client) => sum + client.priceHt, 0));
+  // What the active companies bring each month: an annual one, a twelfth of its year.
+  const monthlyHt = roundMoney(active.reduce((sum, client) => sum + (client.cycle === "annuel" && client.yearlyPriceHt > 0 ? client.yearlyPriceHt / 12 : client.priceHt), 0));
   const unpaid = state.invoices
     .filter((invoice) => invoice.status === "emise")
     .map((invoice) => {
@@ -438,6 +519,7 @@ export function subscriptionOverview(state, today, settings = DEFAULT_SUBSCRIPTI
         reminderDue: due.length > 0 ? Math.max(...due) : null,
         reminderText: reminderText({ client, invoice, late }),
         paymentUrl: invoice.paymentLink?.url ?? null,
+        cardSaved: Boolean(client?.card?.customerId),
         remindersSent: invoice.reminders.map((entry) => entry.step)
       });
     })
@@ -451,6 +533,8 @@ export function subscriptionOverview(state, today, settings = DEFAULT_SUBSCRIPTI
     clients: Object.freeze(state.clients.map((client) => Object.freeze({
       slug: client.slug, name: client.name, address: client.address, ice: client.ice, email: client.email,
       plan: client.plan, planLabel: client.offerLabel || (PLANS[client.plan]?.label ?? client.plan), priceHt: client.priceHt, since: client.since, status: client.status,
+      cardSaved: Boolean(client.card?.customerId),
+      cycle: client.cycle === "annuel" ? "annuel" : "mensuel", yearlyPriceHt: client.cycle === "annuel" ? client.yearlyPriceHt ?? null : null, coveredUntil: coveredUntil(state.invoices, client.slug),
       // Come from the portal, and what its invoice still needs.
       source: client.source ?? "manuel", missing: Object.freeze(missingDetails(client)),
       unpaidTtc: roundMoney(unpaid.filter((invoice) => invoice.slug === client.slug).reduce((sum, invoice) => sum + invoice.totalTtc, 0))
@@ -462,9 +546,15 @@ export function subscriptionOverview(state, today, settings = DEFAULT_SUBSCRIPTI
     unpaidTtc: roundMoney(unpaid.reduce((sum, invoice) => sum + invoice.totalTtc, 0)),
     lateTtc: roundMoney(unpaid.filter((invoice) => invoice.daysLate > 0).reduce((sum, invoice) => sum + invoice.totalTtc, 0)),
     toIssue: Object.freeze(state.invoices.filter((invoice) => invoice.status === "a_emettre").map((invoice) => Object.freeze({
-      slug: invoice.slug, name: clientOf(invoice.slug)?.name ?? invoice.slug, period: invoice.period, month: monthLabel(invoice.period), plan: PLANS[invoice.plan]?.label ?? invoice.plan, totalHt: invoice.totalHt, totalTtc: invoice.totalTtc
+      slug: invoice.slug, name: clientOf(invoice.slug)?.name ?? invoice.slug, period: invoice.period, month: monthLabel(invoice.period), cycle: invoice.cycle ?? "mensuel", coversUntil: invoice.coversUntil ?? null, plan: PLANS[invoice.plan]?.label ?? invoice.plan, totalHt: invoice.totalHt, totalTtc: invoice.totalTtc
     }))),
     unpaid: Object.freeze(unpaid),
+    // A year that ends this month or the next: its renewal is prepared on its
+    // own the month after its last one, and the company is told before.
+    renewals: Object.freeze(active.filter((client) => client.cycle === "annuel").map((client) => ({ client, until: coveredUntil(state.invoices, client.slug) })).filter(({ until }) => until && until >= today.slice(0, 7) && until <= addMonths(today.slice(0, 7), 1)).map(({ client, until }) => Object.freeze({
+      slug: client.slug, name: client.name, email: client.email, until, untilLabel: monthLabel(until), renewsOn: addMonths(until, 1), yearlyPriceHt: client.yearlyPriceHt,
+      text: `Bonjour, l'abonnement annuel Director IA de ${client.name} est payé jusqu'à fin ${monthLabel(until)}. Il se renouvelle pour douze mois en ${monthLabel(addMonths(until, 1))}, au prix de ${client.yearlyPriceHt} DH HT ; la facture vous sera envoyée à cette date. Pour passer en mensuel ou changer d'offre, dites-le-nous avant. Cordialement, H-KIDS.`
+    }))),
     toSuspend: Object.freeze(toSuspend),
     paidRecently: Object.freeze(state.invoices.filter((invoice) => invoice.status === "payee" && invoice.paidOn > addDays(today, -60)).sort((a, b) => b.paidOn.localeCompare(a.paidOn)).slice(0, 20).map((invoice) => Object.freeze({
       slug: invoice.slug, name: clientOf(invoice.slug)?.name ?? invoice.slug, month: monthLabel(invoice.period), number: invoice.number, totalTtc: invoice.totalTtc, paidOn: invoice.paidOn

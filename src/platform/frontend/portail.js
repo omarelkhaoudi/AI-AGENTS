@@ -569,7 +569,8 @@ async function loadOffer(slug) {
       const cost = offer.proratedMad > 0
         ? `Le reste du mois coûte ${offer.proratedMad.toLocaleString("fr-FR", { minimumFractionDigits: 2 })} DH HT (différence de prix au prorata des jours), ajouté à votre prochaine facture.`
         : offer.lower ? "Le nouveau prix s'applique à partir de la prochaine facture, sans remboursement du mois en cours." : "Rien n'est facturé en plus ce mois-ci.";
-      if (!confirm(`Passer à l'offre ${offer.label} maintenant ?\n\n${cost}\n\nLe cockpit reçoit ses nouvelles limites dans les minutes qui suivent ; les données sont gardées.`)) {
+      const toAdjust = (offer.adjustments ?? []).length > 0 ? `\n\nÀ ajuster après le changement :\n${offer.adjustments.map((line) => `- ${line}`).join("\n")}` : "";
+      if (!confirm(`Passer à l'offre ${offer.label} maintenant ?\n\n${cost}${toAdjust}\n\nLe cockpit reçoit ses nouvelles limites dans les minutes qui suivent ; les données sont gardées.`)) {
         return;
       }
       try {

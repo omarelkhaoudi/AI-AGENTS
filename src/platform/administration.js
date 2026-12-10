@@ -1,7 +1,7 @@
 import { AccountError, normalizeEmail } from "./accounts.js";
 import { COMPANY_STATUSES } from "./companies.js";
 import { AGENT_SCOPES, createOfferService } from "./offers.js";
-import { JOB_KINDS, createProvisioningService } from "./provisioning.js";
+import { JOB_KINDS, createProvisioningService, offerAdjustments } from "./provisioning.js";
 
 // The offer of a company, for its direction, and the platform's own
 // administration (cahier des charges plateforme, sections 11 and 12, screens 9
@@ -119,7 +119,9 @@ export function createAdministration({ store, clock = () => new Date(), adminEma
         offers: (await offers.list({ openOnly: true })).sort((left, right) => left.position - right.position).map((entry) => ({
           ...offerDetail(entry),
           proratedMad: prorataOf({ fromPrice: offer?.priceMad, toPrice: entry.priceMad, status: company.status, now: clock() }),
-          lower: Number(entry.priceMad) > 0 && Number(offer?.priceMad) > 0 && Number(entry.priceMad) < Number(offer.priceMad)
+          lower: Number(entry.priceMad) > 0 && Number(offer?.priceMad) > 0 && Number(entry.priceMad) < Number(offer.priceMad),
+          // What the company would have to adjust, said before it accepts.
+          adjustments: entry.id === offer?.id ? [] : offerAdjustments({ from: offer, to: entry, members: used.members, invited: used.invited })
         })),
         canSwitch: ["trial", "active", "payment_pending"].includes(company.status),
         requests,

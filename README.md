@@ -1140,6 +1140,38 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
 - La validité des devis et la remise maximale restent dans **Règles
   commerciales** (vue Amélioration).
 
+### Abonnements : année payée d'avance, renouvellement, carte gardée, baisse d'offre
+
+Cahier des charges plateforme, section 11 et Lot 2 (« facturation mensuelle,
+annuelle », « gestion automatique des renouvellements », « évolutions
+d'offre »). Tout se passe dans l'écran Abonnements du cockpit qui vend la
+plateforme, sauf la baisse d'offre, qui est au portail.
+
+- **Facturation annuelle** : la direction passe une entreprise en annuel et
+  donne le prix de l'année (sans prix donné : douze fois le prix mensuel, et
+  l'historique le dit). Une seule facture couvre douze mois ; aucune autre
+  n'est préparée pendant cette année, sauf pour ce qui s'y ajoute (pack IA,
+  prorata d'une montée d'offre), facturé seul. Repasser en mensuel ne
+  rembourse rien : les factures mensuelles reprennent après l'année payée.
+- **Renouvellement** : le mois qui suit la fin de l'année, la facture des douze
+  mois suivants se prépare seule. Un mois avant, l'écran liste l'entreprise
+  avec le message à lui envoyer. Comme toute facture, elle reste à émettre par
+  la direction.
+- **Carte gardée** : un lien de paiement peut proposer au client de garder sa
+  carte chez Stripe. Le cockpit ne garde que l'identifiant du client chez
+  Stripe, jamais un numéro de carte. Sur une facture émise, la direction
+  clique « Prélever la carte gardée » : rien n'est prélevé sans ce clic. La
+  facture n'est marquée payée que si Stripe répond « succeeded » au montant
+  exact ; une carte refusée ou à confirmer par son porteur la laisse impayée.
+- **Baisse d'offre** : le portail dit, avant que la direction accepte, tout ce
+  que la nouvelle offre demande d'ajuster (accès en trop, invitations en
+  attente, modules qui se ferment, agents, budget IA, stockage). Rien n'est
+  supprimé (`offerAdjustments`, `src/platform/provisioning.js`).
+
+À savoir : le prix annuel est fixé à la main et ne suit pas un changement
+d'offre fait au portail ; le revoir à ce moment-là. Rien de ceci n'a été
+essayé avec le vrai Stripe.
+
 ### Prix HT ou TTC, langue du menu
 
 Cahier des charges plateforme, section 4 (« prix HT ou TTC », « langue de

@@ -56,7 +56,7 @@ test("every specialised agent is offered exactly the read tools its role is gran
 test("the Director delegates to Finance, which reads its own data through the checked tools", async (t) => {
   const client = modelPlaying([
     { when: (p) => isDirector(p) && !hasToolOutput(p), then: () => call("deleguer_a_un_agent", { agent: "finance", mission: "Qu'est-ce qu'on doit encaisser cette semaine ?" }, "d1") },
-    { when: (p) => isAgent("Administration / Finance")(p) && !hasToolOutput(p), then: () => call("get_pending_payments", {}, "f1") },
+    { when: (p) => isAgent("Administration / Finance")(p) && !hasToolOutput(p), then: () => call("get_revenue_summary", {}, "f1") },
     { when: isAgent("Administration / Finance"), then: () => say("À encaisser : Demo Client Atlas, 12000 MAD, en retard de 2 jours. Brouillon de relance : Bonjour Madame…") },
     { when: isDirector, then: () => say("Finance : 12000 MAD à encaisser, en retard. Relance prête.") }
   ]);
@@ -68,14 +68,14 @@ test("the Director delegates to Finance, which reads its own data through the ch
   assert.equal(response.statusCode, 200, response.body);
   assert.equal(body.agentRuns.length, 1);
   assert.equal(body.agentRuns[0].agent, "finance");
-  assert.deepEqual(body.agentRuns[0].tools, ["get_pending_payments"]);
+  assert.deepEqual(body.agentRuns[0].tools, ["get_revenue_summary"]);
   assert.match(body.reply, /12000 MAD/);
 
   // What the tool returned reached the agent: real data, not the model's guess.
   const financeTurn = client.calls.find((p) => isAgent("Administration / Finance")(p) && hasToolOutput(p));
   const toolOutput = JSON.parse(financeTurn.input.find((item) => item.type === "function_call_output").output);
   assert.equal(toolOutput.ok, true);
-  assert.ok(JSON.stringify(toolOutput.donnees).includes("payment-atlas-deposit"));
+  assert.equal(toolOutput.donnees.summary.totalsByCurrency.MAD, 20500);
 
   // And the read is in the audit trail, under the finance agent.
   const events = await repository.listAuditEvents();

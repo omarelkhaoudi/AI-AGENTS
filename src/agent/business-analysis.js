@@ -137,6 +137,62 @@ function addDays(iso, days) {
 // The cash in hand today, what clients should pay over the next days and
 // when, what goes out at the pace of the last 30 days, and the balance day by
 // day: its end and its lowest point.
+// What clients owe (CDC section 8, « créances ») : for each purchase order of
+// the cockpit, the sale, what was invoiced on it, what was received (receipts
+// issued or cash recorded, whichever says more) and what remains to collect.
+// What is due now is what the cockpit can tell without a due date: an invoice
+// issued and not paid, and everything left on an order delivered and
+// installed. An order whose amount cannot be read is listed apart.
+export function receivables(orders, entries) {
+  const lines = [];
+  const unread = [];
+  for (const order of orders) {
+    if (!Number.isFinite(order.totalTtc)) {
+      unread.push(order.number);
+      continue;
+    }
+    const paid = paidOn(order, entries);
+    const owed = roundMoney(Math.max(0, order.totalTtc - paid));
+    if (owed <= 0.01) {
+      continue;
+    }
+    const invoiced = roundMoney(order.invoiced ?? 0);
+    const invoicedUnpaid = roundMoney(Math.max(0, Math.min(order.totalTtc, invoiced) - paid));
+    const due = order.finished ? owed : invoicedUnpaid;
+    lines.push(Object.freeze({
+      order: order.number,
+      quote: order.quoteNumber ?? null,
+      client: order.client,
+      object: order.object ?? "",
+      total: order.totalTtc,
+      invoiced,
+      invoices: order.invoices ?? [],
+      paid,
+      owed,
+      due,
+      notInvoiced: roundMoney(Math.max(0, order.totalTtc - Math.max(invoiced, paid))),
+      finished: order.finished === true,
+      status: order.status ?? ""
+    }));
+  }
+  lines.sort((a, b) => b.due - a.due || b.owed - a.owed);
+  const byClient = new Map();
+  for (const line of lines) {
+    const client = byClient.get(line.client) ?? { client: line.client, owed: 0, due: 0, orders: [] };
+    client.owed = roundMoney(client.owed + line.owed);
+    client.due = roundMoney(client.due + line.due);
+    client.orders.push(line.order);
+    byClient.set(line.client, client);
+  }
+  return Object.freeze({
+    lines: Object.freeze(lines),
+    byClient: Object.freeze([...byClient.values()].sort((a, b) => b.owed - a.owed)),
+    owed: roundMoney(lines.reduce((sum, line) => sum + line.owed, 0)),
+    due: roundMoney(lines.reduce((sum, line) => sum + line.due, 0)),
+    unread: Object.freeze(unread)
+  });
+}
+
 export function cashForecast(orders, entries, { today, days = 15, pastDays = 30 }) {
   const start = isoDay(today);
   const end = addDays(start, days);

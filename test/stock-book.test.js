@@ -93,8 +93,8 @@ test("Achats keeps the register; Production only reads it and notes what it take
   const stock = createMemoryStockBook({ clock });
   const logged = [];
   const books = { stock, team: { log: async (entry) => logged.push(entry) } };
-  assert.deepEqual(stockTools({ books }, "purchasing").map((entry) => entry.tool.name), ["registre_stock", "matiere_stock", "mouvement_stock", "annuler_mouvement_stock"]);
-  assert.deepEqual(stockTools({ books }, "production").map((entry) => entry.tool.name), ["registre_stock", "mouvement_stock"]);
+  assert.deepEqual(stockTools({ books }, "purchasing").map((entry) => entry.tool.name), ["registre_stock", "besoins_matieres", "matiere_stock", "mouvement_stock", "annuler_mouvement_stock"]);
+  assert.deepEqual(stockTools({ books }, "production").map((entry) => entry.tool.name), ["registre_stock", "besoins_matieres", "mouvement_stock"]);
   assert.deepEqual(stockTools({ books }, "commercial"), []);
 
   assert.match((await runStockTool("registre_stock", {}, { books }, "purchasing")).info, /registre de stock est vide/);

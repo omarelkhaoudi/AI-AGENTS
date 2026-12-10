@@ -1,5 +1,5 @@
 import { CASH_CATEGORIES } from "./cash-book.js";
-import { STANDARD_PLAN_LABEL, cashForecast, orderMargins } from "./business-analysis.js";
+import { STANDARD_PLAN_LABEL, cashForecast, orderMargins, receivables } from "./business-analysis.js";
 import { frenchDay, isoDay } from "./sales-book.js";
 
 // The Director's and Finance's analysis tools (CDC 10.D), on the workshop
@@ -34,17 +34,25 @@ export const FORECAST_TOOL = Object.freeze({
   }
 });
 
-export const ANALYSIS_TOOL_NAMES = Object.freeze([MARGINS_TOOL.name, FORECAST_TOOL.name]);
+export const RECEIVABLES_TOOL = Object.freeze({
+  type: "function",
+  name: "creances",
+  description: "Les créances clients réelles : pour chaque bon de commande du cockpit, le montant de la vente, ce qui est facturé (numéros de factures), ce qui est reçu (reçus de paiement émis ou encaissements du journal de caisse) et ce qui reste à encaisser ; ce qui est dû dès maintenant (facture émise et non payée, solde d'une commande livrée et installée) ; le total par client. À lire pour « qui nous doit de l'argent », « combien reste-t-il à encaisser », une relance de paiement.",
+  parameters: { type: "object", additionalProperties: false, properties: {}, required: [] }
+});
+
+export const ANALYSIS_TOOL_NAMES = Object.freeze([MARGINS_TOOL.name, FORECAST_TOOL.name, RECEIVABLES_TOOL.name]);
 
 export function analysisTools(context) {
   return [
     { tool: MARGINS_TOOL, run: (args) => margins(args, context) },
-    { tool: FORECAST_TOOL, run: (args) => forecast(args, context) }
+    { tool: FORECAST_TOOL, run: (args) => forecast(args, context) },
+    { tool: RECEIVABLES_TOOL, run: () => owed(context) }
   ];
 }
 
 export async function runAnalysisTool(name, args, context) {
-  return name === MARGINS_TOOL.name ? margins(args, context) : forecast(args, context);
+  return name === MARGINS_TOOL.name ? margins(args, context) : name === RECEIVABLES_TOOL.name ? owed(context) : forecast(args, context);
 }
 
 async function sources({ books, workshop }) {
@@ -119,6 +127,38 @@ export async function forecast(args, context) {
     ...(result.firstNegative ? { alerte: `Trésorerie négative à partir du ${frenchDay(result.firstNegative)} si les encaissements n'arrivent pas plus tôt.` } : {}),
     ...(result.undated.length > 0 ? { non_comptes: `BC n° ${result.undated.join(", ")} : pas de date de livraison prévue au carnet (ou montant illisible), leur versement avant livraison n'est pas daté et n'est pas compté.` } : {}),
     hypotheses: `échéancier standard (${STANDARD_PLAN_LABEL.replace(/\.$/, "")}) pour chaque commande ; le dernier versement n'est compté qu'une fois la commande installée ; les dépenses suivent le rythme récent. C'est une prévision, pas un engagement : un client qui paie en retard ou une grosse dépense prévue la change.`
+  };
+}
+
+export async function owed(context) {
+  const data = await sources(context);
+  if (!data) {
+    return { ok: false, erreur: "Le carnet d'atelier ou le journal de caisse n'est pas disponible : je n'ai pas l'information." };
+  }
+  const result = receivables(data.orders, data.entries);
+  const source = "bons de commande, factures et reçus du cockpit, journal de caisse (données réelles)";
+  if (data.orders.length === 0) {
+    return { ok: true, source, info: "Aucun bon de commande n'a été émis dans le cockpit : aucune créance à suivre." };
+  }
+  if (result.lines.length === 0) {
+    return { ok: true, source, info: "Rien ne reste à encaisser sur les bons de commande du cockpit.", ...(result.unread.length > 0 ? { montant_illisible: `BC n° ${result.unread.join(", ")}` } : {}) };
+  }
+  return {
+    ok: true,
+    source,
+    reste_a_encaisser: dh(result.owed),
+    dont_du_maintenant: dh(result.due),
+    par_client: result.byClient.map((client) => `${client.client} : ${dh(client.owed)}${client.due > 0 ? `, dont ${dh(client.due)} dus maintenant` : ""} (BC ${client.orders.join(", ")})`),
+    par_commande: result.lines.map((line) => [
+      `BC ${line.order} (${line.client}${line.object ? `, ${line.object}` : ""}) : vente ${dh(line.total)}`,
+      line.invoiced > 0 ? `facturé ${dh(line.invoiced)} (facture${line.invoices.length > 1 ? "s" : ""} n° ${line.invoices.join(", ")})` : "rien de facturé",
+      `reçu ${dh(line.paid)}`,
+      `reste ${dh(line.owed)}`,
+      line.due > 0 ? `dû maintenant ${dh(line.due)} (${line.finished ? "livrée et installée" : "facturé et non payé"})` : `rien d'exigible à ce jour (${line.status || "en fabrication"})`,
+      line.notInvoiced > 0 ? `pas encore facturé ${dh(line.notInvoiced)}` : ""
+    ].filter(Boolean).join(" ; ")),
+    ...(result.unread.length > 0 ? { montant_illisible: `BC n° ${result.unread.join(", ")} : montant de la vente illisible, non compté.` } : {}),
+    methode: "reçu = le plus grand des reçus de paiement émis et des encaissements du journal de caisse rattachés au BC ou à son devis. Dû maintenant = ce qui est facturé et non payé, ou tout le reste quand la commande est livrée et installée. Aucune date d'échéance n'est supposée ; une vente sans bon de commande dans le cockpit n'apparaît pas ici."
   };
 }
 

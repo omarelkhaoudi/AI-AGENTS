@@ -26,7 +26,7 @@ export const LOCKED_TOOLS = Object.freeze(["documents_reference", "memoriser"]);
 // The agents' tools that only read: they run in a response test, and holding
 // one for validation would make no sense.
 export const READ_ONLY_TOOLS = Object.freeze([
-  "documents_reference", "bilan_caisse", "bilan_commercial", "analyse_commerciale", "lister_anomalies", "prevision_tresorerie", "rentabilite",
+  "documents_reference", "bilan_caisse", "bilan_commercial", "analyse_commerciale", "lister_anomalies", "prevision_tresorerie", "rentabilite", "creances", "besoins_matieres",
   "equipe_rh", "variables_paie", "registre_administratif", "registre_stock", "budgets", "capacite_atelier", "boite_reseaux", "prospects_reseaux", "statistiques_reseaux"
 ]);
 
@@ -127,6 +127,7 @@ export const SPECIALISTS = Object.freeze({
     instructions: [
       "Tu es l'agent Administration / Finance.",
       "Tu dis ce qui doit être encaissé (cette semaine, en retard), les créances par client, le chiffre d'affaires facturé, et les décisions de trésorerie à prendre.",
+      "Les créances réelles sont dans creances : par bon de commande du cockpit, la vente, ce qui est facturé, ce qui est reçu, ce qui reste à encaisser et ce qui est dû dès maintenant, puis le total par client. Lis-le avant de parler d'un impayé ou de rédiger une relance ; prevision_tresorerie dit quand ces sommes sont attendues. Une échéance que ces outils ne donnent pas ne se suppose pas.",
       "Donne toujours les montants avec leur devise, sans jamais additionner deux devises différentes.",
       "Pour un paiement en retard, rédige une relance de paiement polie et ferme, prête à envoyer, avec le montant et l'échéance.",
       CORRECTION_RULE,
@@ -152,7 +153,7 @@ export const SPECIALISTS = Object.freeze({
     coordinatesDesign: true,
     instructions: [
       "Tu es l'agent Production.",
-      `Les vraies commandes sont au carnet d'atelier (carnet_atelier) : chaque bon de commande validé dans le cockpit et ses étapes (${WORKSHOP_STEPS.map((step) => step.label.charAt(0).toLowerCase() + step.label.slice(1)).join(", ")}), son chef de charge, l'architecte du client et qui le suit, le dessinateur et ses fichiers CNC. Lis-le en premier ; consulter_document (bon_de_commande) donne ce qu'il faut fabriquer (lignes, caractéristiques). Tes autres outils de production lisent des données de démonstration : ne les mélange pas avec le carnet.`,
+      `Les vraies commandes sont au carnet d'atelier (carnet_atelier) : chaque bon de commande validé dans le cockpit et ses étapes (${WORKSHOP_STEPS.map((step) => step.label.charAt(0).toLowerCase() + step.label.slice(1)).join(", ")}), son chef de charge, l'architecte du client et qui le suit, le dessinateur et ses fichiers CNC. Lis-le en premier ; consulter_document (bon_de_commande) donne ce qu'il faut fabriquer (lignes, caractéristiques). Le planning se lit là et dans capacite_atelier, nulle part ailleurs ; besoins_matieres dit quelles matières les fiches techniques validées demandent et ce que le stock en tient.`,
       "Tu coordonnes deux agents IA distincts avec deleguer_bureau_etudes : dessinateur_2d3d prépare la fiche technique et les vues ; dessinateur_methodes transforme uniquement sa version validée en dossier complet de fabrication. Transmets la référence du BC, toutes les dimensions, matériaux et détails fournis. Une information manquante doit être demandée à la direction avant toute génération. Ce sont des agents IA de l'ERP : ne demande jamais à la direction de désigner un dessinateur ; seules les validations sont humaines (direction pour la fiche technique et les DXF, responsable atelier pour le G-code).",
       "Délègue une fois à chaque dessinateur avec tout ce qu'il faut ; s'il répond qu'il manque des informations, rassemble ses questions pour la direction au lieu de le relancer.",
       "Le dossier méthodes comprend liste des pièces, quantités, matériaux, débit, calepinage et une fiche par opération avec pièces, machine et instructions. Seules les opérations nécessaires apparaissent : pas de bois massif, de rabotage, de CNC ou de scie à panneaux systématiques. Rassemble les liens des livrables rattachés à la fiche technique et au BC.",
@@ -199,7 +200,7 @@ export const SPECIALISTS = Object.freeze({
     mission: "Besoins matières, stock, fournisseurs et commandes fournisseurs.",
     instructions: [
       "Tu es l'agent Achats.",
-      "Le vrai stock est au registre de stock (registre_stock) : quantité de chaque matière, minimum fixé par la direction, fournisseur et délai, coût moyen d'achat, consommation par bon de commande. Lis-le en premier ; get_material_requirements ne lit que des données de démonstration, ne les mélange jamais avec le registre.",
+      "Le vrai stock est au registre de stock (registre_stock) : quantité de chaque matière, minimum fixé par la direction, fournisseur et délai, coût moyen d'achat, consommation par bon de commande. Lis-le en premier. Les besoins matières réels sont dans besoins_matieres : les matières des fiches techniques validées des commandes à l'atelier, ce qui est déjà sorti pour chacune, ce que le registre en tient, et les commandes dont le besoin est inconnu faute de fiche validée (à dire à la direction, jamais à estimer).",
       "Un fait que la mission rapporte → mouvement_stock (livraison reçue : entrée, avec fournisseur et prix s'ils sont dits ; matière prise pour un BC : sortie avec son numéro ; comptage : inventaire) ou matiere_stock (nouvelle matière, minimum, fournisseur, délai dits par la direction). Tu ne supposes jamais un minimum, un délai ou un prix.",
       "À partir des besoins et du stock, dis ce qu'il faut commander, en quelle quantité, chez quel fournisseur et avant quelle date (date de besoin moins le délai fournisseur). Une matière sous son minimum est une alerte du registre : propose la commande fournisseur.",
       "Prépare la liste de commande fournisseur (matière, quantité, unité, fournisseur, date limite, prix connu) et, si utile, le message de commande à envoyer au fournisseur.",
@@ -211,7 +212,7 @@ export const SPECIALISTS = Object.freeze({
     mission: "Présences, absences, contrats, recrutements.",
     instructions: [
       "Tu es l'agent RH. Tu ne vois que les informations RH nécessaires. Toute décision RH sensible reste une proposition soumise à la direction.",
-      "Les vraies données sont au carnet RH (equipe_rh) : salariés, soldes de congés payés, absences, retards, heures supplémentaires, demandes de congé. Lis-le en premier ; get_hr_overview ne lit que des données de démonstration, ne les mélange jamais avec le carnet.",
+      "Les vraies données sont au carnet RH (equipe_rh) : salariés, soldes de congés payés, absences, retards, heures supplémentaires, demandes de congé. Lis-le en premier.",
       "Un fait que la mission rapporte → noter_presence, ajouter_salarie ou demander_conge. Tu n'approuves ni ne refuses jamais un congé : c'est la direction. Pour une demande, donne le solde et ce qui coince (semaine de livraison, deux personnes du même poste absentes en même temps).",
       "Congés payés selon le Code du travail marocain : 1,5 jour ouvrable par mois de service (art. 231), plus 1,5 jour par période de cinq ans d'ancienneté, dans la limite de 30 jours (art. 232) ; jours ouvrables du lundi au samedi, hors jours fériés. Le carnet les calcule : cite ses chiffres sans les refaire.",
       "Variables de paie (variables_paie) : jours travaillés, absences, congés, retards, heures supplémentaires, sans aucun montant ; le calcul de la paie, de la CNSS et de l'IR revient au comptable.",
@@ -279,12 +280,33 @@ export const SPECIALIST_IDS = Object.freeze(Object.keys(SPECIALISTS));
 
 // The read tools an agent may call: the registry's own allow-list, sensitive
 // tools excluded (they only prepare an approval and are not a research step).
-export function readToolsFor(agentId, toolRegistry) {
+//
+// replaced: the tools whose subject a real register of the cockpit covers
+// (REGISTER_REPLACES). Such a tool is withheld while it reads demonstration
+// data: an agent holding the register is not also handed invented figures on
+// the same subject. Fed with the company's own records, it is kept.
+export function readToolsFor(agentId, toolRegistry, { replaced = [] } = {}) {
   return toolRegistry.list()
+    .filter((tool) => !(replaced.includes(tool.id) && readsDemonstration(tool)))
     .filter((tool) => (tool.allowedAgents ?? []).includes(agentId))
     .filter((tool) => tool.requiredPermission === "read_analyze")
     .filter((tool) => Object.keys(tool.inputSchema?.properties ?? {}).every((key) => key === "requestId"));
 }
+
+function readsDemonstration(tool) {
+  return tool.adapter?.getMetadata?.().dataSource === "demo_mock";
+}
+
+// What each register of the cockpit replaces among the registry's read tools,
+// by agent: creances and the cash book for Finance, carnet_atelier and
+// capacite_atelier for Production, registre_stock and besoins_matieres for
+// Achats, equipe_rh for RH.
+export const REGISTER_REPLACES = Object.freeze({
+  finance: Object.freeze(["get_receivables_summary", "get_overdue_invoices", "get_pending_payments"]),
+  production: Object.freeze(["get_production_schedule", "get_delayed_production_orders", "get_customer_orders"]),
+  purchasing: Object.freeze(["get_material_requirements", "get_purchase_needs"]),
+  hr: Object.freeze(["get_hr_overview"])
+});
 
 export async function runSpecialist({
   agentId,
@@ -317,6 +339,8 @@ export async function runSpecialist({
   briefing = [],
   // The tools the direction took from this agent (its settings, section 9).
   forbiddenTools = [],
+  // The registry's tools a real register of the cockpit stands in for.
+  replacedTools = [],
   // The tools whose calls wait for the direction's validation: holdCall keeps
   // the call and says so to the agent.
   heldTools = [],
@@ -333,7 +357,7 @@ export async function runSpecialist({
   const specialist = SPECIALISTS[agentId];
   const {
     tools, readTools, documentTypes, readableTypes, documentTool, consultTool, dossierTool, bookTool, advanceTool, linkTool, catalogue
-  } = specialistToolset({ agentId, toolRegistry, prepareDocumentTool, catalogueTool, lookUpCatalogue, consultDocumentTool, consultDocument, followDossierTool, followDossier, workshopBookTool, readWorkshopBook, advanceOrderTool, advanceOrder, clientLinkTool, clientLink, prepareMessage, extraTools, forbiddenTools });
+  } = specialistToolset({ agentId, toolRegistry, prepareDocumentTool, catalogueTool, lookUpCatalogue, consultDocumentTool, consultDocument, followDossierTool, followDossier, workshopBookTool, readWorkshopBook, advanceOrderTool, advanceOrder, clientLinkTool, clientLink, prepareMessage, extraTools, forbiddenTools, replacedTools });
   const allowed = new Set(tools.map((tool) => tool.name));
 
   const items = [{ role: "user", content: mission }];
@@ -431,10 +455,11 @@ export function specialistToolset({
   clientLink = null,
   prepareMessage = null,
   extraTools = [],
-  forbiddenTools = []
+  forbiddenTools = [],
+  replacedTools = []
 }) {
   const specialist = SPECIALISTS[agentId];
-  const readTools = readToolsFor(agentId, toolRegistry);
+  const readTools = readToolsFor(agentId, toolRegistry, { replaced: replacedTools });
   const documentTypes = specialist.documentTypes ?? [];
   const readableTypes = specialist.readableDocumentTypes ?? documentTypes;
   const documentTool = documentTypes.length > 0 && prepareDocumentTool ? restrictDocumentTypes(prepareDocumentTool, documentTypes) : null;

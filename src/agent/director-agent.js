@@ -7,7 +7,7 @@ import { HKIDS_FIXED_IDENTITY } from "../documents/hkids-template.js";
 import { parseReferenceImage } from "../documents/purchase-order.js";
 import { ChatAttachmentError, readAttachments } from "./chat-attachments.js";
 import { createCatalogueLoader, searchCatalogue } from "./catalogue.js";
-import { LOCKED_TOOLS, READ_ONLY_TOOLS, READ_TOOL_LABELS, SPECIALISTS, SPECIALIST_IDS, runSpecialist, specialistToolset } from "./agent-team.js";
+import { LOCKED_TOOLS, READ_ONLY_TOOLS, READ_TOOL_LABELS, REGISTER_REPLACES, SPECIALISTS, SPECIALIST_IDS, runSpecialist, specialistToolset } from "./agent-team.js";
 import { teamNote, tradeNote } from "./team-templates.js";
 import { draftWhatsAppMessage } from "./whatsapp.js";
 import { STEP_LABELS, createMemoryPlanStore } from "./plan-store.js";
@@ -41,7 +41,7 @@ import { createMemoryBudgetBook } from "./budget-book.js";
 import { BUDGET_TOOL_NAMES, DIRECTOR_BUDGET_TOOLS, budgetTools, runBudgetTool } from "./budget-tools.js";
 import { createMemoryCapacityBook } from "./workshop-capacity.js";
 import { CAPACITY_TOOL_NAMES, DIRECTOR_CAPACITY_TOOLS, capacityTools, runCapacityTool } from "./capacity-tools.js";
-import { ANALYSIS_TOOL_NAMES, FORECAST_TOOL, MARGINS_TOOL, analysisTools, runAnalysisTool } from "./analysis-tools.js";
+import { ANALYSIS_TOOL_NAMES, FORECAST_TOOL, MARGINS_TOOL, RECEIVABLES_TOOL, analysisTools, runAnalysisTool } from "./analysis-tools.js";
 import {
   ANOMALIES_TOOL,
   CASH_BALANCE_TOOL,
@@ -687,6 +687,7 @@ const TOOLS = Object.freeze([
   LIST_AUTOMATIONS_TOOL,
   MARGINS_TOOL,
   FORECAST_TOOL,
+  RECEIVABLES_TOOL,
   ...DIRECTOR_HR_TOOLS,
   ...ADMIN_TOOLS,
   ...CLIENT_TOOLS,
@@ -776,6 +777,7 @@ function instructions(today, briefing = []) {
     "",
     "Excel (« exporte-moi les devis du mois en Excel », « fais-moi un fichier Excel de la caisse ») : lis d'abord les données avec tes outils, puis exporter_excel avec ces lignes telles quelles. Le fichier s'affiche sous ta réponse avec un bouton « Télécharger » : dis-le, avec le nombre de lignes et le dossier où il est aussi rangé s'il est donné. Ne dis jamais que tu ne peux pas faire de fichier Excel.",
     "Comptable (« l'export pour le comptable », « les écritures de novembre ») : export_comptable. Dis le nombre d'écritures, si le débit égale le crédit et ce qui reste à compléter à la main, et rappelle que ce sont des comptes proposés, à valider par le comptable. Pour tout le mois en un fichier (écritures, ventes et TVA, caisse et justificatifs, variables de paie, PDF des pièces), la direction télécharge le pack dans Caisse → Pack du comptable.",
+    "Créances et matières (« qui nous doit de l'argent », « combien reste-t-il à encaisser », « que faut-il commander », « a-t-on la matière pour le BC 171 ») : creances ou besoins_matieres toi-même, ils lisent les registres réels du cockpit. Donne ce qu'ils disent, y compris ce qu'ils ne savent pas (commande sans fiche technique validée, matière absente du registre) : ne complète jamais par une estimation.",
     "Analyse (« quels produits sont les plus rentables », « quelle marge sur le BC 166 », « quelle trésorerie dans 15 jours », « peut-on payer le fournisseur la semaine prochaine ») : rentabilite ou prevision_tresorerie toi-même. Donne les chiffres tels que l'outil les calcule, avec sa méthode en une phrase et ce qui n'est pas mesuré (commandes sans dépense rattachée, livraisons non datées) : ne complète jamais avec une marge ou une date supposée. Pour améliorer la mesure, rappelle de noter le numéro du BC sur chaque achat de matière ou de sous-traitance.",
     "Équipe et RH : un fait annoncé (« Samir est absent aujourd'hui », « Youssef a fait 2 h de plus », « Karim a commencé le 03/03/2025 », « Samir veut ses congés du 01/12 au 05/12 ») → toi-même avec noter_presence, ajouter_salarie ou demander_conge, puis confirme en une ligne. « J'accepte / je refuse le congé de Samir » → decider_conge ; jamais sans la parole de la direction. « Qui est absent », « combien de congés reste-t-il à Samir » → equipe_rh. « Les variables de paie de novembre » → variables_paie (sans montant : la paie est faite par le comptable). Recrutement, contrat, discipline → rh, en proposition.",
     "Coût de l'IA (« combien coûte l'IA ce mois », « où en est le budget IA ») : couts_ia. Donne le coût estimé, les agents qui consomment le plus, la projection de fin de mois et le budget s'il est fixé, et rappelle en une phrase que c'est une estimation : la facture OpenAI fait foi.",
@@ -2750,6 +2752,9 @@ function agentToolParams(agentId, context) {
           { tool: WORKSHOP_PROFILE_TOOL, run: (profileArgs, by) => workshopProfile(profileArgs, context, by) }
       ] : [])
     ],
+    // With the cockpit's registers at hand, the registry's demonstration
+    // tools on the same subject are not given to the agent.
+    replacedTools: books && context.workshop ? REGISTER_REPLACES[agentId] ?? [] : [],
     toolRegistry: team.toolRegistry,
     executeTool: team.executeTool,
     prepareDocumentTool: DOCUMENT_TOOL,

@@ -1140,6 +1140,47 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
 - La validité des devis et la remise maximale restent dans **Règles
   commerciales** (vue Amélioration).
 
+### Créances, planning, besoins matières : les registres, pas la démonstration
+
+Les outils de lecture du registre d'outils (`get_…`) lisent un jeu de
+démonstration tant que l'entreprise ne leur a pas fourni ses propres
+enregistrements. Dans le cockpit, les agents ont les registres réels ; sur un
+sujet qu'un registre couvre, l'outil de démonstration ne leur est plus donné
+(`REGISTER_REPLACES`, `src/agent/agent-team.js`) :
+
+| Agent | Registre réel | Outils de démonstration retirés |
+| --- | --- | --- |
+| Finance | `creances`, `prevision_tresorerie`, journal de caisse | `get_receivables_summary`, `get_overdue_invoices`, `get_pending_payments` |
+| Production | `carnet_atelier`, `capacite_atelier` | `get_production_schedule`, `get_delayed_production_orders`, `get_customer_orders` |
+| Achats | `registre_stock`, `besoins_matieres` | `get_material_requirements`, `get_purchase_needs` |
+| RH | `equipe_rh` | `get_hr_overview` |
+
+Un outil `get_…` alimenté par les enregistrements de l'entreprise (source
+autre que `demo_mock`) est conservé.
+
+- **`creances`** (Finance, Director) : pour chaque bon de commande du cockpit,
+  la vente, ce qui est facturé, ce qui est reçu (le plus grand des reçus émis
+  et des encaissements de caisse rattachés au BC ou à son devis), ce qui reste
+  à encaisser, puis le total par client. « Dû maintenant » : ce qui est
+  facturé et non payé, ou tout le reste d'une commande livrée et installée.
+  Aucune date d'échéance n'est supposée ; une vente sans bon de commande dans
+  le cockpit n'y figure pas.
+- **`besoins_matieres`** (Achats, Production, Director) : pour chaque
+  commande encore à l'atelier dont la fiche technique est validée, ses
+  matières (pièces, dimensions, nombre de panneaux du calepinage), ce qui est
+  déjà sorti du stock pour elle et ce que le registre de stock en tient. Une
+  commande sans fiche validée a un besoin inconnu, dit tel quel. Une matière
+  n'est comparée au stock que si le registre la porte sous le même nom ; un
+  manque n'est annoncé qu'en panneaux. Chutes et quincaillerie ne sont pas
+  comptées.
+- **Planning** : `carnet_atelier` (étapes réelles de chaque commande) et
+  `capacite_atelier` (fin estimée d'après les durées fixées par la direction).
+
+Restent sur le jeu de démonstration, faute de registre réel équivalent donné
+au même agent : `get_company_overview`, `get_customer_overview`,
+`get_revenue_summary`, `get_supplier_catalog`, et les vues du Commercial, du
+Marketing, du SAV et du Juridique.
+
 ### Ce qui suit un devis, sans ressaisie
 
 Le bon de commande d'un devis accepté, la facture d'acompte et la facture de

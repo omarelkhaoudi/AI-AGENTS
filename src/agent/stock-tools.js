@@ -1,5 +1,6 @@
 import { MOVEMENT_KINDS, StockBookError, quantityText } from "./stock-book.js";
 import { frenchDay } from "./sales-book.js";
+import { materialNeeds } from "./material-needs.js";
 
 // The agents' tools on the register of stock (stock-book.js). Achats keeps
 // it; Production notes what it takes for a purchase order; the Director does
@@ -67,11 +68,18 @@ const CANCEL_TOOL = Object.freeze({
   }
 });
 
-export const DIRECTOR_STOCK_TOOLS = Object.freeze([REGISTER_TOOL, ITEM_TOOL, MOVEMENT_TOOL, CANCEL_TOOL]);
+export const NEEDS_TOOL = Object.freeze({
+  type: "function",
+  name: "besoins_matieres",
+  description: "Les besoins matières réels des commandes encore à l'atelier : pour chaque bon de commande dont la fiche technique est validée, ses matières (pièces, dimensions, nombre de panneaux du calepinage), ce qui a déjà été sorti du stock pour lui, et ce que le registre de stock tient de chaque matière ; les commandes dont le besoin est inconnu faute de fiche validée ; les matières sous leur minimum. À lire pour « que faut-il commander », « a-t-on la matière pour le BC 171 ».",
+  parameters: { type: "object", additionalProperties: false, properties: {}, required: [] }
+});
+
+export const DIRECTOR_STOCK_TOOLS = Object.freeze([REGISTER_TOOL, NEEDS_TOOL, ITEM_TOOL, MOVEMENT_TOOL, CANCEL_TOOL]);
 export const STOCK_TOOL_NAMES = Object.freeze(DIRECTOR_STOCK_TOOLS.map((tool) => tool.name));
 const AGENT_TOOLS = Object.freeze({
   purchasing: DIRECTOR_STOCK_TOOLS,
-  production: [REGISTER_TOOL, MOVEMENT_TOOL]
+  production: [REGISTER_TOOL, NEEDS_TOOL, MOVEMENT_TOOL]
 });
 
 export function stockTools(context, agentId) {
@@ -88,7 +96,7 @@ const said = (value) => {
   return /^(aucun|aucune|non|-)$/i.test(raw) ? "" : raw;
 };
 
-export async function runStockTool(name, args, { books }, by) {
+export async function runStockTool(name, args, { books, workshop = null }, by) {
   const stock = books?.stock;
   if (!stock) {
     return { ok: false, erreur: "Le registre de stock n'est pas disponible : je n'ai pas l'information." };
@@ -97,6 +105,11 @@ export async function runStockTool(name, args, { books }, by) {
     switch (name) {
       case REGISTER_TOOL.name:
         return describeOverview(await stock.overview());
+      case NEEDS_TOOL.name:
+        if (!workshop) {
+          return { ok: false, erreur: "Le carnet d'atelier n'est pas disponible : je n'ai pas l'information." };
+        }
+        return describeNeeds(materialNeeds(await workshop.book(), await stock.overview()));
       case ITEM_TOOL.name: {
         if (args.action === "ajouter") {
           const item = await stock.addItem({ name: args.matiere, unit: args.unite, minimum: said(args.minimum) ?? null, supplier: text(args.fournisseur), leadTimeDays: said(args.delai_jours) ?? null, by });
@@ -148,6 +161,43 @@ export function movementLine(movement) {
     movement.note ? `(${movement.note})` : "",
     movement.cancelled ? `— ANNULÉE : ${movement.cancelled.reason}` : ""
   ].filter(Boolean).join(" ");
+}
+
+function describeNeeds(needs) {
+  const source = "fiches techniques validées du carnet d'atelier et registre de stock du cockpit (données réelles)";
+  if (needs.orders.length === 0 && needs.unknown.length === 0) {
+    return { ok: true, source, info: "Aucune commande n'est à l'atelier : aucun besoin matière à couvrir.", ...(needs.alerts.length > 0 ? { sous_minimum: needs.alerts.map(alertLine) } : {}) };
+  }
+  const held = (item) => (item ? `au registre : ${quantityText(item.onHand, item.unit)}${item.status === "rupture" ? " (RUPTURE)" : item.status === "sous_minimum" ? " (SOUS LE MINIMUM)" : ""}` : "absente du registre de stock sous ce nom");
+  return {
+    ok: true,
+    source,
+    par_matiere: needs.materials.map((entry) => [
+      `${entry.material} : ${entry.pieces} pièce(s) pour le(s) BC ${entry.orders.join(", ")}`,
+      entry.panels !== null ? `${entry.panels} panneau(x) d'après le calepinage` : "",
+      held(entry.item),
+      entry.missing !== null && entry.missing > 0 ? `MANQUE ${entry.missing} panneau(x)${entry.item.supplier ? `, fournisseur ${entry.item.supplier}` : ""}${entry.item.leadTimeDays !== null ? `, délai ${entry.item.leadTimeDays} j` : ""}` : ""
+    ].filter(Boolean).join(" ; ")),
+    par_commande: needs.orders.map((order) => ({
+      commande: `BC ${order.number} (${order.client}${order.object ? `, ${order.object}` : ""}), fiche technique v${order.sheetVersion}`,
+      matieres: order.lines.map((line) => [
+        `${line.material}${line.thickness !== null ? ` ${line.thickness} mm` : ""} : ${line.pieces} pièce(s)`,
+        line.panels !== null ? `${line.panels} panneau(x) de ${line.panel}` : line.areaM2 > 0 ? `${line.areaM2} m² de pièces finies` : "",
+        held(line.item)
+      ].filter(Boolean).join(" ; ")),
+      pieces: order.lines.flatMap((line) => line.parts),
+      deja_sorti_du_stock: order.taken.length > 0 ? order.taken.map((line) => `${quantityText(line.quantity, line.unit)} de ${line.name}`) : "rien",
+      ...(order.nestingError ? { calepinage: `impossible : ${order.nestingError}` } : {})
+    })),
+    besoin_inconnu: needs.unknown.map((order) => `BC ${order.number} (${order.client}${order.object ? `, ${order.object}` : ""}) : ${order.why}`),
+    sous_minimum: needs.alerts.map(alertLine),
+    ...(needs.hasStock ? {} : { registre_stock: "vide : aucune matière n'est suivie, la comparaison au stock est impossible." }),
+    methode: "Les besoins viennent des fiches techniques validées par la direction, jamais d'une estimation. Une matière n'est comparée au stock que si le registre la porte sous le même nom ; un manque n'est annoncé qu'en panneaux, quand le calepinage les compte et que le registre tient la matière en panneaux. Les chutes et la quincaillerie ne sont pas comptées."
+  };
+}
+
+function alertLine(item) {
+  return `${item.name} : ${quantityText(item.onHand, item.unit)} pour un minimum de ${quantityText(item.minimum, item.unit)}${item.supplier ? `, fournisseur ${item.supplier}` : ""}${item.leadTimeDays !== null ? `, délai ${item.leadTimeDays} j` : ""}`;
 }
 
 function describeOverview(overview) {

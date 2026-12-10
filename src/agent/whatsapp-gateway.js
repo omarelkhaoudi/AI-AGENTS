@@ -63,7 +63,7 @@ const AFTER_WORD = `((?:[\\s,.!'°-]+${NAMED})*)[\\s.!]*$`;
 const BEFORE_WORD = "^(?:(?:ok|oui|non|c'est bon|d'accord)[\\s,.!]*)?(?:je\\s+|tu peux\\s+)?";
 const VALIDATE_WORD = new RegExp(`${BEFORE_WORD}valid(?:ée|é|ez|er|ons|e)${AFTER_WORD}`, "i");
 const CANCEL_WORD = new RegExp(`${BEFORE_WORD}annul(?:ée|é|ez|er|e)${AFTER_WORD}`, "i");
-const SEND_WORD = new RegExp(`${BEFORE_WORD}envo(?:ie|yer|yez|ies)(?:\\s*-\\s*(?:le|les))?(?:\\s+(?:le|les|l'))?(?:\\s*messages?)?[\\s.!]*$`, "i");
+const SEND_WORD = new RegExp(`${BEFORE_WORD}envo(?:ie|yer|yez|ies)(?:\\s*-\\s*(?:le|les))?(?:\\s+(?:le|les|l'))?(?:\\s*messages?)?(?:[\\s,.:]+(?:code\\s*:?\\s*)?(\\d{6}))?[\\s.!]*$`, "i");
 
 // « valide 172 482913 »: the document's number, then the six-digit code of the
 // direction's authenticator app. A lone number of six digits is the code: the
@@ -78,7 +78,10 @@ export function decisionWord(text) {
     const rest = numbers.filter((_, index) => index !== codeAt);
     return { action: validate ? "valider" : "annuler", number: rest[0] ?? null, code: codeAt === -1 ? null : numbers[codeAt] };
   }
-  return SEND_WORD.test(said) ? { action: "envoyer", number: null, code: null } : null;
+  // « envoie 482913 »: the code, since a message leaving for a client speaks
+  // for the company.
+  const send = SEND_WORD.exec(said);
+  return send ? { action: "envoyer", number: null, code: send[1] ?? null } : null;
 }
 
 // « valide 172 K7QM-4XPA »: a recovery code, which only opens the cockpit.
@@ -287,7 +290,7 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     }
     if (sendable.length > 0) {
       lines.push(...sendable.map((draft) => `Message préparé pour ${draft.recipient} (${draft.phone}) :\n« ${clip(draft.message, 900)} »`));
-      lines.push(sendable.length === 1 ? "Répondez « envoie » pour l'envoyer, ou « annule »." : "Répondez « envoie » pour les envoyer, ou « annule ».");
+      lines.push(`Répondez « envoie » suivi du code à 6 chiffres de votre application d'authentification pour ${sendable.length === 1 ? "l'envoyer" : "les envoyer"}, ou « annule ».`);
     }
     if (drafts.length > sendable.length) {
       lines.push(`${drafts.length - sendable.length} message(s) préparé(s) sans numéro connu : à relire et envoyer depuis le cockpit.`);
@@ -335,19 +338,20 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
   // does. What waits stays waiting, for the code or for the cockpit.
   // chosen: the documents to validate; null for an order to the Director that
   // ends with a code (« … code 123456 »).
-  async function refusedCode(number, code, chosen) {
-    const example = chosen ? `« valide${chosen.length === 1 && chosen[0].number ? ` ${chosen[0].number}` : ""} 123456 »` : "votre demande, terminée par « code 123456 »";
-    const nothing = chosen ? "Rien n'a été généré." : "Rien n'a été fait.";
-    const elsewhere = chosen ? "Validez dans le cockpit" : "Passez par le cockpit";
+  // drafts: the messages to send (« envoie 123456 »).
+  async function refusedCode(number, code, chosen, drafts = null) {
+    const example = drafts ? "« envoie 123456 »" : chosen ? `« valide${chosen.length === 1 && chosen[0].number ? ` ${chosen[0].number}` : ""} 123456 »` : "votre demande, terminée par « code 123456 »";
+    const nothing = drafts ? "Rien n'a été envoyé." : chosen ? "Rien n'a été généré." : "Rien n'a été fait.";
+    const elsewhere = drafts ? "Envoyez depuis le cockpit" : chosen ? "Validez dans le cockpit" : "Passez par le cockpit";
     if (!secondFactor) {
-      return chosen ? "La validation des documents par WhatsApp n'est pas activée : validez-les dans le cockpit." : "La validation par code n'est pas activée sur WhatsApp : faites cette action dans le cockpit.";
+      return drafts ? "L'envoi de messages par WhatsApp n'est pas activé : relisez-les et envoyez-les depuis le cockpit." : chosen ? "La validation des documents par WhatsApp n'est pas activée : validez-les dans le cockpit." : "La validation par code n'est pas activée sur WhatsApp : faites cette action dans le cockpit.";
     }
     const lock = wrongCodes.get(number);
     if (lock?.until && lock.until > clock().getTime()) {
       return `Trop de codes refusés : la validation par WhatsApp est bloquée 15 minutes. ${elsewhere}, ou réessayez plus tard.`;
     }
     if (!code) {
-      return `Pour valider, ajoutez le code à 6 chiffres de votre application d'authentification : ${example}. ${nothing}`;
+      return `Pour ${drafts ? "envoyer" : "valider"}, ajoutez le code à 6 chiffres de votre application d'authentification : ${example}. ${nothing}`;
     }
     const outcome = await secondFactor.check(number, code);
     if (outcome === "ok") {
@@ -358,7 +362,7 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       return `Ce numéro n'est relié à aucun compte de la direction : ${elsewhere.toLowerCase()}. ${nothing}`;
     }
     if (outcome === "not_enabled") {
-      return `La double authentification n'est pas activée sur votre compte : activez-la dans le cockpit (Sécurité du compte), ou ${chosen ? "validez-y le document" : "faites-y cette action"}. ${nothing}`;
+      return `La double authentification n'est pas activée sur votre compte : activez-la dans le cockpit (Sécurité du compte), ou ${drafts ? "envoyez-y le message" : chosen ? "validez-y le document" : "faites-y cette action"}. ${nothing}`;
     }
     const failures = (lock?.failures ?? 0) + 1;
     wrongCodes.set(number, failures >= MAX_WRONG_CODES ? { failures: 0, until: clock().getTime() + WRONG_CODES_LOCK_MS } : { failures, until: null });
@@ -399,6 +403,12 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       const drafts = waitingItems.filter((item) => item.kind === "message");
       if (drafts.length === 0) {
         return null;
+      }
+      // A message to a client engages the company: the number alone does not
+      // send it. What waits stays waiting, for the code or for the cockpit.
+      const refused = await refusedCode(message.from, word.code, null, drafts);
+      if (refused) {
+        return { text: refused };
       }
       const lines = [];
       for (const draft of drafts) {

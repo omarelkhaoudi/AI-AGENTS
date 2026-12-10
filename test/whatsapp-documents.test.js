@@ -148,8 +148,10 @@ test("« annule » drops what waits, and nothing is generated", async (t) => {
   t.after(() => rm(outputDir, { recursive: true, force: true }));
   const documents = new HkidsDocumentService({ repository: new InMemoryRepository(), outputDir });
   const meta = fakeMeta();
+  const { repository, code } = await directionAccount();
   const { app } = await buildAuthenticatedApi({
-    repository: new InMemoryRepository(),
+    repository,
+    clock,
     documentService: documents,
     directorAgent: { isConfigured: () => true, chat: async () => ({ conversationId: "c1", reply: "Devis prêt.", messages: [{ agent: "commercial", recipient: "Client Exemple", kind: "relance_devis", phone: "212600000009", message: "Bonjour Madame, votre devis est prêt." }], documents: [{ input: QUOTE, preview: await documents.preview(QUOTE), replaces: false }], agentRuns: [] }) },
     whatsAppConfig: loadWhatsAppCloudConfig(ENV),
@@ -164,8 +166,15 @@ test("« annule » drops what waits, and nothing is generated", async (t) => {
 
   await post("Un devis pour Client Exemple", "wamid.in.1");
   assert.match(meta.texts[0], /Message préparé pour Client Exemple \(212600000009\)/);
-  assert.match(meta.texts[0], /Répondez « envoie » pour l'envoyer/);
-  await post("envoie", "wamid.in.2");
+  assert.match(meta.texts[0], /Répondez « envoie » suivi du code à 6 chiffres de votre application d'authentification pour l'envoyer/);
+  // The number alone does not send a message to a client.
+  await post("envoie", "wamid.in.2a");
+  assert.match(meta.texts.at(-1), /Pour envoyer, ajoutez le code à 6 chiffres de votre application d'authentification : « envoie 123456 ». Rien n'a été envoyé./);
+  assert.equal(meta.texts.includes("Bonjour Madame, votre devis est prêt."), false);
+  await post("envoie 000000", "wamid.in.2b");
+  assert.match(meta.texts.at(-1), /Code refusé .* « envoie 123456 » .* Rien n'a été envoyé./);
+  assert.equal(meta.texts.includes("Bonjour Madame, votre devis est prêt."), false, "what waits stays waiting");
+  await post(`envoie ${code()}`, "wamid.in.2");
   assert.equal(meta.texts.at(-2), "Bonjour Madame, votre devis est prêt.", "the message leaves for the client");
   assert.equal(meta.texts.at(-1), "Message envoyé à Client Exemple.");
   await post("annule", "wamid.in.3");

@@ -240,6 +240,9 @@ create() {
       value=$(option "${pair%%:*}" "$@")
       [ -z "$value" ] || echo "${pair#*:}=$(quoted "$value")"
     done
+    # The key that seals the authenticator secrets in the database of this
+    # company. Lost, each person sets their app up again: keep it with the backups.
+    echo "TWO_FACTOR_SECRET_KEY=$(openssl rand -hex 32)"
     echo "HKIDS_TEAM_TEMPLATE=$template"
     echo "COMPANY_NAME=$(quoted "$name")"
     for pair in short-name:COMPANY_SHORT_NAME city:COMPANY_CITY leaders:COMPANY_LEADERS activity:COMPANY_ACTIVITY address:COMPANY_ADDRESS email:COMPANY_EMAIL phone:COMPANY_PHONE legal:COMPANY_LEGAL payment-plans:COMPANY_PAYMENT_PLANS currency:COMPANY_CURRENCY vat-rates:COMPANY_VAT_RATES; do

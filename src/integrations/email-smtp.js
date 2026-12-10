@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
+import { withRetry } from "./retry.js";
 
 // The company's e-mail channel (CDC section 11: « connecteurs Meta et
 // e-mail »): a message and its documents leave from the company's address,
@@ -54,7 +55,9 @@ export function emailSettingsFromEnv(env = process.env, { companyEmail = "", com
 
 // connect(options) -> socket: a seam for the tests, which talk to a server of
 // their own.
-export function createSmtpMailer(settings, { connect = null, clock = () => new Date() } = {}) {
+// retryDelays: the waits before a second and a third try when the server
+// cannot be reached; [] for none.
+export function createSmtpMailer(settings, { connect = null, clock = () => new Date(), retryDelays = [1000, 5000], sleep = undefined } = {}) {
   return Object.freeze({
     configured: settings.configured,
     from: settings.from,
@@ -70,7 +73,12 @@ export function createSmtpMailer(settings, { connect = null, clock = () => new D
       }
       const messageId = `<${randomUUID()}@${settings.from.split("@")[1]}>`;
       const message = mimeMessage({ from: settings.from, fromName: settings.fromName, to: to.trim(), subject, text, attachments, messageId, date: clock() });
-      await deliver(settings, { from: settings.from, to: to.trim(), message }, connect);
+      // The same message, under the same Message-ID, on each try.
+      await withRetry(() => deliver(settings, { from: settings.from, to: to.trim(), message }, connect), {
+        delays: retryDelays,
+        transient: (error) => error instanceof EmailError && error.code === "EMAIL_UNREACHABLE",
+        ...(sleep ? { sleep } : {})
+      });
       return Object.freeze({ messageId });
     }
   });

@@ -1140,6 +1140,38 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
 - La validité des devis et la remise maximale restent dans **Règles
   commerciales** (vue Amélioration).
 
+### Secret du second facteur, « envoie » et reprise après panne
+
+Cahier des charges, sections 4 et 14.
+
+- **Secret de l'application d'authentification scellé en base** : avec
+  `TWO_FACTOR_SECRET_KEY` (32 octets, `openssl rand -hex 32`), le secret de
+  chaque compte est chiffré en AES-256-GCM avant d'être écrit
+  (`src/security/secret-box.js`). Une copie de la base seule, sauvegarde
+  comprise, ne donne alors aucun code. Un secret enregistré en clair avant la
+  clé est scellé à sa première lecture : personne ne reconfigure son
+  application. Sans clé, rien ne change. Un secret scellé que le serveur ne
+  peut pas ouvrir (clé absente ou autre clé) est une erreur, jamais un compte
+  « sans second facteur ». `scripts/tenant.sh create` donne sa clé à chaque
+  nouvelle entreprise ; pour une entreprise existante, l'ajouter à son `.env`
+  et redémarrer. Clé perdue : chaque personne reconfigure son application
+  (les codes de secours restent valables).
+- **« envoie » demande le code** : sur WhatsApp, un message préparé pour un
+  client ne part qu'avec « envoie 123456 », le code à 6 chiffres de
+  l'application de la personne. Sans code, code faux ou compte sans double
+  authentification : rien n'est envoyé, et le message reste en attente, à
+  envoyer depuis le cockpit. « annule » n'en demande pas : il ne fait
+  qu'abandonner.
+- **Nouvelles tentatives** (`src/integrations/retry.js`) : un appel à
+  WhatsApp qui échoue pour une raison passagère (réseau coupé, réponses 429,
+  502, 503, 504) est retenté deux fois, après 0,5 s puis 2 s ; un e-mail dont
+  le serveur est injoignable, deux fois, après 1 s puis 5 s, sous le même
+  Message-ID. Un refus (jeton, numéro, adresse) échoue tout de suite. Les
+  appels à OpenAI sont déjà retentés par sa bibliothèque. Un message pris par
+  le service juste avant la coupure peut arriver deux fois ; un message
+  WhatsApp reçu pendant une panne de l'IA n'est pas rejoué : la personne
+  reçoit l'erreur et renvoie sa demande.
+
 ### Données, IA et durées de conservation
 
 Cahier des charges plateforme, section 10.

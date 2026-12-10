@@ -68,6 +68,7 @@ import { orderMargins } from "../agent/business-analysis.js";
 import { SPECIALISTS, SPECIALIST_IDS } from "../agent/agent-team.js";
 import { createMemoryWhatsAppInbox } from "../agent/whatsapp-inbox.js";
 import { createMemoryConversationStore } from "../agent/conversation-store.js";
+import { retryingFetch } from "../integrations/retry.js";
 import { purgeConversations } from "../agent/retention.js";
 import { dataProcessingNotice } from "../agent/data-processing.js";
 import { createMemoryEmailOutbox } from "../agent/email-outbox.js";
@@ -886,7 +887,9 @@ export function buildApi({
   const voiceTranscriber = whatsAppTranscriber === undefined ? createOpenAiTranscriberFromEnv({ onUsage: (heard) => usage.recordTranscription(heard) }) : whatsAppTranscriber;
   const whatsApp = createWhatsAppGateway({
     config: whatsAppSettings,
-    client: createWhatsAppCloudClient({ config: whatsAppSettings, ...(whatsAppFetch ? { fetchImpl: whatsAppFetch } : {}) }),
+    // Meta failing for a moment is tried again (retry.js); a test's own
+    // fetch is called as it is.
+    client: createWhatsAppCloudClient({ config: whatsAppSettings, fetchImpl: whatsAppFetch ?? retryingFetch(globalThis.fetch, { onRetry: (error, attempt) => app.log.warn({ attempt, cause: error.message }, "WhatsApp: nouvelle tentative") }) }),
     inbox: whatsAppInbox,
     teamBook: teamFeed,
     agent,

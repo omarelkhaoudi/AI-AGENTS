@@ -185,7 +185,7 @@ test("without the two-step sign-in on the account, the cockpit is the way", asyn
   assert.equal(await context.issued(), null);
 });
 
-test("« annule » and « envoie » need no code", async (t) => {
+test("« annule » needs no code: it only drops what waits", async (t) => {
   const context = await setUp(t);
   await context.post("Fais le devis de Client Exemple");
   assert.match(await context.post("annule"), /^Abandonné : Devis n° 172/);

@@ -3,11 +3,15 @@ import { createAuditEvent as createAuditEventRecord } from "../observability/aud
 import { ApprovalStateError } from "../security/approval.js";
 import { assertPublicationRecord } from "../social/publication.js";
 import { AgentPlatformRepository, IdempotencyConflictError, RecordConflictError } from "./repository-contract.js";
+import { createSecretBoxFromEnv, isSealed } from "../security/secret-box.js";
 
-function twoFactorOf(credential) {
+// The authenticator's secret is sealed in the database when the server holds
+// a key (secret-box.js); it is opened here, on its way to the code that
+// checks a code.
+function twoFactorOf(credential, box) {
   return Object.freeze({
-    secret: credential.totpSecret ?? null,
-    pendingSecret: credential.totpPendingSecret ?? null,
+    secret: box.open(credential.totpSecret ?? null),
+    pendingSecret: box.open(credential.totpPendingSecret ?? null),
     lastStep: credential.totpLastStep ?? null,
     enabledAt: credential.totpEnabledAt ? new Date(credential.totpEnabledAt).toISOString() : null,
     recoveryCodeHashes: Array.isArray(credential.recoveryCodeHashes) ? credential.recoveryCodeHashes : []
@@ -15,12 +19,13 @@ function twoFactorOf(credential) {
 }
 
 export class PrismaRepository extends AgentPlatformRepository {
-  constructor({ prisma, transactional = false }) {
+  constructor({ prisma, transactional = false, secretBox = createSecretBoxFromEnv() }) {
     super();
     if (!prisma) {
       throw new Error("PrismaRepository requires a PrismaClient instance.");
     }
     this.prisma = prisma;
+    this.secretBox = secretBox;
     this.transactional = transactional;
   }
 
@@ -82,23 +87,42 @@ export class PrismaRepository extends AgentPlatformRepository {
       return null;
     }
     const { credential, ...record } = user;
-    return { user: record, passwordHash: credential.passwordHash, twoFactor: twoFactorOf(credential) };
+    return { user: record, passwordHash: credential.passwordHash, twoFactor: twoFactorOf(await this.sealStored(credential), this.secretBox) };
+  }
+
+  // A secret written in clear before the server had its key is sealed the
+  // first time it is read with one: no account has to set its app up again.
+  async sealStored(credential) {
+    if (!this.secretBox.configured) {
+      return credential;
+    }
+    const data = {};
+    for (const field of ["totpSecret", "totpPendingSecret"]) {
+      if (credential[field] && !isSealed(credential[field])) {
+        data[field] = this.secretBox.seal(credential[field]);
+      }
+    }
+    if (Object.keys(data).length === 0) {
+      return credential;
+    }
+    await this.prisma.userCredential.update({ where: { userId: credential.userId }, data });
+    return { ...credential, ...data };
   }
 
   // Two-step sign-in, kept beside the password and never on the user record.
   async getTwoFactor(userId) {
     const credential = await this.prisma.userCredential.findUnique({ where: { userId } });
-    return credential ? twoFactorOf(credential) : null;
+    return credential ? twoFactorOf(await this.sealStored(credential), this.secretBox) : null;
   }
 
   async updateTwoFactor(userId, patch) {
     const data = {};
-    if ("secret" in patch) data.totpSecret = patch.secret;
-    if ("pendingSecret" in patch) data.totpPendingSecret = patch.pendingSecret;
+    if ("secret" in patch) data.totpSecret = this.secretBox.seal(patch.secret);
+    if ("pendingSecret" in patch) data.totpPendingSecret = this.secretBox.seal(patch.pendingSecret);
     if ("lastStep" in patch) data.totpLastStep = patch.lastStep;
     if ("enabledAt" in patch) data.totpEnabledAt = patch.enabledAt ? new Date(patch.enabledAt) : null;
     if ("recoveryCodeHashes" in patch) data.recoveryCodeHashes = patch.recoveryCodeHashes ?? [];
-    return twoFactorOf(await this.prisma.userCredential.update({ where: { userId }, data }));
+    return twoFactorOf(await this.prisma.userCredential.update({ where: { userId }, data }), this.secretBox);
   }
 
   async createApiToken({ id, userId, name = "api-token", tokenHash, expiresAt = null } = {}) {
@@ -626,7 +650,7 @@ export class PrismaRepository extends AgentPlatformRepository {
     }
 
     return this.prisma.$transaction((tx) =>
-      callback(new PrismaRepository({ prisma: tx, transactional: true }))
+      callback(new PrismaRepository({ prisma: tx, transactional: true, secretBox: this.secretBox }))
     );
   }
 

@@ -152,7 +152,7 @@ test("a message and its PDF leave through the company's mail server, encrypted u
   const plain = await fakeSmtp(t);
   await assert.rejects(createSmtpMailer(settingsFor(plain.port, { SMTP_SECURE: "starttls" })).send({ to: "client@exemple.ma", subject: "x", text: "x" }), { code: "EMAIL_TLS_UNAVAILABLE" });
   assert.ok(!plain.seen.commands.some((line) => /^AUTH|^MAIL/.test(line)), "nothing said in clear");
-  await assert.rejects(createSmtpMailer(settingsFor(1)).send({ to: "client@exemple.ma", subject: "x", text: "x" }), { code: "EMAIL_UNREACHABLE" });
+  await assert.rejects(createSmtpMailer(settingsFor(1), { retryDelays: [] }).send({ to: "client@exemple.ma", subject: "x", text: "x" }), { code: "EMAIL_UNREACHABLE" });
   await assert.rejects(createSmtpMailer(emailSettingsFromEnv({}, {})).send({ to: "client@exemple.ma", subject: "x", text: "x" }), { code: "EMAIL_NOT_CONFIGURED" });
 });
 

@@ -40,6 +40,9 @@ export const AUDIT_EVENT_TYPES = Object.freeze([
   "portal_access_reopened",
   // The direction changed the company's sheet (names, identifiers, logo).
   "company_profile_changed",
+  // Conversations past the company's retention were removed (retention.js):
+  // how many and up to when, never what they said.
+  "conversations_purged",
   // The direction answered the start questionnaire, or validated the start.
   "company_onboarding_answered",
   "company_onboarding_completed",

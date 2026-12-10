@@ -6,7 +6,8 @@
 #
 #   0 3 * * * cd /opt/hkids/deploy && mkdir -p backups && sh ../scripts/backup.sh >> backups/backup.log 2>&1
 #
-# Each run writes one dated folder under deploy/backups/ and keeps the last 30.
+# Each run writes one dated folder under deploy/backups/ and keeps the last 30
+# (BACKUP_KEEP, in the cron line or in the environment, to keep another number).
 #
 # A backup on the same disk does not survive the loss of the server: with
 # deploy/backup-offsite.env (see scripts/backup-offsite.env.example), each
@@ -86,7 +87,13 @@ if [ -f backup-offsite.env ]; then
   fi
 fi
 
-# Oldest first; everything past the 30 most recent is removed.
-ls -1d backups/20* | head -n -30 | xargs -r rm -rf
+# Oldest first; everything past the most recent is removed: 30 nightly
+# backups unless BACKUP_KEEP says otherwise (a whole number, 1 or more). The
+# copies outside the server are not removed from here: the address that sends
+# them cannot delete. Their duration is a lifecycle rule of the bucket
+# (docs/BACKUP_AND_RESTORE.md, « How long backups are kept »).
+keep=${BACKUP_KEEP:-30}
+case "$keep" in ''|*[!0-9]*|0) echo "BACKUP_KEEP illisible ($keep) : 30 sauvegardes gardées"; keep=30 ;; esac
+ls -1d backups/20* | head -n -"$keep" | xargs -r rm -rf
 
 echo "$stamp sauvegarde faite : $(du -sh "backups/$stamp" | cut -f1)"

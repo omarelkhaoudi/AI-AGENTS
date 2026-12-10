@@ -154,13 +154,15 @@ export function profileWithSettings(base, settings = {}) {
     signatureFile: settings.signature?.file ?? null,
     // How its documents are numbered (number-format.js); null: bare numbers.
     numbering: numberingOf(given("numbering")),
+    // How many days its conversations are kept; null: no purge.
+    conversationRetentionDays: /^\d+$/.test(String(given("conversationRetentionDays") ?? "")) ? Number(given("conversationRetentionDays")) : null,
     // The currency and the VAT rates of its documents (the first the default).
     currency: given("currency") || base.currency || "",
     vatRates: Object.freeze([...(given("vatRates")?.length ? given("vatRates") : base.vatRates ?? [])]),
     // The sheet changed something: the agents' texts, written for the pilot,
     // are told the company's own words. The look of the documents is no word
     // of theirs.
-    customized: Object.keys(fields).some((field) => !["secondaryColor", "fontFamily", "stampMode", "currency", "vatRates", "documentModel", "documentLanguage", "numbering"].includes(field)),
+    customized: Object.keys(fields).some((field) => !["secondaryColor", "fontFamily", "stampMode", "currency", "vatRates", "documentModel", "documentLanguage", "numbering", "conversationRetentionDays"].includes(field)),
     pilot: PILOT_INSTANCE
   };
 }

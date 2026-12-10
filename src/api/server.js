@@ -67,6 +67,9 @@ import { CapacityError, STEP_LABELS as CAPACITY_STEP_LABELS, capacityFacts, crea
 import { orderMargins } from "../agent/business-analysis.js";
 import { SPECIALISTS, SPECIALIST_IDS } from "../agent/agent-team.js";
 import { createMemoryWhatsAppInbox } from "../agent/whatsapp-inbox.js";
+import { createMemoryConversationStore } from "../agent/conversation-store.js";
+import { purgeConversations } from "../agent/retention.js";
+import { dataProcessingNotice } from "../agent/data-processing.js";
 import { createMemoryEmailOutbox } from "../agent/email-outbox.js";
 import { createMemoryEmailInbox } from "../agent/email-inbox.js";
 import { createEmailPoller } from "../agent/email-poller.js";
@@ -832,6 +835,8 @@ export function buildApi({
     }
   );
   const receivedEmails = emailInbox ?? createMemoryEmailInbox({ clock });
+  // Held here too: the retention's purge goes through them (retention.js).
+  const conversations = conversationStore ?? createMemoryConversationStore();
   const agent = directorAgent ?? createDirectorAgentFromEnv({
     documentService: hkidsDocuments,
     runDirectorRequest,
@@ -840,7 +845,7 @@ export function buildApi({
     checkCoherence: checkTeamCoherence,
     loadObjectiveRecords,
     planStore: plans,
-    conversationStore,
+    conversationStore: conversations,
     workshopStore: workshopBook,
     cashBook: cash,
     improvementBook: improvement,
@@ -1093,6 +1098,21 @@ export function buildApi({
       }, 60_000)
     : null;
   publishTimer?.unref();
+  // The conversations past the duration the company set leave once a day,
+  // and a few minutes after a start. Nothing is set: nothing is purged.
+  const purgeOldConversations = async () => {
+    const result = await purgeConversations({ days: COMPANY.conversationRetentionDays, conversations, whatsApp: whatsAppInbox, now: clock() });
+    if (result.conversations + result.whatsAppMessages > 0) {
+      await auditSecurityEvent(repository, { type: "conversations_purged", resourceType: "company", resourceId: companyId, metadata: { retentionDays: COMPANY.conversationRetentionDays, conversations: result.conversations, whatsAppMessages: result.whatsAppMessages, before: result.before } });
+    }
+    return result;
+  };
+  const purgeNow = () => purgeOldConversations().catch((error) => app.log.error(error));
+  const purgeFirst = setTimeout(purgeNow, 5 * 60_000);
+  purgeFirst.unref();
+  const purgeTimer = setInterval(purgeNow, 24 * 3600 * 1000);
+  purgeTimer.unref();
+  app.decorate("retention", Object.freeze({ purge: purgeOldConversations }));
   // The automations' actions set for a later day leave when it comes.
   const automationTimer = setInterval(() => {
     automation.tick().catch((error) => app.log.error(error));
@@ -1106,6 +1126,8 @@ export function buildApi({
       clearInterval(publishTimer);
     }
     clearInterval(automationTimer);
+    clearTimeout(purgeFirst);
+    clearInterval(purgeTimer);
     if (billingTimer) {
       clearInterval(billingTimer);
     }
@@ -3239,6 +3261,17 @@ export function buildApi({
         return sendDomainError(reply, "Company profile unavailable.", error);
       }
     });
+    // What the company is told of the processing of its data: the AI and the
+    // providers this cockpit really uses, whose key, what is kept and how
+    // long (data-processing.js). Read by everyone who signs in.
+    app.get("/api/company/data-processing", readRouteOptions(), async () => dataProcessingNotice({
+      aiConfigured: agent.isConfigured(),
+      model: agent.model,
+      whatsAppConfigured: whatsApp.configured,
+      emailConfigured: imapReader?.configured === true,
+      socialConfigured: social.connected,
+      retentionDays: COMPANY.conversationRetentionDays
+    }));
     app.put("/api/company/profile", decisionRouteOptions(), async (request, reply) => {
       const by = request.principal.userId ?? "direction";
       try {

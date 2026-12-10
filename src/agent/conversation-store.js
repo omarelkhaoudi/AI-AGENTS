@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,6 +22,14 @@ export function createMemoryConversationStore() {
     },
     async save(id, conversation) {
       conversations.set(id, conversation);
+    },
+    // Every conversation kept and when it was last continued, for the purge
+    // (retention.js).
+    async list() {
+      return [...conversations.entries()].map(([id, conversation]) => ({ id, updatedAt: conversation?.updatedAt ?? null }));
+    },
+    async remove(id) {
+      conversations.delete(id);
     }
   });
 }
@@ -59,6 +67,20 @@ export function createDatabaseConversationStore({ repository, dir = DEFAULT_CONV
       if (name) {
         await repository.writeBook(name, conversation);
       }
+    },
+    async list() {
+      return (await repository.listBooks())
+        .filter((book) => book.name.startsWith("conversations/") && CONVERSATION_ID.test(book.name.slice("conversations/".length)))
+        .map((book) => ({ id: book.name.slice("conversations/".length), updatedAt: book.state?.updatedAt ?? null }));
+    },
+    // The row, and the file it was first copied from: left in place, it would
+    // bring the conversation back at its next reading.
+    async remove(id) {
+      const name = nameOf(id);
+      if (name) {
+        await repository.deleteBook(name);
+        await rm(join(dir, `${id}.json`), { force: true });
+      }
     }
   });
 }
@@ -90,6 +112,33 @@ export function createFileConversationStore({ dir = DEFAULT_CONVERSATIONS_DIR } 
       await mkdir(dir, { recursive: true });
       await writeFile(`${path}.tmp`, JSON.stringify(conversation));
       await rename(`${path}.tmp`, path);
+    },
+    async list() {
+      let names = [];
+      try {
+        names = await readdir(dir);
+      } catch (error) {
+        if (error.code !== "ENOENT") {
+          throw error;
+        }
+      }
+      const kept = [];
+      for (const name of names.filter((entry) => entry.endsWith(".json") && CONVERSATION_ID.test(entry.slice(0, -5)))) {
+        let updatedAt = null;
+        try {
+          updatedAt = JSON.parse(await readFile(join(dir, name), "utf8"))?.updatedAt ?? null;
+        } catch {
+          // Unreadable: as old as can be.
+        }
+        kept.push({ id: name.slice(0, -5), updatedAt });
+      }
+      return kept;
+    },
+    async remove(id) {
+      const path = pathOf(id);
+      if (path) {
+        await rm(path, { force: true });
+      }
     }
   });
 }

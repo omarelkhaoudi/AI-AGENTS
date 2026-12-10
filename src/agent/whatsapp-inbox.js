@@ -101,6 +101,17 @@ function createInbox({ book, clock }) {
       });
     },
 
+    // The retention's purge (retention.js): the lines older than `before`
+    // (an ISO date) leave the journal. Returns how many.
+    async purgeBefore(before) {
+      return book.change((state) => {
+        const kept = state.messages.filter((line) => !line.at || line.at >= before);
+        const removed = state.messages.length - kept.length;
+        state.messages = kept;
+        return removed;
+      });
+    },
+
     async messages({ limit = 200 } = {}) {
       return (await book.load()).messages.slice(-limit).reverse();
     },

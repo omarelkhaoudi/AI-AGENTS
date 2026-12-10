@@ -129,6 +129,22 @@ exactly the domains its own tools need, and
 `test/security-no-permission-drift.test.js` fails on any change that was not a
 deliberate edit of the model.
 
+## How long backups are kept
+
+- **On the server**: `scripts/backup.sh` keeps the 30 most recent nightly
+  backups; `BACKUP_KEEP=14 sh ../scripts/backup.sh` keeps 14.
+- **Outside the server**: the script only sends. The pre-authenticated request
+  it uses can write and read objects, not delete them, so the copies are
+  removed by the bucket itself: in the Oracle console, Object Storage > the
+  bucket > Lifecycle Policy Rules > Create Rule, action « Delete », target
+  « Objects », « Older than » the number of days chosen (the same as on the
+  server unless the company's contract says otherwise). Until that rule
+  exists, the copies outside the server are kept without limit.
+- **Conversations**: a company sets how many days its conversations are kept
+  in its sheet (`src/agent/retention.js`). A conversation purged from the
+  cockpit is still in the backups made before its purge, until they expire:
+  the two durations add up, and the company's information screen says so.
+
 ## What is not covered
 
 - **No scheduled backup on a local install.** These are manual commands. The

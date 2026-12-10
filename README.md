@@ -1140,6 +1140,38 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
 - La validité des devis et la remise maximale restent dans **Règles
   commerciales** (vue Amélioration).
 
+### Données, IA et durées de conservation
+
+Cahier des charges plateforme, section 10.
+
+- **Ce que l'entreprise lit** : dans la vue de sa fiche, « Vos données, l'IA
+  et les prestataires » (`GET /api/company/data-processing`,
+  `src/agent/data-processing.js`) dit ce qui est envoyé à l'IA et ce qui ne
+  l'est jamais, par quels prestataires passent ses données, si la clé OpenAI
+  est la sienne ou celle du service, si les réponses du modèle sont conservées
+  chez OpenAI, et les durées de conservation. Le texte vient de la
+  configuration réelle du cockpit.
+- **Durée de conservation des conversations** : la direction l'écrit dans la
+  fiche (30 à 3650 jours ; vide : tout est gardé). Une fois par jour, les
+  conversations avec le Director et les agents que personne n'a poursuivies
+  depuis ce délai, et les lignes plus anciennes du journal WhatsApp, sont
+  supprimées (`src/agent/retention.js`). Le journal d'audit en garde le nombre
+  et la date limite, jamais le contenu. Les documents émis, la caisse, le
+  carnet d'atelier et le journal d'audit ne sont pas concernés. Les e-mails
+  reçus et les messages des réseaux sociaux ne sont pas purgés par cette
+  durée : ils restent plafonnés en nombre.
+- **Clé OpenAI par entreprise** : `TENANT_OPENAI_API_KEY=… sh scripts/tenant.sh
+  create …` donne à l'entreprise sa propre clé (dans l'environnement de la
+  commande, jamais sur sa ligne) et écrit `OPENAI_KEY_OWNER=company`. Sans
+  elle, l'entreprise passe par la clé du service, et son écran le dit.
+- **Sans conservation chez OpenAI** : `OPENAI_STORE_RESPONSES=false` envoie
+  chaque demande avec `store: false` et fait voyager le raisonnement chiffré
+  d'un appel à l'autre. Le défaut est inchangé tant que ce réglage n'a pas été
+  essayé avec un vrai modèle sur le serveur de test.
+- **Sauvegardes** : 30 nuits sur le serveur (`BACKUP_KEEP`) ; les copies hors
+  serveur expirent par une règle de cycle de vie du bucket
+  (`docs/BACKUP_AND_RESTORE.md`).
+
 ### Créances, planning, besoins matières : les registres, pas la démonstration
 
 Les outils de lecture du registre d'outils (`get_…`) lisent un jeu de

@@ -237,6 +237,8 @@ appel réseau vers OpenAI n'a lieu.
 | `OPENAI_API_KEY` | vide | **pour le Director IA** | **Secret.** Clé du compte OpenAI de l'entreprise. |
 | `OPENAI_MODEL` | `gpt-5` | non | Modèle du Director et des agents. |
 | `OPENAI_REASONING_EFFORT` | `low` | non | `minimal`, `low`, `medium`, `high` (modèles qui raisonnent). |
+| `OPENAI_STORE_RESPONSES` | vide (conservées) | non | `false` : les réponses du modèle ne sont pas conservées chez OpenAI pour l'application (`store: false`, raisonnement transmis chiffré). À essayer sur le serveur de test avant la production. |
+| `OPENAI_KEY_OWNER` | vide (clé du service) | non | `company` : la clé est propre à l'entreprise ; l'écran « Vos données, l'IA et les prestataires » le dit. Écrit par `scripts/tenant.sh` quand l'entreprise est créée avec `TENANT_OPENAI_API_KEY`. |
 | `HKIDS_ACCOUNTS` | vide | non | Comptes de l'export comptable à remplacer, en JSON : `{"sales":["7111","Ventes de marchandises"],"expense":{"loyer":["6132","Loyers"]}}`. Clés : `client`, `sales`, `vatDue`, `cash`, `bank`, `otherIncome`, `opening`, et `expense` par catégorie de caisse. Par défaut : CGNC usuel (3421, 7121, 4455, 5161, 5141, 61xx). |
 | `HKIDS_AI_BUDGET_USD` | vide | non | Budget mensuel de l'IA, en dollars. Une alerte part à 80 % puis à 100 % (fil de l'équipe et WhatsApp de la direction), une fois chacune par mois. Vide : pas de budget, le coût reste suivi. |
 | `HKIDS_AI_BUDGET_STOP` | vide | non | `on` : le Director s'arrête quand le budget du mois est atteint, jusqu'au mois suivant ou jusqu'à ce que le budget soit relevé. Sinon il continue et l'alerte suffit. |

@@ -250,8 +250,16 @@ create() {
     echo "# HKIDS_LOGO_PATH=/app/data/logo.jpg"
     echo "# L'IA passe par la clé du service ; le budget mensuel est celui de l'offre."
     echo "# Le portail de la plateforme : sa clé publique et son adresse, comme pour H-KIDS."
-    for key in OPENAI_API_KEY OPENAI_MODEL OPENAI_REASONING_EFFORT SESSION_DAYS PORTAL_PUBLIC_KEY PORTAL_URL; do
+    # A company with its own OpenAI key (TENANT_OPENAI_API_KEY in the
+    # environment of this command, never on its line): its requests share no
+    # OpenAI account with another company, and its cockpit says so.
+    for key in OPENAI_API_KEY OPENAI_MODEL OPENAI_REASONING_EFFORT OPENAI_STORE_RESPONSES SESSION_DAYS PORTAL_PUBLIC_KEY PORTAL_URL; do
       value=$(env_value "$MAIN_ENV" "$key")
+      if [ "$key" = OPENAI_API_KEY ] && [ -n "${TENANT_OPENAI_API_KEY:-}" ]; then
+        echo "OPENAI_API_KEY=$(quoted "$TENANT_OPENAI_API_KEY")"
+        echo "OPENAI_KEY_OWNER=company"
+        continue
+      fi
       [ -z "$value" ] || echo "$key=$value"
     done
   } > "$TENANTS/$slug/.env"

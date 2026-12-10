@@ -41,6 +41,7 @@ import { createMemoryBudgetBook } from "./budget-book.js";
 import { BUDGET_TOOL_NAMES, DIRECTOR_BUDGET_TOOLS, budgetTools, runBudgetTool } from "./budget-tools.js";
 import { createMemoryCapacityBook } from "./workshop-capacity.js";
 import { CAPACITY_TOOL_NAMES, DIRECTOR_CAPACITY_TOOLS, capacityTools, runCapacityTool } from "./capacity-tools.js";
+import { withStorage } from "./data-processing.js";
 import { ANALYSIS_TOOL_NAMES, FORECAST_TOOL, MARGINS_TOOL, RECEIVABLES_TOOL, analysisTools, runAnalysisTool } from "./analysis-tools.js";
 import {
   ANOMALIES_TOOL,
@@ -1345,7 +1346,7 @@ async function askModel(client, payload, { aiUsage = null, agent = "director" } 
 
 async function callModel(client, payload) {
   try {
-    return await client.responses.create(withReasoning(brandPayload(payload)));
+    return await client.responses.create(withStorage(withReasoning(brandPayload(payload))));
   } catch (cause) {
     const status = cause?.status ?? null;
     // No answer at all, as when the internet is down: saying so tells Hiba what

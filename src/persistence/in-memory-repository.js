@@ -645,6 +645,11 @@ export class InMemoryRepository extends AgentPlatformRepository {
     this.books.set(name, { state: structuredClone(state), importedFrom: known?.importedFrom ?? importedFrom });
   }
 
+  async deleteBook(name) {
+    this.books ??= new Map();
+    return this.books.delete(name);
+  }
+
   async disconnect() {
     return undefined;
   }

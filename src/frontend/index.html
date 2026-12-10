@@ -706,6 +706,10 @@
               <label class="wide">Numérotation des documents <small>une ligne par type (devis, bon de commande, facture, bon de livraison, avoir, reçu) : le format imprimé, et le premier numéro si vous reprenez une série. <b>{numero}</b> est le numéro, <b>{numero:4}</b> le même sur 4 chiffres, <b>{annee}</b> l'année du document. Exemple : facture : FA-{annee}-{numero:4}, à partir de 120. Vide : le numéro seul.</small><textarea name="numbering" rows="4" maxlength="600" placeholder="facture : FA-{annee}-{numero:4}, à partir de 1"></textarea></label>
               <p class="wide muted text-[12.5px]">La validité des devis et la remise maximale se règlent dans <b>Règles commerciales</b> (vue Amélioration).</p>
             </fieldset>
+            <fieldset>
+              <legend>Conservation des conversations</legend>
+              <label>Durée de conservation (jours) <small>les conversations avec le Director et les agents, et le journal WhatsApp, sont supprimés après ce délai sans nouveau message ; de 30 à 3650, vide pour tout garder. Les documents, la caisse et le journal d'audit ne sont pas concernés.</small><input name="conversationRetentionDays" maxlength="4" inputmode="numeric" placeholder="vide : tout est gardé"></label>
+            </fieldset>
             <fieldset data-confidential>
               <legend>Banque <small>visible de la direction seule</small></legend>
               <label>Banque<input name="bankName" maxlength="80"></label>
@@ -715,6 +719,15 @@
             <p class="muted text-[12.5px]" id="company-updated"></p>
             <button type="submit" id="company-save">Enregistrer la fiche</button>
           </form>
+          <section class="panel" aria-labelledby="data-processing-title">
+            <div class="panel-heading">
+              <div>
+                <h2 id="data-processing-title">Vos données, l'IA et les prestataires</h2>
+                <p>Ce que ce cockpit envoie à l'IA, par quels prestataires passent vos données et combien de temps elles sont gardées. Lu dans la configuration réelle de ce cockpit.</p>
+              </div>
+            </div>
+            <div id="data-processing" class="text-[13.5px]"></div>
+          </section>
           <section class="panel" aria-labelledby="brand-kit-title">
             <div class="panel-heading">
               <div>

@@ -655,6 +655,11 @@ export class PrismaRepository extends AgentPlatformRepository {
     `;
   }
 
+  // One book removed for good (a conversation past its retention).
+  async deleteBook(name) {
+    return (await this.prisma.$executeRaw`DELETE FROM "cockpit_books" WHERE "name" = ${name}`) > 0;
+  }
+
   async disconnect() {
     if (typeof this.prisma.$disconnect === "function") {
       await this.prisma.$disconnect();

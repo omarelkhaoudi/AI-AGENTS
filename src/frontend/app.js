@@ -2192,11 +2192,41 @@ async function companyRequest(method, url, body) {
   return payload;
 }
 
+// What the company is told of the processing of its data (the cockpit's own
+// configuration, /api/company/data-processing).
+function renderDataProcessing(notice) {
+  const list = (items) => `<ul>${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`;
+  const ai = notice.ai;
+  document.querySelector("#data-processing").innerHTML = [
+    `<h3>Intelligence artificielle</h3>`,
+    ai.active
+      ? `<p>Les agents utilisent <b>${escapeHtml(ai.provider)}</b> (modèle ${escapeHtml(ai.model)}), avec ${escapeHtml(ai.key)}.</p>`
+      : `<p>Aucune IA n'est branchée sur ce cockpit : rien n'est envoyé à un modèle.</p>`,
+    `<p><b>Ce qui lui est envoyé</b></p>`, list(ai.sent),
+    `<p><b>Ce qui ne lui est jamais envoyé</b></p>`, list(ai.notSent),
+    `<p>${escapeHtml(ai.storage.charAt(0).toUpperCase() + ai.storage.slice(1))}. ${escapeHtml(ai.providerLogs)}</p>`,
+    `<p>${escapeHtml(ai.decisions)}</p>`,
+    `<h3>Prestataires</h3>`,
+    list(notice.providers.map((provider) => `${provider.name} — ${provider.role}${provider.active ? "" : " (non branché sur ce cockpit)"}`)),
+    `<h3>Durées de conservation</h3>`,
+    list([notice.retention.conversations, notice.retention.kept, notice.retention.backups])
+  ].join("");
+}
+
 async function refreshCompany() {
   try {
     renderCompany(await companyRequest("GET", "/api/company/profile"));
   } catch (error) {
     companyMissing.innerHTML = card("Fiche indisponible", escapeHtml(error.message), "warning");
+  }
+  await refreshDataProcessing();
+}
+
+async function refreshDataProcessing() {
+  try {
+    renderDataProcessing(await companyRequest("GET", "/api/company/data-processing"));
+  } catch (error) {
+    document.querySelector("#data-processing").innerHTML = card("Information indisponible", escapeHtml(error.message), "warning");
   }
   refreshBrandKit();
 }
@@ -2512,7 +2542,7 @@ function renderCompany(data) {
 
 companyForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const fields = Object.fromEntries(["name", "shortName", "activity", "addressLines", "city", "phone", "email", "website", "ice", "if", "rc", "patente", "cnss", "tagline", "footerMention", "leaders", "primaryColor", "secondaryColor", "fontFamily", "stampMode", "documentModel", "documentLanguage", "currency", "vatRates", "paymentPlans", "numbering", "bankName", "rib"]
+  const fields = Object.fromEntries(["name", "shortName", "activity", "addressLines", "city", "phone", "email", "website", "ice", "if", "rc", "patente", "cnss", "tagline", "footerMention", "leaders", "primaryColor", "secondaryColor", "fontFamily", "stampMode", "documentModel", "documentLanguage", "currency", "vatRates", "paymentPlans", "numbering", "conversationRetentionDays", "bankName", "rib"]
     .filter((field) => field in (companyShown ?? {}))
     .map((field) => [field, companyForm.elements[field].value.trim()]));
   if ("printBankOnInvoices" in (companyShown ?? {})) {
@@ -2535,6 +2565,7 @@ companyForm.addEventListener("submit", async (event) => {
     document.activeElement?.blur?.();
     const data = await companyRequest("PUT", "/api/company/profile", changed);
     renderCompany(data);
+    refreshDataProcessing();
     refreshOnboarding();
     showToast(data.missing.length > 0 ? `Fiche enregistrée. Il manque encore : ${data.missing.join(", ")}.` : "Fiche enregistrée : les prochains documents la reprennent.", data.missing.length > 0 ? "warn" : undefined);
   } catch (error) {

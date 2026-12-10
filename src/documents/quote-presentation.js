@@ -1,4 +1,5 @@
 import { HKIDS_DOCUMENT_TYPES } from "./document-schema.js";
+import { printedDocumentNumber } from "../company/company-profile.js";
 import { HKIDS_FIXED_IDENTITY, documentTitleFor } from "./hkids-template.js";
 import { discountRowLabel, formatMoney } from "./pdf-renderer.js";
 
@@ -80,7 +81,7 @@ export function createQuotePresentation(quote) {
   // own sentence travels onto the document, so a reader knows why it is absent.
   const numberAssigned = text(quote.documentNumber) !== "";
   const numberText = numberAssigned
-    ? text(quote.documentNumber)
+    ? printedDocumentNumber({ documentType: HKIDS_DOCUMENT_TYPES.QUOTE, documentNumber: text(quote.documentNumber), date: quote.date })
     : text(quote.numberMessage) || NOT_PROVIDED_TEXT;
 
   const date = displayDate(quote.date);

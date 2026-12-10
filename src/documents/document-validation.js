@@ -51,7 +51,10 @@ function normalizePricedLine(item) {
     // A discount stated on the line itself. Left undefined when absent, so a
     // line without a discount is not a line discounted by zero.
     discountPercent: item.discountPercent === undefined ? undefined : Number(item.discountPercent),
-    discountAmount: item.discountAmount === undefined ? undefined : Number(item.discountAmount)
+    discountAmount: item.discountAmount === undefined ? undefined : Number(item.discountAmount),
+    // A line of a balance invoice that takes off an invoice already issued on
+    // the sale (sale-documents.js): its amount is negative.
+    ...(item.deduction === true ? { deduction: true } : {})
   });
 }
 
@@ -98,6 +101,9 @@ export function normalizeDocumentInput(input = {}) {
     deliveryNoteReference: text(input.deliveryNoteReference),
     // A subscription invoice (the SaaS) names its contract, ABO-<company>.
     subscriptionReference: text(input.subscriptionReference),
+    // An invoice that is the deposit or the balance of a sale; empty for any
+    // other. Stated by whoever builds it, never guessed from its lines.
+    invoiceKind: documentType === HKIDS_DOCUMENT_TYPES.INVOICE && ["acompte", "solde"].includes(text(input.invoiceKind)) ? text(input.invoiceKind) : "",
     deliveryDate: text(input.deliveryDate),
     // Stated, never inferred. An unknown value falls back to the historical
     // priced document rather than silently stripping money off a real one.
@@ -528,7 +534,15 @@ function validateItems(document, errors) {
     if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
       errors.push(error(`items.${index}.quantity`, "INVALID_QUANTITY", "quantity must be a positive number."));
     }
-    if (priced && (!Number.isFinite(item.unitPriceHt) || item.unitPriceHt < 0)) {
+    if (item.deduction === true) {
+      // Only a balance invoice takes an earlier invoice off, on a line of its
+      // own that carries no rebate.
+      if (document.documentType !== HKIDS_DOCUMENT_TYPES.INVOICE || document.invoiceKind !== "solde") {
+        errors.push(error(`items.${index}.deduction`, "DEDUCTION_NOT_ALLOWED", "Only a balance invoice deducts an invoice already issued."));
+      } else if (!Number.isFinite(item.unitPriceHt) || item.unitPriceHt >= 0 || item.quantity !== 1 || item.discountPercent !== undefined || item.discountAmount !== undefined) {
+        errors.push(error(`items.${index}.unitPriceHt`, "INVALID_DEDUCTION", "A deduction is one line of a negative amount, without a rebate."));
+      }
+    } else if (priced && (!Number.isFinite(item.unitPriceHt) || item.unitPriceHt < 0)) {
       errors.push(error(`items.${index}.unitPriceHt`, "INVALID_UNIT_PRICE", "unitPriceHt must be a positive number or zero."));
     }
   });

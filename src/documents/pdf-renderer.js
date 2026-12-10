@@ -24,7 +24,7 @@ import {
 import { amountInArabicWords, amountInWords } from "./amount-in-words.js";
 import { hasArabic, visualRuns } from "./arabic-text.js";
 import { documentLabels } from "./document-labels.js";
-import { documentCurrency } from "../company/company-profile.js";
+import { documentCurrency, printedDocumentNumber } from "../company/company-profile.js";
 import { computeInstalments, parseReferenceImage, purchaseOrderPaymentPlan } from "./purchase-order.js";
 
 // pdf-lib embeds a real font file, so rendering needs a .ttf that exists on the
@@ -307,7 +307,7 @@ export async function renderHkidsPdf(document, {
 async function drawDocument(document, files, { compact }) {
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
-  pdf.setTitle(`${HKIDS_FIXED_IDENTITY.shortName} — ${titleCase(documentTitleFor(document.documentType))} n° ${document.documentNumber} — ${document.client.name}`);
+  pdf.setTitle(`${HKIDS_FIXED_IDENTITY.shortName} — ${titleCase(documentTitleFor(document.documentType))} n° ${printedDocumentNumber(document)} — ${document.client.name}`);
   pdf.setAuthor(HKIDS_FIXED_IDENTITY.shortName);
   const font = await pdf.embedFont(files.font, { subset: true });
   const bold = await pdf.embedFont(files.bold, { subset: true });
@@ -444,7 +444,7 @@ function drawFirstPageHeader(w, document) {
   // for it first ("DEVIS N° 170"), as on the continuation pages.
   // Below the band, on the bandeau model.
   const dy = band ? 16 : 0;
-  w.text(`${titleOf(w, document)} ${w.t.number} ${document.documentNumber}`, L, 112 + dy, { size: 18, isBold: true });
+  w.text(`${titleOf(w, document)} ${w.t.number} ${printedDocumentNumber(document)}`, L, 112 + dy, { size: 18, isBold: true });
   if (document.object) {
     w.wrap(w.rtl ? document.object : document.object.toUpperCase(), 290, 12, true).slice(0, 2)
       .forEach((line, index) => w.text(line, L, 132 + dy + index * 15, { size: 12, isBold: true }));

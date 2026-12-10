@@ -316,13 +316,16 @@ const DOCUMENT_TOOL = Object.freeze({
         reference_devis: { type: "string", description: "Numéro du devis lié (bon de commande fait à partir d'un devis, facture, bon de livraison). Chaîne vide si aucun." },
         reference_bl: { type: "string", description: "Numéro du bon de livraison lié (facture). Chaîne vide si aucun." },
         reference_facture: { type: "string", description: "Numéro de la facture liée : obligatoire pour un avoir (la facture qu'il corrige), possible pour un reçu de paiement. Chaîne vide sinon." },
+        facture_nature: { type: "string", enum: ["", "acompte", "solde"], description: "Facture sur un devis (reference_devis) : « acompte » pour une facture d'acompte, « solde » pour la facture finale, qui reprend tout le devis et déduit les factures déjà faites. Le cockpit construit alors lui-même les lignes à partir du devis : celles que tu donnes ne sont pas lues. Chaîne vide pour toute autre facture et pour les autres documents." },
+        acompte_pourcentage: { type: "number", description: "facture_nature = acompte : la part du devis, en pourcentage (60 pour 60 %). 0 si l'acompte est donné en montant ou s'il n'y en a pas." },
+        acompte_montant: { type: "number", description: "facture_nature = acompte : le montant TTC de l'acompte quand il est donné en somme. 0 sinon." },
         mode_paiement: { type: "string", enum: ["", ...PAYMENT_RECEIPT_METHODS, ...CREDIT_NOTE_SETTLEMENTS], description: `Reçu de paiement : comment le client a payé (${PAYMENT_RECEIPT_METHODS.join(", ")}). Avoir : ce que devient le montant (${CREDIT_NOTE_SETTLEMENTS.join(", ")}). Chaîne vide pour les autres documents.` },
         numero: { type: "string", description: "Numéro imposé par l'utilisatrice. Chaîne vide pour prendre le prochain numéro libre." },
         photo: { type: "integer", description: "Bon de commande : numéro de la photo jointe par la direction à mettre comme visuel de référence (« visuel : photo n° 2 » → 2). 0 si aucune." },
         date: { type: "string", description: "Date imprimée sur le document, au format JJ/MM/AAAA, seulement si la direction en impose une (« date : 08/08/2026 »). Chaîne vide = date du jour." },
         remplace: { type: "boolean", description: "true pour corriger ou refaire un document DÉJÀ GÉNÉRÉ sous le même numéro (numero obligatoire) : l'ancienne version est archivée quand la direction valide, jamais effacée. false pour un nouveau document." }
       },
-      required: ["type", "client_nom", "client_adresse", "objet", "lignes", "caracteristiques", "conditions_paiement", "reference_devis", "reference_bl", "reference_facture", "mode_paiement", "numero", "photo", "date", "remplace"]
+      required: ["type", "client_nom", "client_adresse", "objet", "lignes", "caracteristiques", "conditions_paiement", "reference_devis", "reference_bl", "reference_facture", "facture_nature", "acompte_pourcentage", "acompte_montant", "mode_paiement", "numero", "photo", "date", "remplace"]
     }
 });
 
@@ -1691,7 +1694,45 @@ async function prepareDocument(args, { documentService, clock, outcome, books, o
   const keptImage = purchaseOrder && !newImage ? (issued?.input?.referenceImage ?? issued?.referenceImage ?? undefined) : undefined;
   const referenceImage = newImage ?? keptImage;
 
-  const input = {
+  // What follows a quote is built from the quote itself, by the cockpit: the
+  // order of an accepted quote, the deposit invoice, the balance invoice. The
+  // lines given with the call are then not read. A quote made by hand, whose
+  // content the cockpit never kept, leaves the order to the lines given.
+  const nature = documentType === HKIDS_DOCUMENT_TYPES.INVOICE ? text(args.facture_nature) : "";
+  const target = replaces || !text(args.reference_devis) ? null : purchaseOrder ? "purchase_order" : nature === "acompte" ? "deposit_invoice" : nature === "solde" ? "balance_invoice" : null;
+  let built = null;
+  if (target) {
+    if (target === "deposit_invoice" && !(Number(args.acompte_pourcentage) > 0) && !(Number(args.acompte_montant) > 0)) {
+      return { ok: false, erreur: "Facture d'acompte : donner acompte_pourcentage (60 pour 60 %) ou acompte_montant (TTC). S'il manque, demande-le à la direction." };
+    }
+    try {
+      built = await documentService.fromQuote(text(args.reference_devis), target, {
+        documentNumber: number,
+        date: text(args.date) || formatDate(clock()),
+        termsRule,
+        ...(target === "deposit_invoice" ? (Number(args.acompte_pourcentage) > 0 ? { percent: Number(args.acompte_pourcentage) } : { amountTtc: Number(args.acompte_montant) }) : {}),
+        ...(purchaseOrder ? { specifications: (args.caracteristiques ?? []).map(text).filter(Boolean), ...(referenceImage ? { referenceImage } : {}) } : {}),
+        ...(target === "balance_invoice" && text(args.reference_bl) ? { deliveryNoteReference: text(args.reference_bl) } : {})
+      });
+    } catch (error) {
+      const unknown = ["QUOTE_NOT_ISSUED", "QUOTE_CONTENT_UNKNOWN"].includes(error?.code);
+      if (!unknown || !purchaseOrder) {
+        const reasons = {
+          QUOTE_NOT_ISSUED: `Aucun devis n° ${text(args.reference_devis)} n'a été généré par le cockpit : la facture ne peut pas en être tirée. Vérifie le numéro avec chercher_document.`,
+          QUOTE_CONTENT_UNKNOWN: `Le devis n° ${text(args.reference_devis)} a été fait avant que le cockpit garde son contenu : prépare la facture avec ses lignes (facture_nature vide).`,
+          DEPOSIT_SHARE_INVALID: "Acompte refusé : c'est une part de la vente, plus que zéro et moins que la vente entière.",
+          SALE_FULLY_INVOICED: `Rien ne reste à facturer sur le devis n° ${text(args.reference_devis)} : la vente est déjà entièrement facturée. Ne prépare rien et dis-le avec les numéros des factures (suivre_dossier).`,
+          PREVIOUS_INVOICE_UNKNOWN: `Le montant de la facture n° ${error?.details?.invoiceNumber ?? ""} du dossier n'a pas pu être lu : la facture de solde ne peut pas être calculée seule. Dis-le à la direction.`
+        };
+        if (reasons[error?.code]) {
+          return { ok: false, erreur: reasons[error.code] };
+        }
+        throw error;
+      }
+    }
+  }
+
+  const input = built ?? {
     documentType,
     documentNumber: number,
     date: text(args.date) || formatDate(clock()),
@@ -1771,6 +1812,7 @@ async function prepareDocument(args, { documentService, clock, outcome, books, o
     conditions: document.payment?.terms ?? null,
     ...(settlementChoices ? { mode_paiement: document.payment.method } : {}),
     ...(newImage ? { visuel: `photo n° ${photoNumber}` } : keptImage ? { visuel: "celui du document d'origine, conservé" } : {}),
+    ...(built ? { lignes: `construites par le cockpit à partir du devis n° ${text(args.reference_devis)}, sans ressaisie${target === "balance_invoice" ? " : tout le devis, moins les factures déjà faites" : ""}` } : {}),
     ...(replaces ? { remplace: `l'ancienne version du n° ${document.documentNumber} sera archivée à la validation` } : {}),
     ...(preview.notices?.length > 0 ? { dossier: preview.notices } : {}),
     statut: "Aperçu prêt : l'utilisatrice doit cliquer « Valider et générer » dans le cockpit."

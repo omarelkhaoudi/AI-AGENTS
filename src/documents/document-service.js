@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { FILE_TAG, isPilotCompany, missingForIssue } from "../company/company-profile.js";
+import { FILE_TAG, defaultVatRate, firstDocumentNumber, isPilotCompany, missingForIssue } from "../company/company-profile.js";
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
@@ -11,6 +11,7 @@ import { isPurchaseOrderNumberUsed, nextPurchaseOrderNumber } from "./purchase-o
 import { renderHkidsDocx } from "./docx-renderer.js";
 import { documentLayoutFor } from "./hkids-template.js";
 import { checkCreditNote, checkInvoice, checkReceipt, dossierNotices, dossierOf, summarizeIssuedContent, summarizeIssuedWord } from "./document-ledger.js";
+import { SaleDocumentError, balanceInvoiceFromQuote, depositInvoiceFromQuote, orderFromQuote } from "./sale-documents.js";
 
 export class DocumentGenerationError extends Error {
   constructor(message, code, details = {}) {
@@ -179,7 +180,9 @@ export class HkidsDocumentService {
   }
 
   async nextPurchaseOrderNumber() {
-    return nextPurchaseOrderNumber(await this.#generatedPurchaseOrderNumbers());
+    // Never below the first number the company's sheet gives the series.
+    const next = Number(nextPurchaseOrderNumber(await this.#generatedPurchaseOrderNumbers()));
+    return String(Math.max(next, firstDocumentNumber(HKIDS_DOCUMENT_TYPES.PURCHASE_ORDER) ?? 0));
   }
 
   // The next free number of any type, read from the documents already issued:
@@ -198,6 +201,12 @@ export class HkidsDocumentService {
       .map((name) => Number(new RegExp(`^${prefix}_${FILE_TAG}_(\\d+)_`).exec(name)?.[1]))
       .filter((number) => Number.isInteger(number) && number > 0);
     const highest = Math.max(ISSUED_BY_HAND[documentType] ?? 0, ...used, 0);
+    // The company's sheet may say where the series starts (« à partir de
+    // 120 »): its first number, and never one below it.
+    const first = firstDocumentNumber(documentType);
+    if (first !== null) {
+      return String(Math.max(highest + 1, first));
+    }
     return highest > 0 ? String(highest + 1) : null;
   }
 
@@ -364,6 +373,57 @@ export class HkidsDocumentService {
   // invoices, what is invoiced and what remains. Null if it was never issued.
   async dossier(documentType, documentNumber) {
     return dossierOf(await this.listIssued(), { type: documentType, number: documentNumber });
+  }
+
+  // The document that follows an issued quote, built from the quote itself
+  // (sale-documents.js): "purchase_order", "deposit_invoice" or
+  // "balance_invoice". The lines, the client and the VAT rate are the quote's;
+  // options say the rest (documentNumber, date, percent or amountTtc for a
+  // deposit, termsRule, method…). Returns the input of the document, to
+  // preview and validate as any other; nothing is issued here.
+  async fromQuote(quoteNumber, target, options = {}) {
+    const number = String(quoteNumber ?? "").trim();
+    const issued = number ? await this.readIssued(HKIDS_DOCUMENT_TYPES.QUOTE, number) : null;
+    if (!issued) {
+      throw new DocumentGenerationError("No quote was issued under this number.", "QUOTE_NOT_ISSUED", { field: "quoteReference", quoteReference: number });
+    }
+    if (issued.source !== "content") {
+      throw new DocumentGenerationError("This quote was issued before its content was kept: its lines cannot be taken from it.", "QUOTE_CONTENT_UNKNOWN", { field: "quoteReference", quoteReference: number });
+    }
+    const quote = { ...issued.input, documentNumber: number };
+    const documentType = target === "purchase_order" ? HKIDS_DOCUMENT_TYPES.PURCHASE_ORDER : HKIDS_DOCUMENT_TYPES.INVOICE;
+    const documentNumber = String(options.documentNumber ?? "").trim() || await this.nextDocumentNumber(documentType);
+    if (!documentNumber) {
+      throw new DocumentGenerationError("No number is known yet for this kind of document: give the first one.", "DOCUMENT_NUMBER_UNKNOWN", { field: "documentNumber", documentType });
+    }
+    // The pilot's invoices all carry one object; another company's, the quote's.
+    const common = { ...options, documentNumber, defaultRate: defaultVatRate(), ...(isPilotCompany() && documentType === HKIDS_DOCUMENT_TYPES.INVOICE ? { object: "Vente de mobilier" } : {}) };
+    try {
+      if (target === "purchase_order") {
+        return orderFromQuote(quote, common);
+      }
+      if (target === "deposit_invoice") {
+        return depositInvoiceFromQuote(quote, common);
+      }
+      if (target === "balance_invoice") {
+        // Each invoice of the sale, net of the credit notes given on it.
+        const dossier = dossierOf(await this.listIssued(), { type: HKIDS_DOCUMENT_TYPES.QUOTE, number });
+        const invoiced = (dossier?.invoices ?? []).filter((entry) => entry.number !== documentNumber).map((entry) => ({
+          number: entry.number,
+          date: entry.date,
+          netHt: Number.isFinite(entry.netHt)
+            ? entry.netHt - dossier.creditNotes.filter((credit) => credit.invoiceReference === entry.number).reduce((sum, credit) => sum + (credit.netHt ?? 0), 0)
+            : Number.NaN
+        }));
+        return balanceInvoiceFromQuote(quote, invoiced, common);
+      }
+    } catch (error) {
+      if (error instanceof SaleDocumentError) {
+        throw new DocumentGenerationError(error.message, error.code, error.details);
+      }
+      throw error;
+    }
+    throw new DocumentGenerationError("Unknown document to build from a quote.", "FROM_QUOTE_TARGET_UNKNOWN", { target });
   }
 
   // An invoice that would take the invoices of its sale past the sale itself is

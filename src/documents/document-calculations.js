@@ -216,7 +216,9 @@ export function calculateDocumentTotals(items = [], tvaRate = DEFAULT_TVA_RATE, 
     const discountAmount = roundMoney(lineDiscount + globalDiscount);
     const netAmountHt = roundMoney(grossAmountHt - discountAmount);
 
-    if (netAmountHt < 0) {
+    // A deduction (an invoice already issued, taken off a balance invoice) is
+    // the one line below zero; any other is a rebate larger than its line.
+    if (netAmountHt < 0 && !(item.deduction === true && discountAmount === 0)) {
       throw new DocumentCalculationError(
         `Line ${index} is discounted below zero.`,
         "LINE_DISCOUNT_EXCEEDS_AMOUNT",

@@ -28,6 +28,8 @@ export function summarizeIssuedContent({ type, number, stem }, input) {
     quoteReference: document.quoteReference,
     deliveryNoteReference: bareDeliveryNoteNumber(document.deliveryNoteReference),
     invoiceReference: document.invoiceReference,
+    // "acompte" or "solde" for an invoice built from its quote; "" otherwise.
+    invoiceKind: document.invoiceKind ?? "",
     discountPercent: discountShare(document),
     // What is sold, for the margin planned on a quote: each line's
     // designation and quantity, and the net HT of the whole document.

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { DATA_DIR } from "../agent/json-book.js";
 import { PaymentPlanError, parsePaymentPlans, writePaymentPlans } from "./payment-plans.js";
 import { CURRENCIES, VatRatesError, readVatRates } from "./currency.js";
+import { NumberingError, parseNumbering, writeNumbering } from "../documents/number-format.js";
 
 // The company's own sheet, set by its direction in the cockpit (cahier des
 // charges plateforme, sections 4 to 6): its names, address, contacts, legal
@@ -32,7 +33,7 @@ export const SETTING_FIELDS = Object.freeze([
   "name", "shortName", "addressLines", "city", "email", "phone", "website",
   "ice", "if", "rc", "patente", "cnss", "activity", "tagline", "footerMention", "leaders", "primaryColor",
   "secondaryColor", "fontFamily", "stampMode", "currency", "vatRates", "documentModel", "documentLanguage",
-  "paymentPlans", "bankName", "rib", "printBankOnInvoices"
+  "paymentPlans", "numbering", "bankName", "rib", "printBankOnInvoices"
 ]);
 // What only the direction reads: the bank details.
 export const CONFIDENTIAL_FIELDS = Object.freeze(["bankName", "rib", "printBankOnInvoices"]);
@@ -144,6 +145,17 @@ function cleanField(field, value) {
     } catch (error) {
       if (error instanceof PaymentPlanError) {
         throw new CompanySettingsError(error.message, "PAYMENT_PLAN_INVALID", field);
+      }
+      throw error;
+    }
+  }
+  // How the documents are numbered: one line per type, kept as written back.
+  if (field === "numbering") {
+    try {
+      return writeNumbering(parseNumbering(Array.isArray(value) ? value.join("\n") : String(value ?? "")));
+    } catch (error) {
+      if (error instanceof NumberingError) {
+        throw new CompanySettingsError(error.message, error.code, field);
       }
       throw error;
     }

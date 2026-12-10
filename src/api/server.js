@@ -531,7 +531,7 @@ export function buildApi({
       const order = await workshop.order(request.params.number).catch(() => null);
       return order && !own.ownOrder(order) ? { status: 404, code: "NOT_IN_SCOPE", error: "Commande introuvable." } : null;
     }
-    if (pattern === "/api/documents/preview" || pattern === "/api/documents/generate") {
+    if (pattern === "/api/documents/preview" || pattern === "/api/documents/generate" || pattern === "/api/documents/from-quote") {
       const body = request.body ?? {};
       const quote = body.quoteReference ?? body.quoteNumber ?? null;
       if (quote && !own.ownQuote(quote) && !own.ownClientName(body.client?.name)) {
@@ -4478,6 +4478,35 @@ export function buildApi({
           return reply.code(normalized.statusCode).send(normalized.body);
         }
         return sendDomainError(reply, "Document preview failed.", error);
+      }
+    });
+
+    // The document that follows an issued quote, built from the quote itself:
+    // its purchase order, a deposit invoice or the balance invoice (CDC
+    // section 7, « sans ressaisie »). Answers the input and its preview; the
+    // person validates it with /api/documents/generate as any other.
+    app.post("/api/documents/from-quote", documentRouteOptions(securityConfig), async (request, reply) => {
+      const body = request.body ?? {};
+      try {
+        const today = clock();
+        const input = await hkidsDocuments.fromQuote(body.quoteReference, body.target, {
+          documentNumber: body.documentNumber,
+          date: typeof body.date === "string" && body.date.trim() ? body.date.trim() : `${String(today.getDate()).padStart(2, "0")}/${String(today.getMonth() + 1).padStart(2, "0")}/${today.getFullYear()}`,
+          ...(body.percent === undefined ? {} : { percent: body.percent }),
+          ...(body.amountTtc === undefined ? {} : { amountTtc: body.amountTtc }),
+          ...(typeof body.termsRule === "string" ? { termsRule: body.termsRule } : {}),
+          ...(typeof body.method === "string" && body.method.trim() ? { method: body.method } : {}),
+          ...(Array.isArray(body.specifications) ? { specifications: body.specifications } : {}),
+          ...(typeof body.referenceImage === "string" && body.referenceImage ? { referenceImage: body.referenceImage } : {}),
+          ...(typeof body.deliveryNoteReference === "string" ? { deliveryNoteReference: body.deliveryNoteReference } : {})
+        });
+        return reply.code(200).send({ input, preview: await hkidsDocuments.preview(input) });
+      } catch (error) {
+        const normalized = normalizeDocumentError(error);
+        if (normalized) {
+          return reply.code(normalized.statusCode).send(normalized.body);
+        }
+        return sendDomainError(reply, "Document from quote failed.", error);
       }
     });
 

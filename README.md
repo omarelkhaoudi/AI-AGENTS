@@ -1024,6 +1024,19 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
   outils, réponses des outils) suivent la devise : « 1 200 DH » s'y lit
   « 1 200 € » ; ce que la personne écrit reste tel quel. Le franc CFA et
   le dinar tunisien attendent leur propre arrondi (0 et 3 décimales).
+- **La numérotation des documents** (partie « Règles de vente ») : une ligne
+  par type (devis, bon de commande, facture, bon de livraison, avoir, reçu),
+  avec le format imprimé et, si l'entreprise reprend une série, son premier
+  numéro : « facture : FA-{annee}-{numero:4}, à partir de 120 ». `{numero}`
+  est le numéro de la série, `{numero:4}` le même sur quatre chiffres,
+  `{annee}` l'année de la date du document. Dans le cockpit, un document
+  garde le numéro simple de sa série (120) : c'est lui qui nomme ses fichiers,
+  ses références et son dossier, et il ne change jamais. Le format ne règle
+  que ce qui s'imprime sur le PDF et le Word (« FACTURE N° FA-2026-0120 »).
+  « à partir de 120 » est le premier numéro d'une série qui n'a encore rien
+  émis, et jamais un numéro en dessous. Une série n'est pas remise à 1 au
+  changement d'année : elle continue. Un type dont la fiche ne dit rien
+  imprime son numéro seul, comme avant (`src/documents/number-format.js`).
 - **L'identité visuelle des documents** : une couleur secondaire, une police
   (sans empattement, Arial ou Liberation Sans ; avec empattement, Times New
   Roman ou Liberation Serif, installée dans l'image Docker) et un cachet,
@@ -1126,8 +1139,33 @@ sections 3 à 6). La direction seule la modifie ; les autres la lisent.
   Word) : « Virement : Banque — RIB 011 780 … ».
 - La validité des devis et la remise maximale restent dans **Règles
   commerciales** (vue Amélioration).
-- Pas encore réglables : la devise et la TVA (DH et 20 %), à ouvrir avec les
-  pays du lancement.
+
+### Ce qui suit un devis, sans ressaisie
+
+Le bon de commande d'un devis accepté, la facture d'acompte et la facture de
+solde sont construits **par le cockpit à partir du devis lui-même**
+(`src/documents/sale-documents.js`) : le client, l'objet, les lignes, leurs
+remises et le taux de TVA sont ceux du devis, relus dans le contenu gardé à son
+émission. Personne ne les retape, ni une personne ni un agent.
+
+| Document | Ce qu'il contient |
+| --- | --- |
+| Bon de commande | Les lignes du devis aux mêmes prix ; on ne donne que son numéro, sa date, son échéancier, ses caractéristiques et son visuel. Un devis ne donne toujours qu'un bon de commande. |
+| Facture d'acompte | Une ligne « Acompte de 60 % sur le devis n° 172 — … », calculée sur le net HT du devis ; ou un montant TTC quand l'acompte est convenu en somme. |
+| Facture de solde | Toutes les lignes du devis, puis une ligne en moins par facture déjà faite sur la vente (« Acompte déjà facturé — facture n° 1 du 11/12/2026 »), nette de ses avoirs. Son total est ce qui reste. Sans facture avant elle, c'est la facture de toute la vente. |
+
+Les agents passent par là : `preparer_document` avec `reference_devis`
+(bon de commande), ou avec `facture_nature` = `acompte` (et
+`acompte_pourcentage` ou `acompte_montant`) ou `solde`. Les lignes
+qu'ils donneraient ne sont alors pas lues ; elles ne le sont que pour un devis
+fait à la main, dont le cockpit n'a pas gardé le contenu. Dans le cockpit et
+pour un autre outil, `POST /api/documents/from-quote`
+(`{ quoteReference, target: "purchase_order" | "deposit_invoice" |
+"balance_invoice", percent | amountTtc, date, documentNumber, termsRule }`)
+rend le document prêt et son aperçu, à valider par
+`/api/documents/generate` comme tout autre. Le contrôle qui interdit de
+facturer une vente deux fois reste le même. Il n'y a pas encore de bouton
+dans la vue Documents : la route et les agents seulement.
 
 ### Droits des rôles (module, action, agents)
 

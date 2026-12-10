@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import yazl from "yazl";
-import { COMPANY } from "../company/company-profile.js";
+import { COMPANY, printedDocumentNumber } from "../company/company-profile.js";
 import { imageSize } from "../company/company-settings.js";
 import { DELIVERY_NOTE_PROFILES, HKIDS_DOCUMENT_TYPES } from "./document-schema.js";
 import {
@@ -218,7 +218,7 @@ function createDocumentXml(document) {
     p(HKIDS_FIXED_IDENTITY.companyName, { bold: true, align: "right" }),
     p(HKIDS_FIXED_IDENTITY.addressLines.join(" "), { align: "right" }),
     ...HKIDS_FIXED_IDENTITY.contactLines.map((line) => p(line, { align: "right" })),
-    p(`${titleOf(document.documentType)} ${numberWord()} ${document.documentNumber}`, { bold: true, size: 34 }),
+    p(`${titleOf(document.documentType)} ${numberWord()} ${printedDocumentNumber(document)}`, { bold: true, size: 34 }),
     p(`${say("Date")} : ${displayDate(document.date)}`),
     referenceLabelFor(document) ? p(sayReferences(referenceLabelFor(document))) : "",
     p(say("Adressé à :"), { bold: true }),
@@ -248,7 +248,7 @@ function createReceiptBody(document) {
     p(HKIDS_FIXED_IDENTITY.companyName, { bold: true, align: "right" }),
     p(HKIDS_FIXED_IDENTITY.addressLines.join(" "), { align: "right" }),
     ...HKIDS_FIXED_IDENTITY.contactLines.map((line) => p(line, { align: "right" })),
-    p(`${titleOf(document.documentType)} ${numberWord()} ${document.documentNumber}`, { bold: true, size: 34 }),
+    p(`${titleOf(document.documentType)} ${numberWord()} ${printedDocumentNumber(document)}`, { bold: true, size: 34 }),
     document.object ? p(`${say("Objet")} : ${document.object}`) : "",
     p(`${say("Date")} : ${displayDate(document.date)}`),
     referenceLabelFor(document) ? p(sayReferences(referenceLabelFor(document))) : "",
@@ -281,7 +281,7 @@ function purchaseOrderBody(document, { headers, rows, totals, objectLine, noteLi
     p(HKIDS_FIXED_IDENTITY.companyName, { bold: true, align: "right" }),
     ...HKIDS_FIXED_IDENTITY.addressLines.map((line) => p(line, { align: "right" })),
     ...HKIDS_FIXED_IDENTITY.contactLines.map((line) => p(line, { align: "right" })),
-    p(`${titleOf(document.documentType)} ${numberWord()} ${document.documentNumber}`, { bold: true, size: 34 }),
+    p(`${titleOf(document.documentType)} ${numberWord()} ${printedDocumentNumber(document)}`, { bold: true, size: 34 }),
     objectLine,
     p(`${say("Date")} : ${displayDate(document.date)}`),
     referenceLabelFor(document) ? p(sayReferences(referenceLabelFor(document))) : "",
@@ -385,7 +385,7 @@ function createGoodsOnlyDeliveryNoteBody(document) {
     p(HKIDS_FIXED_IDENTITY.companyName, { bold: true, align: "right" }),
     p(HKIDS_FIXED_IDENTITY.addressLines.join(" "), { align: "right" }),
     ...HKIDS_FIXED_IDENTITY.contactLines.map((line) => p(line, { align: "right" })),
-    p(`${titleOf(document.documentType)} ${numberWord()} ${document.documentNumber}`, { bold: true, size: 34 }),
+    p(`${titleOf(document.documentType)} ${numberWord()} ${printedDocumentNumber(document)}`, { bold: true, size: 34 }),
     p(say("Adressé à :"), { bold: true }),
     p(document.client.name),
     p(document.client.address),

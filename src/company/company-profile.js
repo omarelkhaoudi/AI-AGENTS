@@ -1,6 +1,7 @@
 import { composeLegalLine, parseLegalLine, readSettingsFileSync } from "./company-settings.js";
 import { PAYMENT_CONDITION_WORDS, parsePaymentPlans } from "./payment-plans.js";
 import { currencyOf, rateOfPercent, readVatRates } from "./currency.js";
+import { firstNumber, parseNumbering, printedNumber } from "../documents/number-format.js";
 
 // The company a cockpit works for. Each company of the SaaS has its own
 // instance (deploy/tenants/). Its identity comes from that instance's
@@ -151,15 +152,27 @@ export function profileWithSettings(base, settings = {}) {
     documentLanguage: given("documentLanguage") || "fr",
     stampFile: settings.cachet?.file ?? null,
     signatureFile: settings.signature?.file ?? null,
+    // How its documents are numbered (number-format.js); null: bare numbers.
+    numbering: numberingOf(given("numbering")),
     // The currency and the VAT rates of its documents (the first the default).
     currency: given("currency") || base.currency || "",
     vatRates: Object.freeze([...(given("vatRates")?.length ? given("vatRates") : base.vatRates ?? [])]),
     // The sheet changed something: the agents' texts, written for the pilot,
     // are told the company's own words. The look of the documents is no word
     // of theirs.
-    customized: Object.keys(fields).some((field) => !["secondaryColor", "fontFamily", "stampMode", "currency", "vatRates", "documentModel", "documentLanguage"].includes(field)),
+    customized: Object.keys(fields).some((field) => !["secondaryColor", "fontFamily", "stampMode", "currency", "vatRates", "documentModel", "documentLanguage", "numbering"].includes(field)),
     pilot: PILOT_INSTANCE
   };
+}
+
+// Checked when saved: a sheet edited by hand that cannot be read numbers its
+// documents plainly rather than stopping the cockpit.
+function numberingOf(written) {
+  try {
+    return typeof written === "string" ? parseNumbering(written) : null;
+  } catch {
+    return null;
+  }
 }
 
 function plansOf(base, fields, settings, name, renamed) {
@@ -461,4 +474,15 @@ export function brandPage(text, company = COMPANY) {
     .replaceAll("0661…, Marrakech", `0661…${company.city ? `, ${company.city}` : ""}`)
     .replaceAll("codes-de-secours-hkids.txt", `codes-de-secours-${FILE_TAG.toLowerCase()}.txt`)
     .replaceAll('placeholder="Vente de mobilier"', 'placeholder="Objet de la vente"');
+}
+
+// A document's number as the company prints it (« FA-2026-0172 »); the bare
+// number of its series when the sheet sets no format for its type.
+export function printedDocumentNumber(document, company = COMPANY) {
+  return printedNumber(company.numbering, document?.documentType, document?.documentNumber, document?.date);
+}
+
+// Where a series that has issued nothing starts, when the sheet says so.
+export function firstDocumentNumber(documentType, company = COMPANY) {
+  return firstNumber(company.numbering, documentType);
 }

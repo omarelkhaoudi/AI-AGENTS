@@ -703,6 +703,7 @@
                 <select name="currency"><option value="">À choisir</option><option value="MAD">Dirham marocain (DH)</option><option value="EUR">Euro (€)</option><option value="USD">Dollar américain ($)</option></select>
               </label>
               <label>Taux de TVA (%) <small>séparés par des virgules ; le premier est celui par défaut. Exemple : 20, 14, 10, 7, 0</small><input name="vatRates" maxlength="60" inputmode="decimal"></label>
+              <label class="wide">Numérotation des documents <small>une ligne par type (devis, bon de commande, facture, bon de livraison, avoir, reçu) : le format imprimé, et le premier numéro si vous reprenez une série. <b>{numero}</b> est le numéro, <b>{numero:4}</b> le même sur 4 chiffres, <b>{annee}</b> l'année du document. Exemple : facture : FA-{annee}-{numero:4}, à partir de 120. Vide : le numéro seul.</small><textarea name="numbering" rows="4" maxlength="600" placeholder="facture : FA-{annee}-{numero:4}, à partir de 1"></textarea></label>
               <p class="wide muted text-[12.5px]">La validité des devis et la remise maximale se règlent dans <b>Règles commerciales</b> (vue Amélioration).</p>
             </fieldset>
             <fieldset data-confidential>

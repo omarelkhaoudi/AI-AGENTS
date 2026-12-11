@@ -1,4 +1,6 @@
 import { interfaceLanguage, viewLabel, viewTitle } from "./interface-language.js";
+import { initShell } from "./shell.js";
+import { createDashboard, monthSeries, sparklinePath } from "./charts.js";
 
 const state = {
   current: null,
@@ -1301,7 +1303,18 @@ function formatIsoDay(value) {
 // plans under way, the rules to decide and the orders installed. Each opens
 // its view.
 const overviewGrid = document.querySelector("#overview");
-const overview = { approvals: null, orders: null, plans: null, cash: null, improvement: null };
+const overview = { approvals: null, orders: null, plans: null, cash: null, cashMonth: null, improvement: null };
+// The month in figures, beside the conversation: drawn from what the views
+// already load (the cash book, the commercial report, the workshop's orders).
+const dashboard = createDashboard({
+  root: document.querySelector("#insights"),
+  money: (value) => formatShortDh(value),
+  signedMoney: (value) => `${value < 0 ? "−" : "+"}\u00a0${formatShortDh(Math.abs(value))}`,
+  variation: (now, before) => salesVariation(now, before),
+  onOpen: (view) => showView(view)
+});
+// The period the briefing's sales are drawn for: the one the report opens on.
+let dashboardSalesPeriod = null;
 overviewGrid.addEventListener("click", (event) => {
   const tile = event.target.closest?.("[data-goto]");
   if (tile) {
@@ -1314,7 +1327,9 @@ overviewGrid.addEventListener("click", (event) => {
 
 function updateOverview(part) {
   Object.assign(overview, part);
-  const { approvals, orders, plans, cash, improvement } = overview;
+  const { approvals, orders, plans, cash, cashMonth, improvement } = overview;
+  // The month's balance day by day, along the foot of the cash tile.
+  const cashCurve = cashMonth?.some((point) => point.moved) ? sparklinePath(cashMonth.map((point) => point.closing), 120, 32) : "";
   const plural = (count, word) => `${count} ${word}${count > 1 ? "s" : ""}`;
   const toDecide = improvement?.rules.filter((rule) => rule.status === "proposee").length ?? 0;
   const toAnalyse = improvement?.anomalies.filter((anomaly) => anomaly.status === "a_analyser").length ?? 0;
@@ -1330,6 +1345,7 @@ function updateOverview(part) {
       view: "cash", icon: "wallet", label: "Caisse du jour", money: true,
       value: cash ? formatShortDh(cash.closing) : null,
       tone: cash && cash.closing < 0 ? "danger" : "brand",
+      spark: cashCurve ? `<svg class="overview-spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><path class="spark-area" d="${cashCurve} L118 32 L2 32 Z"/><path d="${cashCurve}"/></svg>` : "",
       hint: cash === null ? "chargement…" : moved > 0 ? `+\u00a0${formatShortDh(cash.totalIn)} · −\u00a0${formatShortDh(cash.totalOut)} aujourd'hui` : "aucun mouvement aujourd'hui"
     },
     {
@@ -1367,7 +1383,7 @@ function updateOverview(part) {
       <span class="overview-label">${escapeHtml(tile.label)}</span>
       <strong class="overview-value ${tile.money ? "is-money" : ""}">${tile.value ?? "–"}</strong>
       <small>${escapeHtml(tile.hint)}</small>
-      <span class="overview-go" aria-hidden="true">${icon("arrow")}</span>
+      ${tile.spark ?? ""}
     </button>
   `).join("");
 }
@@ -1721,6 +1737,7 @@ async function refreshCash() {
     renderCash(await response.json());
   } catch (error) {
     cashBalanceGrid.innerHTML = card("Caisse indisponible", escapeHtml(error.message), "warning");
+    dashboard.cash(null);
   }
 }
 
@@ -1728,7 +1745,8 @@ function renderCash(data) {
   cashView.data = data;
   const { day, month, today } = data;
   if (day.day === today) {
-    updateOverview({ cash: day });
+    updateOverview({ cash: day, cashMonth: monthSeries(month, today) });
+    dashboard.cash(data);
   }
   cashDay.value ||= day.day;
   cashDate.value ||= today;
@@ -5243,6 +5261,7 @@ async function refreshOrders() {
     renderOrders(payload.orders ?? []);
   } catch (error) {
     ordersList.innerHTML = card("Carnet indisponible", escapeHtml(error.message), "warning");
+    dashboard.orders(null);
   }
 }
 
@@ -5252,6 +5271,7 @@ function renderOrders(orders) {
   ordersCount.textContent = String(flagged);
   ordersCount.hidden = flagged === 0;
   updateOverview({ orders });
+  dashboard.orders(orders);
   if (orders.length === 0) {
     ordersFilters.innerHTML = "";
     ordersList.innerHTML = `
@@ -7105,7 +7125,7 @@ function icon(name) {
 function avatar(agentId, size = "") {
   const agent = AGENT_ROSTER.find((entry) => entry.id === agentId);
   const initials = agent?.initials ?? String(agentId ?? "?").slice(0, 2);
-  return `<span class="avatar ${size}" style="--c:${agent?.color ?? "#6b756f"}" title="${escapeHtml(formatAgent(agentId))}">${escapeHtml(initials)}</span>`;
+  return `<span class="avatar ${size}" data-avatar="${escapeHtml(String(agentId ?? ""))}" style="--c:${agent?.color ?? "#6b756f"}" title="${escapeHtml(formatAgent(agentId))}">${escapeHtml(initials)}</span>`;
 }
 
 // A short confirmation in the corner, gone after a few seconds.
@@ -7785,6 +7805,8 @@ function applyTheme(id) {
   }
   document.querySelector("#theme-label").textContent = theme.label;
   document.querySelector("#theme-icon").setAttribute?.("href", `#i-${theme.icon}`);
+  // The button shows the icon alone: its name is said on hover.
+  document.querySelector("#theme-toggle").title = `${theme.label} — cliquer pour changer`;
   try {
     globalThis.localStorage?.setItem("cockpitTheme", theme.id);
   } catch {
@@ -7991,6 +8013,9 @@ async function generateCommercialDeliverable(deliverable) {
 // Anything that runs must therefore come after everything it depends on.
 showView(globalThis.location?.hash?.slice(1));
 currentTheme = applyTheme(readStoredTheme());
+// The shell's own behaviours: the menu that folds, the account's menu, the
+// command palette. They read the page as it stands and call no route.
+initShell();
 renderGreeting();
 // A cockpit left open overnight still greets with the right day.
 setInterval(() => renderGreeting(), 60_000)?.unref?.();
@@ -8159,8 +8184,17 @@ async function refreshSales() {
     }
     salesView.data = payload;
     renderSales(payload);
+    // The briefing draws the period the report opens on, not one chosen since.
+    const period = `${payload.report?.from}/${payload.report?.to}`;
+    dashboardSalesPeriod ??= period;
+    if (period === dashboardSalesPeriod) {
+      dashboard.sales(payload.report);
+    }
   } catch (error) {
     salesTiles.innerHTML = `<p class="muted text-[13px]">${escapeHtml(error.message)}</p>`;
+    if (dashboardSalesPeriod === null) {
+      dashboard.sales(null);
+    }
   }
 }
 

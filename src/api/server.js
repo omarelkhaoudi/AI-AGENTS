@@ -141,12 +141,19 @@ function dirhams(amount) {
 
 const FRONTEND_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "frontend");
 const APP_ICONS = new Set(["icone-192.png", "icone-512.png", "icone-maskable-512.png", "apple-touch-icon.png", "favicon-32.png"]);
+// The fonts and the browser libraries the pages need, copied into the
+// frontend folder by scripts/vendor-frontend.mjs and served from here: the
+// cockpit calls no other site.
+const APP_FONTS = new Set(["inter-latin.woff2", "inter-latin-ext.woff2", "noto-sans-arabic.woff2"]);
+const APP_VENDOR = new Set(["chart.umd.min.js"]);
 const FRONTEND_ASSETS = Object.freeze({
   "/": { file: "index.html", type: "text/html; charset=utf-8" },
   "/app/": { file: "index.html", type: "text/html; charset=utf-8" },
   "/app/app.js": { file: "app.js", type: "text/javascript; charset=utf-8" },
   "/app/styles.css": { file: "styles.css", type: "text/css; charset=utf-8" },
   "/app/interface-language.js": { file: "interface-language.js", type: "text/javascript; charset=utf-8" },
+  "/app/shell.js": { file: "shell.js", type: "text/javascript; charset=utf-8" },
+  "/app/charts.js": { file: "charts.js", type: "text/javascript; charset=utf-8" },
   "/suivi/": { file: "suivi.html", type: "text/html; charset=utf-8" },
   "/app/suivi.js": { file: "suivi.js", type: "text/javascript; charset=utf-8" }
 });
@@ -1575,6 +1582,8 @@ export function buildApi({
     app.get("/app/app.js", async (_request, reply) => serveFrontendAsset(reply, "/app/app.js"));
     app.get("/app/styles.css", async (_request, reply) => serveFrontendAsset(reply, "/app/styles.css"));
     app.get("/app/interface-language.js", async (_request, reply) => serveFrontendAsset(reply, "/app/interface-language.js"));
+    app.get("/app/shell.js", async (_request, reply) => serveFrontendAsset(reply, "/app/shell.js"));
+    app.get("/app/charts.js", async (_request, reply) => serveFrontendAsset(reply, "/app/charts.js"));
     // The client's follow-up page. The token in the address is read by the page
     // itself; nothing here tells whether it is valid.
     app.get("/suivi/:token", async (_request, reply) => serveFrontendAsset(clientPageHeaders(reply), "/suivi/"));
@@ -1600,6 +1609,20 @@ export function buildApi({
         { src: "/app/icons/icone-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }
       ]
     }));
+    app.get("/app/fonts/:name", async (request, reply) => {
+      if (!APP_FONTS.has(request.params.name)) {
+        return reply.code(404).send({ error: "Police introuvable." });
+      }
+      return reply.type("font/woff2").header("Cache-Control", "public, max-age=2592000").send(await readFile(join(FRONTEND_DIR, "fonts", request.params.name)));
+    });
+
+    app.get("/app/vendor/:name", async (request, reply) => {
+      if (!APP_VENDOR.has(request.params.name)) {
+        return reply.code(404).send({ error: "Bibliothèque introuvable." });
+      }
+      return reply.type("text/javascript; charset=utf-8").header("Cache-Control", "public, max-age=604800").send(await readFile(join(FRONTEND_DIR, "vendor", request.params.name)));
+    });
+
     app.get("/app/icons/:name", async (request, reply) => {
       if (!APP_ICONS.has(request.params.name)) {
         return reply.code(404).send({ error: "Icône introuvable." });

@@ -1662,6 +1662,51 @@ Le cockpit s'installe comme une application, sur téléphone ou sur ordinateur :
 Il s'ouvre alors en plein écran avec son icône (`/manifest.webmanifest`). Il
 n'y a pas de mode hors ligne : le cockpit a besoin du serveur.
 
+### Le design du cockpit
+
+L'interface a un habillage commun à toutes les vues :
+
+- **Navigation** : un menu latéral sombre, repliable en rail d'icônes (le choix
+  est gardé sur l'appareil) ; sur téléphone, une barre flottante en bas et une
+  feuille « Plus ».
+- **En-tête** : la recherche (`Ctrl`/`⌘` + `K`) ouvre une vue, lance une action
+  ou pose la question au Director ; la cloche compte les validations en
+  attente ; le bouton de thème passe du clair au sombre ; le menu du compte
+  réunit la sécurité, les raccourcis clavier et la déconnexion.
+- **Briefing** : six indicateurs du jour, la conversation avec le Director, et
+  trois cartes « le mois en figures » — Trésorerie (solde jour par jour,
+  entrées et sorties, avec un tableau des chiffres), Ventes (devis émis,
+  signés, facturé, encaissé) et Atelier (commandes en cours par étape). Une
+  carte dont la personne n'a pas le droit de lire les chiffres ne s'affiche pas.
+- **Raccourcis** : `Ctrl`/`⌘` + `K` (recherche), `/` (écrire au Director),
+  `Ctrl` + `Entrée` (envoyer), `Échap` (fermer).
+
+Les bibliothèques sont toutes servies par le cockpit lui-même : **aucune police
+ni aucun script n'est demandé à un autre site** (ni CDN, ni Google Fonts), et un
+test le vérifie.
+
+| Bibliothèque | Rôle | Où elle est servie |
+| --- | --- | --- |
+| Tailwind CSS 4 | les styles (`tailwind.css` → `styles.css`) | `/app/styles.css` |
+| Chart.js 4 | le graphique de trésorerie | `/app/vendor/chart.umd.min.js` |
+| Inter, Noto Sans Arabic (Fontsource) | les polices, latin et arabe | `/app/fonts/` |
+| Lucide | les icônes, incluses dans `index.html` | — |
+
+Ces fichiers sont copiés de `node_modules` vers `src/frontend/fonts/` et
+`src/frontend/vendor/`, et versionnés comme `styles.css`. Après la mise à jour
+d'une de ces bibliothèques, ou pour ajouter une icône (liste `ICONS` de
+`scripts/vendor-frontend.mjs`) :
+
+```powershell
+npm.cmd run vendor
+npm.cmd run css:build
+```
+
+Les couleurs, les arrondis et les ombres sont des variables définies une seule
+fois en tête de `src/frontend/tailwind.css`, pour le thème clair et le thème
+sombre. Les couleurs des graphiques (`--viz-*`) ont été choisies pour rester
+distinctes pour une personne daltonienne.
+
 ### Documents H-KIDS
 
 Toutes les pièces H-KIDS — **devis, bon de commande, facture et bon de livraison** —
@@ -2643,7 +2688,8 @@ src/
   workflows/        Contrat des evenements de workflow
   persistence/      Depots memoire et Prisma
   observability/    Audit
-  frontend/         Le cockpit : index.html, app.js, tailwind.css (source) → styles.css (compilé)
+  frontend/         Le cockpit : index.html, app.js, shell.js (navigation, recherche), charts.js (graphiques),
+                    tailwind.css (source) → styles.css (compilé), fonts/ et vendor/ (bibliothèques servies sur place)
   demo/             Donnees de demonstration
   config.js         Lecture de la configuration
   load-dotenv.js    Chargement de .env, sans dependance

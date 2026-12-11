@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <title>Director IA - AI Agents</title>
-    <meta name="theme-color" content="#f2eee6" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#121110" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#f4f6f3" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0a0e0d" media="(prefers-color-scheme: dark)">
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" type="image/png" sizes="32x32" href="/app/icons/favicon-32.png">
     <link rel="apple-touch-icon" href="/app/icons/apple-touch-icon.png">
@@ -14,76 +14,131 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Director IA">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=DM+Sans:opsz,wght@9..40,400..700&display=swap">
+    <link rel="preload" href="/app/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/app/styles.css">
   </head>
   <body class="min-h-dvh">
     <!-- Icon set: one symbol per glyph, drawn on a 24 grid with a 1.75 stroke. -->
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
       <defs>
-        <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.6 4.7 1.8-4.7 1.8L12 16l-1.8-4.8-4.7-1.8 4.7-1.8z"/><path d="M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z"/></symbol>
-        <symbol id="i-layout" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
-        <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></symbol>
-        <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
-        <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
-        <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
-        <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></symbol>
-        <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .7 3.2 2.5 3.6 5.2"/></symbol>
-        <symbol id="i-user-check" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c1-4 4-6 7-6s6 2 7 6M16 11l2 2 4-4"/></symbol>
-        <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="9.5" r="1.8"/><path d="M21 15.5l-4.8-4.8L6 20"/></symbol>
-        <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></symbol>
-        <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
-        <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/></symbol>
-        <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
-        <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
-        <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
-        <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
-        <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4M12 17.2v.1"/></symbol>
-        <symbol id="i-trend" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></symbol>
-        <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 14.5h2"/></symbol>
-        <symbol id="i-package" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></symbol>
-        <symbol id="i-cart" viewBox="0 0 24 24"><path d="M3 4h2l2.5 11h11L21 7H6.5"/><circle cx="10" cy="19.5" r="1.3"/><circle cx="17" cy="19.5" r="1.3"/></symbol>
-        <symbol id="i-megaphone" viewBox="0 0 24 24"><path d="M4 10v4h3l7 4V6l-7 4z"/><path d="M17.5 9a4 4 0 0 1 0 6"/></symbol>
-        <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M15 4a5 5 0 0 0-4.6 6.9L4 17.3V20h2.7l6.4-6.4A5 5 0 0 0 20 9l-3 1-2-2 1-3z"/></symbol>
-        <symbol id="i-scale" viewBox="0 0 24 24"><path d="M12 3v18M7 21h10M5 7h14M5 7l-3 6a3 3 0 0 0 6 0zM19 7l-3 6a3 3 0 0 0 6 0z"/></symbol>
-        <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
-        <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 3v5h5M4 13a8 8 0 0 0 14.5 4.5L20 16M20 21v-5h-5"/></symbol>
-        <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
-        <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/><path d="M12 7v5l3 2"/></symbol>
-        <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H16a3.5 3.5 0 0 0 0-7H8a3.5 3.5 0 0 1 0-7h7.5"/></symbol>
-        <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/></symbol>
-        <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
-        <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></symbol>
-        <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></symbol>
-        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-        <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
-        <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 20l1.4-4.2A8 8 0 1 1 8.6 19z"/><path d="M8.5 10.5h7M8.5 13.5h4.5"/></symbol>
-        <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></symbol>
-        <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2.2h8.8A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/><path d="M3 10h18"/></symbol>
-        <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="2.5"/><path d="M4 5.5v13c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5v-13M4 12c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5"/></symbol>
+        <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" /><path d="M20 2v4" /><path d="M22 4h-4" /><circle cx="4" cy="20" r="2" /></symbol>
+        <symbol id="i-layout" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1" /><rect width="7" height="5" x="14" y="3" rx="1" /><rect width="7" height="9" x="14" y="12" rx="1" /><rect width="7" height="5" x="3" y="16" rx="1" /></symbol>
+        <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="m16 9-5.5 5.5L8 12" /></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+        <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></symbol>
+        <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></symbol>
+        <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M13 16H8" /><path d="M14 8H8" /><path d="M16 12H8" /><path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z" /></symbol>
+        <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><path d="M16 3.128a4 4 0 0 1 0 7.744" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><circle cx="9" cy="7" r="4" /></symbol>
+        <symbol id="i-user-check" viewBox="0 0 24 24"><path d="m16 11 2 2 4-4" /><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></symbol>
+        <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></symbol>
+        <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></symbol>
+        <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551" /></symbol>
+        <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 19v3" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></symbol>
+        <symbol id="i-send" viewBox="0 0 24 24"><path d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z" /><path d="M20.7 3.3 9.34 14.66" /></symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" /></symbol>
+        <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2" /><line x1="8" x2="16" y1="21" y2="21" /><line x1="12" x2="12" y1="17" y2="21" /></symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></symbol>
+        <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></symbol>
+        <symbol id="i-trend" viewBox="0 0 24 24"><path d="M16 7h6v6" /><path d="m22 7-8.5 8.5-5-5L2 17" /></symbol>
+        <symbol id="i-trend-down" viewBox="0 0 24 24"><path d="M16 17h6v-6" /><path d="m22 17-8.5-8.5-5 5L2 7" /></symbol>
+        <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" /></symbol>
+        <symbol id="i-package" viewBox="0 0 24 24"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" /><path d="M12 22V12" /><polyline points="3.29 7 12 12 20.71 7" /><path d="m7.5 4.27 9 5.15" /></symbol>
+        <symbol id="i-cart" viewBox="0 0 24 24"><path d="m2.05 2.05 1.099-.028a1 1 0 0 1 1.008.815l2.69 14.347A1 1 0 0 0 7.83 18H18" /><path d="M4.563 5h16.435a1 1 0 0 1 .981 1.204l-1.026 6.226A2 2 0 0 1 18.962 14H6.25" /><circle cx="18" cy="20" r="2" /><circle cx="8" cy="20" r="2" /></symbol>
+        <symbol id="i-megaphone" viewBox="0 0 24 24"><path d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" /><path d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14" /><path d="M8 6v8" /></symbol>
+        <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z" /></symbol>
+        <symbol id="i-scale" viewBox="0 0 24 24"><path d="M12 3v18" /><path d="m19 8 3 8a5 5 0 0 1-6 0zV7" /><path d="M3 7h1a17 17 0 0 0 8-2 17 17 0 0 0 8 2h1" /><path d="m5 8 3 8a5 5 0 0 1-6 0zV7" /><path d="M7 21h10" /></symbol>
+        <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" /></symbol>
+        <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M8 16H3v5" /></symbol>
+        <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
+        <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+        <symbol id="i-chevrons" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" /></symbol>
+        <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l4 2" /></symbol>
+        <symbol id="i-route" viewBox="0 0 24 24"><path d="M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H15" /><circle cx="18" cy="19" r="3" /><circle cx="6" cy="5" r="3" /></symbol>
+        <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></symbol>
+        <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></symbol>
+        <symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 7h10v10" /><path d="M7 17 17 7" /></symbol>
+        <symbol id="i-arrow-down-right" viewBox="0 0 24 24"><path d="m7 7 10 10" /><path d="M17 7v10H7" /></symbol>
+        <symbol id="i-link" viewBox="0 0 24 24"><path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13" /><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11" /><path d="m9 15 6-6" /></symbol>
+        <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /><path d="M9 18h6" /><path d="M10 22h4" /></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></symbol>
+        <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+        <symbol id="i-chat" viewBox="0 0 24 24"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" /></symbol>
+        <symbol id="i-logout" viewBox="0 0 24 24"><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /></symbol>
+        <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></symbol>
+        <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5v14a9 3 0 0 0 18 0V5" /><path d="M3 12a9 3 0 0 0 18 0" /></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></symbol>
+        <symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" /></symbol>
+        <symbol id="i-command" viewBox="0 0 24 24"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3" /></symbol>
+        <symbol id="i-sidebar" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M9 3v18" /></symbol>
+        <symbol id="i-settings" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></symbol>
+        <symbol id="i-building" viewBox="0 0 24 24"><path d="M10 12h4" /><path d="M10 8h4" /><path d="M14 21v-3a2 2 0 0 0-4 0v3" /><path d="M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2" /><path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16" /></symbol>
+        <symbol id="i-bot" viewBox="0 0 24 24"><path d="M12 8V4H8" /><rect width="16" height="12" x="4" y="8" rx="2" /><path d="M2 14h2" /><path d="M20 14h2" /><path d="M15 13v2" /><path d="M9 13v2" /></symbol>
+        <symbol id="i-boxes" viewBox="0 0 24 24"><path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3z" /><path d="m7 16.5-4.74-2.85" /><path d="m7 16.5 5-3" /><path d="M7 16.5v5.17" /><path d="M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5z" /><path d="m17 16.5-5-3" /><path d="m17 16.5 4.74-2.85" /><path d="M17 16.5v5.17" /><path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0z" /><path d="M12 8 7.26 5.15" /><path d="m12 8 4.74-2.85" /><path d="M12 13.5V8" /></symbol>
+        <symbol id="i-banknote" viewBox="0 0 24 24"><rect width="20" height="12" x="2" y="6" rx="2" /><circle cx="12" cy="12" r="2" /><path d="M6 12h.01M18 12h.01" /></symbol>
+        <symbol id="i-card" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="5" rx="2" /><line x1="2" x2="22" y1="10" y2="10" /><path d="M6 14h2" /></symbol>
+        <symbol id="i-file-pen" viewBox="0 0 24 24"><path d="M14.364 13.634a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506l4.013-4.009a1 1 0 0 0-3.004-3.004z" /><path d="M14.487 7.858A1 1 0 0 1 14 7V2" /><path d="M20 19.645V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l2.516 2.516" /><path d="M8 18h1" /></symbol>
+        <symbol id="i-files" viewBox="0 0 24 24"><path d="M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8" /><path d="M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z" /><path d="M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1" /></symbol>
+        <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" /></symbol>
+        <symbol id="i-briefcase" viewBox="0 0 24 24"><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /><rect width="20" height="14" x="2" y="6" rx="2" /></symbol>
+        <symbol id="i-id-card" viewBox="0 0 24 24"><path d="M13 19a4 4 0 0 0-8 0" /><path d="M16 10h2" /><path d="M16 14h2" /><circle cx="9" cy="12" r="3" /><rect x="2" y="5" width="20" height="14" rx="2" /></symbol>
+        <symbol id="i-hammer" viewBox="0 0 24 24"><path d="m15 12-9.373 9.373a1 1 0 0 1-3.001-3L12 9" /><path d="m18 15 4-4" /><path d="m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172v-.344a2 2 0 0 0-.586-1.414l-1.657-1.657A6 6 0 0 0 12.516 3H9l1.243 1.243A6 6 0 0 1 12 8.485V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5" /></symbol>
+        <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4" /><path d="M3.34 19a10 10 0 1 1 17.32 0" /></symbol>
+        <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" /></symbol>
+        <symbol id="i-calendar" viewBox="0 0 24 24"><path d="M8 2v3" /><path d="M16 2v3" /><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18" /></symbol>
+        <symbol id="i-filter" viewBox="0 0 24 24"><path d="M2 5h20" /><path d="M6 12h12" /><path d="M9 19h6" /></symbol>
+        <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></symbol>
+        <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 3v12" /><path d="m17 8-5-5-5 5" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /></symbol>
+        <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></symbol>
+        <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /><circle cx="12" cy="12" r="3" /></symbol>
+        <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /><path d="m15 5 4 4" /></symbol>
+        <symbol id="i-trash" viewBox="0 0 24 24"><path d="M10 11v6" /><path d="M14 11v6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></symbol>
+        <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></symbol>
+        <symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></symbol>
+        <symbol id="i-circle-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="m15 9-6 6" /><path d="m9 9 6 6" /></symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 5h16" /><path d="M4 12h16" /><path d="M4 19h16" /></symbol>
+        <symbol id="i-keyboard" viewBox="0 0 24 24"><path d="M10 8h.01" /><path d="M12 12h.01" /><path d="M14 8h.01" /><path d="M16 12h.01" /><path d="M18 8h.01" /><path d="M6 8h.01" /><path d="M7 16h10" /><path d="M8 12h.01" /><rect width="20" height="16" x="2" y="4" rx="2" /></symbol>
+        <symbol id="i-languages" viewBox="0 0 24 24"><path d="m5 8 6 6" /><path d="m4 14 6-6 2-3" /><path d="M2 5h12" /><path d="M7 2h1" /><path d="m22 22-5-10-5 10" /><path d="M14 18h6" /></symbol>
+        <symbol id="i-zap" viewBox="0 0 24 24"><path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z" /></symbol>
+        <symbol id="i-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11" /></symbol>
+        <symbol id="i-phone" viewBox="0 0 24 24"><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384" /></symbol>
+        <symbol id="i-mail" viewBox="0 0 24 24"><path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7" /><rect x="2" y="4" width="20" height="16" rx="2" /></symbol>
+        <symbol id="i-map-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" /><circle cx="12" cy="10" r="3" /></symbol>
+        <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16" /><path d="M18 17V9" /><path d="M13 17V5" /><path d="M8 17v-3" /></symbol>
+        <symbol id="i-chart-line" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16" /><path d="m19 9-5 5-4-4-3 3" /></symbol>
+        <symbol id="i-table" viewBox="0 0 24 24"><path d="M3 9h18" /><path d="M9 3v18" /><rect x="3" y="3" width="18" height="18" rx="2" /></symbol>
+        <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" /></symbol>
+        <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></symbol>
+        <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5" /><path d="M12 17h.01" /></symbol>
+        <symbol id="i-home" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></symbol>
+        <symbol id="i-truck" viewBox="0 0 24 24"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2" /><path d="M15 18H9" /><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14" /><circle cx="17" cy="18" r="2" /><circle cx="7" cy="18" r="2" /></symbol>
+        <symbol id="i-coins" viewBox="0 0 24 24"><path d="M13.744 17.736a6 6 0 1 1-7.48-7.48" /><path d="M15 6h1v4" /><path d="m6.134 14.768.866-.5 2 3.464" /><circle cx="16" cy="8" r="6" /></symbol>
+        <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z" /><circle cx="13.5" cy="6.5" r=".5" fill="currentColor" /><circle cx="17.5" cy="10.5" r=".5" fill="currentColor" /><circle cx="6.5" cy="12.5" r=".5" fill="currentColor" /><circle cx="8.5" cy="7.5" r=".5" fill="currentColor" /></symbol>
       </defs>
     </svg>
 
-    <div class="app min-h-dvh md:grid md:grid-cols-[272px_minmax(0,1fr)]">
-      <aside class="sidebar fixed inset-x-3 bottom-[calc(10px+env(safe-area-inset-bottom))] z-30 md:sticky md:inset-x-auto md:top-0 md:bottom-auto md:h-dvh md:p-3" aria-label="Navigation">
-        <div class="flex h-full flex-col gap-6 rounded-[24px] border border-line bg-surface-2 px-1.5 py-1.5 text-ink shadow-float md:overflow-y-auto md:rounded-[26px] md:shadow-none md:px-3.5 md:pt-6 md:pb-4 md:[scrollbar-width:none]">
-          <div class="brand flex items-center gap-3 px-2 max-md:hidden">
-            <span class="brand-mark grid size-10 place-items-center rounded-xl bg-brand font-display text-[21px] font-bold text-brand-ink" aria-hidden="true">H</span>
-            <div class="brand-text leading-tight">
-              <strong class="block font-display text-[19px] font-semibold tracking-[-0.01em]">Director IA</strong>
-              <span class="text-[12px] text-muted">H-KIDS · Équipe d'agents</span>
+    <div class="app min-h-dvh md:grid md:grid-cols-[var(--sidebar-w)_minmax(0,1fr)]">
+      <aside class="sidebar" aria-label="Navigation">
+        <div class="sidebar-inner">
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true">H</span>
+            <div class="brand-text">
+              <strong>Director IA</strong>
+              <span>H-KIDS · Équipe d'agents</span>
             </div>
+            <button type="button" class="sidebar-collapse" id="sidebar-collapse" title="Réduire le menu" aria-pressed="false">
+              <svg class="i" aria-hidden="true"><use href="#i-sidebar"/></svg><span class="visually-hidden">Réduire ou déplier le menu</span>
+            </button>
           </div>
 
-          <nav class="nav flex gap-0.5 overflow-x-auto [scrollbar-width:none] max-md:justify-between md:flex-col md:overflow-visible" aria-label="Vues du cockpit">
-            <p class="nav-caption mx-3 mb-1.5 text-[10.5px] font-semibold tracking-[0.14em] text-muted uppercase max-md:hidden">Pilotage</p>
+          <nav class="nav" aria-label="Vues du cockpit">
+            <p class="nav-caption">Pilotage</p>
             <button type="button" class="nav-item" data-view="director" aria-current="page">
               <svg class="i" aria-hidden="true"><use href="#i-layout"/></svg><span class="nav-label">Briefing</span>
             </button>
             <button type="button" class="nav-item" data-view="plans">
-              <svg class="i" aria-hidden="true"><use href="#i-route"/></svg><span class="nav-label">Plans</span>
+              <svg class="i" aria-hidden="true"><use href="#i-target"/></svg><span class="nav-label">Plans</span>
               <span class="nav-badge" id="plans-count" hidden>0</span>
             </button>
             <button type="button" class="nav-item" data-view="approvals">
@@ -94,16 +149,16 @@
               <svg class="i" aria-hidden="true"><use href="#i-wallet"/></svg><span class="nav-label">Caisse</span>
             </button>
             <button type="button" class="nav-item max-md:hidden" data-view="saas" id="saas-nav" hidden>
-              <svg class="i" aria-hidden="true"><use href="#i-receipt"/></svg><span class="nav-label">Abonnements</span>
+              <svg class="i" aria-hidden="true"><use href="#i-card"/></svg><span class="nav-label">Abonnements</span>
               <span class="nav-badge" id="saas-count" hidden>0</span>
             </button>
             <button type="button" class="nav-item max-md:hidden" data-view="whatsapp">
               <svg class="i" aria-hidden="true"><use href="#i-chat"/></svg><span class="nav-label">WhatsApp</span>
               <span class="nav-badge" id="whatsapp-count" hidden>0</span>
             </button>
-            <p class="nav-caption mx-3 mt-5 mb-1.5 text-[10.5px] font-semibold tracking-[0.14em] text-muted uppercase max-md:hidden">Atelier</p>
+            <p class="nav-caption">Atelier</p>
             <button type="button" class="nav-item" data-view="orders">
-              <svg class="i" aria-hidden="true"><use href="#i-wrench"/></svg><span class="nav-label">Commandes</span>
+              <svg class="i" aria-hidden="true"><use href="#i-hammer"/></svg><span class="nav-label">Commandes</span>
               <span class="nav-badge" id="orders-count" hidden>0</span>
             </button>
             <button type="button" class="nav-item max-md:hidden" data-view="improvement">
@@ -111,36 +166,36 @@
               <span class="nav-badge" id="improvement-count" hidden>0</span>
             </button>
             <button type="button" class="nav-item max-md:hidden" data-view="stock">
-              <svg class="i" aria-hidden="true"><use href="#i-package"/></svg><span class="nav-label">Stock</span>
+              <svg class="i" aria-hidden="true"><use href="#i-boxes"/></svg><span class="nav-label">Stock</span>
               <span class="nav-badge" id="stock-count" hidden>0</span>
             </button>
             <button type="button" class="nav-item max-md:hidden" data-view="hr">
-              <svg class="i" aria-hidden="true"><use href="#i-user-check"/></svg><span class="nav-label">Équipe RH</span>
+              <svg class="i" aria-hidden="true"><use href="#i-id-card"/></svg><span class="nav-label">Équipe RH</span>
               <span class="nav-badge" id="hr-count" hidden>0</span>
             </button>
             <button type="button" class="nav-item max-md:hidden" data-view="clients">
               <svg class="i" aria-hidden="true"><use href="#i-users"/></svg><span class="nav-label">Clients</span>
             </button>
             <button type="button" class="nav-item max-md:hidden" data-view="admin">
-              <svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span class="nav-label">Administratif</span>
+              <svg class="i" aria-hidden="true"><use href="#i-briefcase"/></svg><span class="nav-label">Administratif</span>
               <span class="nav-badge" id="admin-count" hidden>0</span>
             </button>
             <button type="button" class="nav-item max-md:hidden" data-view="team">
-              <svg class="i" aria-hidden="true"><use href="#i-users"/></svg><span class="nav-label">Équipe IA</span>
+              <svg class="i" aria-hidden="true"><use href="#i-bot"/></svg><span class="nav-label">Équipe IA</span>
             </button>
             <button type="button" class="nav-item max-md:hidden" data-view="company">
-              <svg class="i" aria-hidden="true"><use href="#i-layout"/></svg><span class="nav-label">Entreprise</span>
+              <svg class="i" aria-hidden="true"><use href="#i-building"/></svg><span class="nav-label">Entreprise</span>
               <span class="nav-badge" id="company-count" hidden>0</span>
             </button>
-            <p class="nav-caption mx-3 mt-5 mb-1.5 text-[10.5px] font-semibold tracking-[0.14em] text-muted uppercase max-md:hidden">Saisie manuelle</p>
+            <p class="nav-caption">Saisie manuelle</p>
             <button type="button" class="nav-item max-md:hidden" data-view="documents">
-              <svg class="i" aria-hidden="true"><use href="#i-file"/></svg><span class="nav-label">Documents</span>
+              <svg class="i" aria-hidden="true"><use href="#i-files"/></svg><span class="nav-label">Documents</span>
             </button>
             <button type="button" class="nav-item max-md:hidden" data-view="quotes">
-              <svg class="i" aria-hidden="true"><use href="#i-receipt"/></svg><span class="nav-label">Devis</span>
+              <svg class="i" aria-hidden="true"><use href="#i-file-pen"/></svg><span class="nav-label">Devis</span>
             </button>
             <button type="button" class="nav-item max-md:hidden" data-view="file">
-              <svg class="i" aria-hidden="true"><use href="#i-package"/></svg><span class="nav-label">Dossier</span>
+              <svg class="i" aria-hidden="true"><use href="#i-folder-open"/></svg><span class="nav-label">Dossier</span>
             </button>
             <!-- On a phone the bar keeps the four daily views; the rest opens from « Plus ». -->
             <button type="button" class="nav-item md:hidden" id="more-button" aria-haspopup="true" aria-expanded="false" aria-controls="more-sheet">
@@ -151,55 +206,74 @@
           <div id="more-sheet" class="more-sheet md:hidden" hidden>
             <p class="more-sheet-title">Plus de vues</p>
             <button type="button" class="sheet-item" data-view="cash"><svg class="i" aria-hidden="true"><use href="#i-wallet"/></svg>Caisse</button>
-            <button type="button" class="sheet-item" data-view="saas" id="saas-sheet" hidden><svg class="i" aria-hidden="true"><use href="#i-receipt"/></svg>Abonnements</button>
+            <button type="button" class="sheet-item" data-view="saas" id="saas-sheet" hidden><svg class="i" aria-hidden="true"><use href="#i-card"/></svg>Abonnements</button>
             <button type="button" class="sheet-item" data-view="whatsapp"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg>WhatsApp</button>
             <button type="button" class="sheet-item" data-view="improvement"><svg class="i" aria-hidden="true"><use href="#i-bulb"/></svg>Amélioration</button>
-            <button type="button" class="sheet-item" data-view="stock"><svg class="i" aria-hidden="true"><use href="#i-package"/></svg>Stock</button>
-            <button type="button" class="sheet-item" data-view="hr"><svg class="i" aria-hidden="true"><use href="#i-user-check"/></svg>Équipe RH</button>
+            <button type="button" class="sheet-item" data-view="stock"><svg class="i" aria-hidden="true"><use href="#i-boxes"/></svg>Stock</button>
+            <button type="button" class="sheet-item" data-view="hr"><svg class="i" aria-hidden="true"><use href="#i-id-card"/></svg>Équipe RH</button>
             <button type="button" class="sheet-item" data-view="clients"><svg class="i" aria-hidden="true"><use href="#i-users"/></svg>Clients</button>
-            <button type="button" class="sheet-item" data-view="admin"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Administratif</button>
-            <button type="button" class="sheet-item" data-view="team"><svg class="i" aria-hidden="true"><use href="#i-users"/></svg>Équipe IA</button>
-            <button type="button" class="sheet-item" data-view="company"><svg class="i" aria-hidden="true"><use href="#i-layout"/></svg>Entreprise</button>
-            <button type="button" class="sheet-item" data-view="documents"><svg class="i" aria-hidden="true"><use href="#i-file"/></svg>Documents</button>
-            <button type="button" class="sheet-item" data-view="quotes"><svg class="i" aria-hidden="true"><use href="#i-receipt"/></svg>Devis</button>
-            <button type="button" class="sheet-item" data-view="file"><svg class="i" aria-hidden="true"><use href="#i-package"/></svg>Dossier</button>
+            <button type="button" class="sheet-item" data-view="admin"><svg class="i" aria-hidden="true"><use href="#i-briefcase"/></svg>Administratif</button>
+            <button type="button" class="sheet-item" data-view="team"><svg class="i" aria-hidden="true"><use href="#i-bot"/></svg>Équipe IA</button>
+            <button type="button" class="sheet-item" data-view="company"><svg class="i" aria-hidden="true"><use href="#i-building"/></svg>Entreprise</button>
+            <button type="button" class="sheet-item" data-view="documents"><svg class="i" aria-hidden="true"><use href="#i-files"/></svg>Documents</button>
+            <button type="button" class="sheet-item" data-view="quotes"><svg class="i" aria-hidden="true"><use href="#i-file-pen"/></svg>Devis</button>
+            <button type="button" class="sheet-item" data-view="file"><svg class="i" aria-hidden="true"><use href="#i-folder-open"/></svg>Dossier</button>
           </div>
 
-          <div class="sidebar-foot mt-auto flex flex-col gap-2.5 max-md:hidden">
-            <div class="source-card flex gap-3 rounded-2xl border border-line bg-surface px-3 py-2.5 text-[12px] leading-snug text-muted">
-              <span class="status-dot mt-[5px]" aria-hidden="true"></span>
-              <p><span class="font-semibold text-ink" id="api-status">Connecté</span><br>Aucune action sensible sans votre accord.</p>
+          <div class="sidebar-foot">
+            <div class="source-card">
+              <span class="status-dot" aria-hidden="true"></span>
+              <p><strong id="api-status">Connecté</strong><span class="source-note">Aucune action sensible sans votre accord.</span></p>
             </div>
-            <button type="button" class="theme-toggle" id="theme-toggle" title="Changer de thème">
-              <svg class="i" aria-hidden="true"><use href="#i-monitor" id="theme-icon"/></svg>
-              <span id="theme-label">Thème : système</span>
-            </button>
           </div>
         </div>
       </aside>
 
-      <main class="main mx-auto flex w-full max-w-[1360px] min-w-0 flex-col gap-6 px-4 pt-5 pb-28 md:px-9 md:pt-8 md:pb-14 [&>*]:min-w-0">
+      <div class="app-body flex min-w-0 flex-col">
         <header class="topbar">
           <span class="topbar-mark md:hidden" aria-hidden="true">H</span>
-          <div class="min-w-0 flex-1">
-            <p class="eyebrow first-letter:uppercase max-md:mb-0 max-md:text-[10px] max-md:tracking-[0.1em]" id="today-label">Plateforme AI Agents</p>
-            <h1 id="director-title" class="truncate max-md:text-[21px]">Director IA</h1>
+          <div class="topbar-title min-w-0 flex-1">
+            <p class="eyebrow first-letter:uppercase" id="today-label">Plateforme AI Agents</p>
+            <h1 id="director-title" class="truncate">Director IA</h1>
           </div>
-          <span class="kbd-hint rounded-full border border-line bg-surface/70 px-3 py-1.5 backdrop-blur max-lg:hidden"><kbd>/</kbd> écrire au Director</span>
+          <span class="kbd-hint max-xl:hidden"><kbd>/</kbd> écrire au Director</span>
+          <button type="button" class="topbar-search" id="command-open" aria-haspopup="dialog" aria-controls="command-palette" title="Rechercher une vue ou une action">
+            <svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span class="topbar-search-label">Rechercher, aller à…</span><kbd>Ctrl</kbd><kbd>K</kbd>
+          </button>
+          <button type="button" class="topbar-action" id="topbar-approvals" title="Validations en attente">
+            <svg class="i" aria-hidden="true"><use href="#i-bell"/></svg><span class="visually-hidden">Validations en attente</span>
+            <span class="topbar-count" id="topbar-approvals-count" hidden>0</span>
+          </button>
+          <button type="button" class="topbar-action" id="theme-toggle" title="Changer de thème">
+            <svg class="i" aria-hidden="true"><use href="#i-monitor" id="theme-icon"/></svg>
+            <span class="visually-hidden" id="theme-label">Thème : système</span>
+          </button>
           <div class="session-box" id="session-box" hidden>
-            <span class="session-avatar" id="session-avatar" aria-hidden="true"></span>
-            <span id="session-name" class="session-name max-md:hidden"></span>
-            <a class="session-switch" id="portal-link" href="#" title="Changer d'entreprise" hidden>
-              <svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg><span class="visually-hidden">Changer d'entreprise</span>
-            </a>
-            <button type="button" class="session-security" id="security-button" title="Sécurité du compte">
-              <svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><span class="visually-hidden">Sécurité du compte</span>
+            <button type="button" class="session-trigger" id="session-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="session-menu" title="Mon compte">
+              <span class="session-avatar" id="session-avatar" aria-hidden="true"></span>
+              <span id="session-name" class="session-name max-md:hidden"></span>
+              <svg class="i session-caret max-md:hidden" aria-hidden="true"><use href="#i-chevron-down"/></svg>
             </button>
-            <button type="button" class="session-logout" id="logout-button" title="Se déconnecter">
-              <svg class="i" aria-hidden="true"><use href="#i-logout"/></svg><span class="visually-hidden">Déconnexion</span>
-            </button>
+            <div class="session-menu" id="session-menu" role="menu" hidden>
+              <p class="session-menu-head"><strong id="session-menu-name"></strong><span>Cockpit H-KIDS</span></p>
+              <a class="menu-item" id="portal-link" href="#" role="menuitem" title="Changer d'entreprise" hidden>
+                <svg class="i" aria-hidden="true"><use href="#i-building"/></svg>Changer d'entreprise
+              </a>
+              <button type="button" class="menu-item" id="security-button" role="menuitem" title="Sécurité du compte">
+                <svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Sécurité du compte
+              </button>
+              <button type="button" class="menu-item" id="shortcuts-button" role="menuitem">
+                <svg class="i" aria-hidden="true"><use href="#i-keyboard"/></svg>Raccourcis clavier
+              </button>
+              <span class="menu-sep" aria-hidden="true"></span>
+              <button type="button" class="menu-item danger" id="logout-button" role="menuitem" title="Se déconnecter">
+                <svg class="i" aria-hidden="true"><use href="#i-logout"/></svg>Se déconnecter
+              </button>
+            </div>
           </div>
         </header>
+
+      <main class="main mx-auto flex w-full max-w-[1400px] min-w-0 flex-1 flex-col gap-6 px-4 pt-5 pb-28 md:px-8 md:pt-7 md:pb-14 [&>*]:min-w-0">
 
         <p id="suspended-banner" class="rounded-2xl border border-line bg-surface px-4 py-3 text-sm" role="status" hidden>
           <strong>Cockpit en lecture seule.</strong> L'abonnement est suspendu : vous consultez et exportez tout, mais rien ne peut être modifié. Contactez votre fournisseur pour le réactiver.
@@ -208,10 +282,15 @@
         <!-- Briefing: a conversation with the Director (or an agent), the day at a glance beside it. -->
         <section class="view flex animate-rise flex-col gap-6 [&>*]:min-w-0" data-view-panel="director" aria-label="Briefing">
           <div id="onboarding-banner" hidden></div>
-          <div class="briefing-grid grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_356px] [&>*]:min-w-0">
-            <section class="conversation flex min-w-0 flex-col overflow-hidden rounded-[28px] border border-line bg-surface shadow-card" aria-labelledby="conversation-name">
+          <!-- The day at a glance, from the cockpit's own data; each tile opens its view. -->
+          <section class="overview" aria-labelledby="overview-title">
+            <h2 id="overview-title" class="visually-hidden">Aujourd'hui</h2>
+            <div id="overview" class="overview-grid"></div>
+          </section>
+          <div class="briefing-grid grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_372px] 2xl:grid-cols-[minmax(0,1fr)_400px] [&>*]:min-w-0">
+            <section class="conversation flex min-w-0 flex-col overflow-hidden rounded-3xl border border-line bg-surface shadow-card" aria-labelledby="conversation-name">
               <header class="flex items-center gap-3 border-b border-line px-4 py-3.5 md:px-6">
-                <span id="conversation-avatar" class="contents"><span class="avatar lg" style="--c:#24584a" title="Director">Di</span></span>
+                <span id="conversation-avatar" class="contents"><span class="avatar lg" data-avatar="director" style="--c:#24584a" title="Director">Di</span></span>
                 <div class="min-w-0 flex-1">
                   <h2 id="conversation-name" class="font-display text-[19px] leading-tight font-bold tracking-[-0.01em]">Director</h2>
                   <p id="conversation-role" class="truncate text-[13px] text-muted">Orchestre l'équipe et consolide le point du jour.</p>
@@ -238,7 +317,7 @@
                   <button type="button" class="chip" data-scenario="Quels clients dois-je relancer ?"><svg class="i" aria-hidden="true"><use href="#i-megaphone"/></svg>Relances</button>
                   <button type="button" class="chip chip-sensitive" data-scenario="Effectue le paiement de cette facture."><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Paiement sensible</button>
                 </div>
-                <form id="director-form" class="composer-form flex flex-col gap-1 rounded-[22px] border border-line-strong bg-surface p-1.5 shadow-card transition focus-within:border-brand-2 focus-within:shadow-[0_0_0_4px_var(--ring)]">
+                <form id="director-form" class="composer-form flex flex-col gap-1 rounded-3xl border border-line-strong bg-surface p-1.5 shadow-card transition focus-within:border-brand-2 focus-within:shadow-[0_0_0_4px_var(--ring)]">
                   <label for="director-message" class="visually-hidden">Demande dirigeant</label>
                   <textarea id="director-message" name="message" rows="2" class="min-h-16 resize-none border-0 bg-transparent px-2.5 py-2 text-[16px] leading-normal shadow-none focus:shadow-none" placeholder="Que souhaitez-vous faire ?">Fais-moi le point sur mon entreprise aujourd'hui.</textarea>
                   <ul id="photo-tray" class="photo-tray" aria-label="Photos jointes" hidden></ul>
@@ -260,14 +339,8 @@
               </div>
             </section>
 
-            <!-- The day at a glance, from the cockpit's own data; each tile opens its view. -->
-            <section aria-labelledby="overview-title">
-              <div class="mb-3 flex items-baseline justify-between gap-3 px-1">
-                <h2 id="overview-title" class="font-display text-[20px] font-bold tracking-[-0.01em]">Aujourd'hui</h2>
-                <span class="text-[12.5px] text-muted">Chaque carte ouvre sa vue</span>
-              </div>
-              <div id="overview" class="overview-grid"></div>
-            </section>
+            <!-- The month in figures, drawn by charts.js from what the views already load. -->
+            <aside id="insights" class="insights" aria-label="Le mois en figures"></aside>
           </div>
 
           <!-- The direction's scheduled reports: the direction alone sees them. -->
@@ -1219,6 +1292,7 @@
           </section>
         </section>
       </main>
+      </div>
     </div>
 
     <!-- Sign-in. Shown when no valid session is kept; the cockpit stays hidden behind it. -->
@@ -1242,7 +1316,7 @@
         <p class="text-[12px] text-white/70">Connexion chiffrée · une session par appareil</p>
       </aside>
       <div class="grid place-items-center px-4 py-10">
-      <form id="login-form" class="w-full max-w-[400px] rounded-[28px] border border-line bg-surface p-6 shadow-card md:border-0 md:bg-transparent md:p-8 md:shadow-none">
+      <form id="login-form" class="w-full max-w-[400px] rounded-3xl border border-line bg-surface p-6 shadow-card md:border-0 md:bg-transparent md:p-8 md:shadow-none">
         <span class="mb-5 grid size-12 place-items-center rounded-2xl bg-brand text-brand-ink" aria-hidden="true"><svg class="i size-[22px]!"><use href="#i-sparkles"/></svg></span>
         <h1 class="text-[28px]">Bon retour</h1>
         <p class="mt-1.5 mb-7 text-[14.5px] text-muted">Connectez-vous pour ouvrir le cockpit H&#8209;KIDS.</p>
@@ -1263,7 +1337,7 @@
         <button type="submit" class="primary mt-7 min-h-12 w-full justify-center text-[15px]" id="login-submit">Se connecter<svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></button>
         <p class="mt-6 text-center text-[12.5px] text-muted">Mot de passe oublié ? Demandez à Omar de le réinitialiser.</p>
       </form>
-      <form id="portal-code-form" class="w-full max-w-[400px] rounded-[28px] border border-line bg-surface p-6 shadow-card md:border-0 md:bg-transparent md:p-8 md:shadow-none" hidden>
+      <form id="portal-code-form" class="w-full max-w-[400px] rounded-3xl border border-line bg-surface p-6 shadow-card md:border-0 md:bg-transparent md:p-8 md:shadow-none" hidden>
         <span class="mb-5 grid size-12 place-items-center rounded-2xl bg-brand text-brand-ink" aria-hidden="true"><svg class="i size-[22px]!"><use href="#i-shield"/></svg></span>
         <h1 class="text-[28px]">Code de vérification</h1>
         <p class="mt-1.5 mb-7 text-[14.5px] text-muted">Vous arrivez du portail. Ce compte demande aussi le code de votre application d'authentification.</p>
@@ -1275,7 +1349,7 @@
         <p id="portal-code-error" class="mt-4 text-[14px] text-danger" role="alert" hidden></p>
         <button type="submit" class="primary mt-7 min-h-12 w-full justify-center text-[15px]" id="portal-code-submit">Entrer<svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></button>
       </form>
-      <form id="password-form" class="w-full max-w-[400px] rounded-[28px] border border-line bg-surface p-6 shadow-card md:border-0 md:bg-transparent md:p-8 md:shadow-none" hidden>
+      <form id="password-form" class="w-full max-w-[400px] rounded-3xl border border-line bg-surface p-6 shadow-card md:border-0 md:bg-transparent md:p-8 md:shadow-none" hidden>
         <span class="mb-5 grid size-12 place-items-center rounded-2xl bg-brand text-brand-ink" aria-hidden="true"><svg class="i size-[22px]!"><use href="#i-shield"/></svg></span>
         <h1 class="text-[28px]">Votre mot de passe</h1>
         <p class="mt-1.5 mb-7 text-[14.5px] text-muted">Le mot de passe reçu est provisoire. Choisissez le vôtre : au moins 10 caractères. Personne d'autre ne le connaîtra.</p>

@@ -1,12 +1,20 @@
 /* Director IA cockpit — source stylesheet, compiled by Tailwind into
    styles.css (npm run css:build). styles.css is committed, so the cockpit runs
-   without a build step and without internet.
+   without a build step and without internet: the fonts and the libraries are
+   served by the cockpit itself (npm run vendor copies them into this folder).
 
    Every colour reads a token. The light set is the default; the dark set
    applies when the system asks for it, unless the person picked a theme
    (data-theme on <html>), which always wins. Because utilities read the tokens
-   (bg-surface, text-ink…), they switch theme on their own. Brand green and sand
-   come from the H-KIDS logo.
+   (bg-surface, text-ink…), they switch theme on their own.
+
+   The look, in a few rules:
+   - a quiet neutral canvas, white surfaces drawn by a hairline and a light
+     shadow, one deep green for what acts (buttons, the current view, focus);
+   - the navigation in deep pine, the same in both themes, so the eye always
+     knows where the menu ends and the work begins;
+   - Inter everywhere, figures of equal width wherever amounts are read in
+     columns; radii of 10 px for what is pressed, 12 to 16 px for what holds.
 
    The shell is written in utilities in index.html. The pieces app.js builds at
    run time (bubbles, cards, plans…) keep their semantic class names and are
@@ -16,6 +24,8 @@
 
 @source "./index.html";
 @source "./app.js";
+@source "./shell.js";
+@source "./charts.js";
 @source "./suivi.html";
 @source "./suivi.js";
 
@@ -30,105 +40,180 @@
   }
 }
 
+/* The cockpit's own fonts (scripts/vendor-frontend.mjs): Inter for Latin
+   text, Noto Sans Arabic for Arabic. Each file is fetched only when a page
+   shows a character of its range. */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("/app/fonts/inter-latin.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("/app/fonts/inter-latin-ext.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Noto Sans Arabic Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("/app/fonts/noto-sans-arabic.woff2") format("woff2-variations");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
+}
+
 :root {
   color-scheme: light;
-  --bg: #f2eee6;
-  --bg-glow: rgba(201, 183, 156, 0.30);
-  --bg-glow-2: rgba(128, 166, 151, 0.22);
+  --bg: #f4f6f3;
+  --bg-glow: rgba(14, 106, 84, 0.07);
+  --bg-glow-2: rgba(201, 183, 156, 0.16);
   --surface: #ffffff;
-  --surface-2: #fbf9f5;
-  --surface-3: #f0ece3;
-  --ink: #1d1b18;
-  --ink-2: #33312c;
-  --muted: #5e5c55;
-  --line: #ece6da;
-  --line-strong: #ddd5c6;
-  --brand: #22564a;
-  --brand-2: #2e6e5d;
-  --brand-soft: #e4eee9;
+  --surface-2: #f9faf8;
+  --surface-3: #eef1ed;
+  --ink: #0e1a16;
+  --ink-2: #2a3732;
+  --muted: #62706a;
+  --line: #e5e9e4;
+  --line-strong: #d3d9d3;
+  --brand: #0e6a54;
+  --brand-2: #0a5946;
+  --brand-soft: #e2f1eb;
   --brand-ink: #ffffff;
-  --sage: #80a697;
+  --sage: #7fae9d;
   --sand: #c9b79c;
-  --accent: #e0763f;
-  --good: #1d7a4c;
-  --good-soft: #e2f3e9;
-  --warn: #965c00;
-  --warn-soft: #fbf0d8;
-  --danger: #b4391b;
-  --danger-soft: #fbe7e1;
-  --info: #285f8f;
-  --info-soft: #e3edf7;
-  --sidebar: #fbf9f5;
-  --sidebar-2: #fbf9f5;
-  --sidebar-ink: #1d1b18;
-  --sidebar-muted: #5e5c55;
-  --ring: rgba(46, 110, 93, 0.22);
+  --accent: #e8703a;
+  --good: #0f7b58;
+  --good-soft: #def3ea;
+  --warn: #946200;
+  --warn-soft: #fbefd3;
+  --danger: #bd3a2c;
+  --danger-soft: #fce7e3;
+  --info: #1d5fa3;
+  --info-soft: #e2eefa;
+  --sidebar: #0c1f1a;
+  --sidebar-2: #08160f;
+  --sidebar-ink: #f0f6f3;
+  --sidebar-muted: #8ba59b;
+  --sidebar-line: rgb(255 255 255 / 0.08);
+  --sidebar-hover: rgb(255 255 255 / 0.06);
+  --sidebar-active: rgb(255 255 255 / 0.1);
+  --sidebar-accent: #5fd9ae;
+  --ring: rgba(14, 106, 84, 0.2);
+  /* The charts' colours (charts.js): two series told apart by colour-blind
+     readers too, and one hue in eight steps for what comes in an order. Both
+     sets were checked by computation against the surface of their theme. */
+  --viz-1: #117555;
+  --viz-2: #e8703a;
+  --viz-ramp-1: #66c7a0;
+  --viz-ramp-2: #50b28c;
+  --viz-ramp-3: #399e78;
+  --viz-ramp-4: #1e8a66;
+  --viz-ramp-5: #007654;
+  --viz-ramp-6: #046045;
+  --viz-ramp-7: #064c36;
+  --viz-ramp-8: #003927;
+  --shadow-rgb: 15 26 22;
+  --overlay: rgb(8 18 14 / 0.52);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #121110;
-    --bg-glow: rgba(201, 183, 156, 0.07);
-    --bg-glow-2: rgba(128, 166, 151, 0.10);
-    --surface: #1b1a17;
-    --surface-2: #211f1c;
-    --surface-3: #2a2723;
-    --ink: #f1ede6;
-    --ink-2: #d3cdc2;
-    --muted: #a7a196;
-    --line: #2e2b27;
-    --line-strong: #3d3933;
-    --brand: #7cc0a7;
-    --brand-2: #98d3bd;
-    --brand-soft: #1a2c25;
-    --brand-ink: #0c120f;
-    --good: #6dd19c;
-    --good-soft: #14291d;
-    --warn: #e9b65c;
-    --warn-soft: #2a2214;
-    --danger: #f28b70;
-    --danger-soft: #301a15;
-    --info: #8bbbe4;
-    --info-soft: #16232e;
-    --sidebar: #181714;
-    --sidebar-2: #181714;
-    --sidebar-ink: #f1ede6;
-    --sidebar-muted: #a7a196;
-    --ring: rgba(124, 192, 167, 0.22);
+    --bg: #0a0e0d;
+    --bg-glow: rgba(60, 203, 155, 0.05);
+    --bg-glow-2: rgba(201, 183, 156, 0.04);
+    --surface: #111615;
+    --surface-2: #151b19;
+    --surface-3: #1d2522;
+    --ink: #ecf2ef;
+    --ink-2: #c7d2cd;
+    --muted: #8e9d97;
+    --line: #222b28;
+    --line-strong: #313c38;
+    --brand: #3ccb9b;
+    --brand-2: #63dcb3;
+    --brand-soft: #0f2a21;
+    --brand-ink: #04140e;
+    --good: #5ad49b;
+    --good-soft: #10281d;
+    --warn: #ecb656;
+    --warn-soft: #2b2210;
+    --danger: #f88a76;
+    --danger-soft: #321813;
+    --info: #82b9ee;
+    --info-soft: #13222f;
+    --sidebar: #0d1312;
+    --sidebar-2: #090d0c;
+    --sidebar-ink: #e9f0ed;
+    --sidebar-muted: #7c8c86;
+    --sidebar-accent: #3ccb9b;
+    --ring: rgba(60, 203, 155, 0.26);
+    --viz-1: #37b78a;
+    --viz-2: #e1773b;
+    --viz-ramp-1: #095b41;
+    --viz-ramp-2: #077051;
+    --viz-ramp-3: #158561;
+    --viz-ramp-4: #339974;
+    --viz-ramp-5: #4bae87;
+    --viz-ramp-6: #61c29b;
+    --viz-ramp-7: #76d8af;
+    --viz-ramp-8: #8cedc4;
+    --shadow-rgb: 0 0 0;
+    --overlay: rgb(0 0 0 / 0.62);
   }
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #121110;
-  --bg-glow: rgba(201, 183, 156, 0.07);
-  --bg-glow-2: rgba(128, 166, 151, 0.10);
-  --surface: #1b1a17;
-  --surface-2: #211f1c;
-  --surface-3: #2a2723;
-  --ink: #f1ede6;
-  --ink-2: #d3cdc2;
-  --muted: #a7a196;
-  --line: #2e2b27;
-  --line-strong: #3d3933;
-  --brand: #7cc0a7;
-  --brand-2: #98d3bd;
-  --brand-soft: #1a2c25;
-  --brand-ink: #0c120f;
-  --good: #6dd19c;
-  --good-soft: #14291d;
-  --warn: #e9b65c;
-  --warn-soft: #2a2214;
-  --danger: #f28b70;
-  --danger-soft: #301a15;
-  --info: #8bbbe4;
-  --info-soft: #16232e;
-  --sidebar: #181714;
-  --sidebar-2: #181714;
-  --sidebar-ink: #f1ede6;
-  --sidebar-muted: #a7a196;
-  --ring: rgba(124, 192, 167, 0.22);
+  --bg: #0a0e0d;
+  --bg-glow: rgba(60, 203, 155, 0.05);
+  --bg-glow-2: rgba(201, 183, 156, 0.04);
+  --surface: #111615;
+  --surface-2: #151b19;
+  --surface-3: #1d2522;
+  --ink: #ecf2ef;
+  --ink-2: #c7d2cd;
+  --muted: #8e9d97;
+  --line: #222b28;
+  --line-strong: #313c38;
+  --brand: #3ccb9b;
+  --brand-2: #63dcb3;
+  --brand-soft: #0f2a21;
+  --brand-ink: #04140e;
+  --good: #5ad49b;
+  --good-soft: #10281d;
+  --warn: #ecb656;
+  --warn-soft: #2b2210;
+  --danger: #f88a76;
+  --danger-soft: #321813;
+  --info: #82b9ee;
+  --info-soft: #13222f;
+  --sidebar: #0d1312;
+  --sidebar-2: #090d0c;
+  --sidebar-ink: #e9f0ed;
+  --sidebar-muted: #7c8c86;
+  --sidebar-accent: #3ccb9b;
+  --ring: rgba(60, 203, 155, 0.26);
+  --viz-1: #37b78a;
+  --viz-2: #e1773b;
+  --viz-ramp-1: #095b41;
+  --viz-ramp-2: #077051;
+  --viz-ramp-3: #158561;
+  --viz-ramp-4: #339974;
+  --viz-ramp-5: #4bae87;
+  --viz-ramp-6: #61c29b;
+  --viz-ramp-7: #76d8af;
+  --viz-ramp-8: #8cedc4;
+  --shadow-rgb: 0 0 0;
+  --overlay: rgb(0 0 0 / 0.62);
 }
 
 @theme inline {
@@ -160,23 +245,38 @@
   --color-sidebar-2: var(--sidebar-2);
   --color-sidebar-ink: var(--sidebar-ink);
   --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-line: var(--sidebar-line);
+  --color-sidebar-hover: var(--sidebar-hover);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-accent: var(--sidebar-accent);
   --color-whatsapp: #25d366;
+  --shadow-xs: 0 1px 2px rgb(var(--shadow-rgb) / 0.05);
+  --shadow-card: 0 1px 2px rgb(var(--shadow-rgb) / 0.04), 0 2px 6px -2px rgb(var(--shadow-rgb) / 0.05);
+  --shadow-raised: 0 2px 4px -2px rgb(var(--shadow-rgb) / 0.06), 0 8px 20px -8px rgb(var(--shadow-rgb) / 0.14);
+  --shadow-float: 0 4px 12px -4px rgb(var(--shadow-rgb) / 0.12), 0 24px 56px -20px rgb(var(--shadow-rgb) / 0.32);
+  --shadow-brand: 0 1px 2px rgb(var(--shadow-rgb) / 0.12), 0 8px 18px -10px var(--brand);
 }
 
 @theme {
-  --font-sans: "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-sans: "Inter Variable", "Noto Sans Arabic Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Inter Variable", "Noto Sans Arabic Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
-  --shadow-card: 0 1px 2px rgb(29 27 24 / 0.04), 0 8px 24px -16px rgb(29 27 24 / 0.2);
-  --shadow-float: 0 24px 50px -26px rgb(29 27 24 / 0.38);
-  --shadow-brand: 0 12px 26px -12px var(--brand);
+  /* One scale of radii for the whole cockpit: what is pressed is at 10 px,
+     what holds content between 12 and 16 px. */
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.625rem;
+  --radius-2xl: 0.75rem;
+  --radius-3xl: 1rem;
   --ease-out-soft: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --animate-rise: rise 0.35s var(--ease-out-soft) both;
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --animate-rise: rise 0.32s var(--ease-out-soft) both;
   --animate-shimmer: shimmer 1.4s linear infinite;
   --animate-breathe: breathe 1.4s ease-in-out infinite;
+  --animate-pop: pop 0.18s var(--ease-out-soft) both;
 
   @keyframes rise {
-    from { opacity: 0; transform: translateY(8px); }
+    from { opacity: 0; transform: translateY(6px); }
     to { opacity: 1; transform: none; }
   }
   @keyframes shimmer {
@@ -185,6 +285,10 @@
   }
   @keyframes breathe {
     50% { opacity: 1; }
+  }
+  @keyframes pop {
+    from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+    to { opacity: 1; transform: none; }
   }
 }
 
@@ -200,28 +304,35 @@
   to { opacity: 1; transform: none; }
 }
 
+@keyframes overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 /* ================= Base ================= */
 
 @layer base {
+  html {
+    font-optical-sizing: auto;
+    -webkit-text-size-adjust: 100%;
+  }
+
   body {
-    @apply bg-bg font-sans text-[15px] leading-normal text-ink antialiased md:text-[14.5px];
+    @apply bg-bg font-sans text-[15px] leading-normal text-ink antialiased md:text-[14px];
+    font-feature-settings: "calt", "cv11", "ss03";
     -webkit-tap-highlight-color: transparent;
   }
 
   /* Figures of the same width where amounts and counts are read in columns
-     (only there: the text keeps its own figures). */
+     (only there: a figure read alone keeps the font's own figures). */
   .num,
   td.num,
-  th.num,
-  .stat-tile strong,
-  .order-figures strong,
-  [class*="amount"],
-  [class*="total"] {
+  th.num {
     font-variant-numeric: tabular-nums;
   }
 
   ::selection {
-    background: color-mix(in oklab, var(--brand-2) 22%, transparent);
+    background: color-mix(in oklab, var(--brand) 22%, transparent);
   }
 
   /* Thin scrollbars in the cockpit's colours. */
@@ -231,36 +342,90 @@
   }
 
   h1 {
-    @apply font-display text-[30px] leading-[1.1] font-bold tracking-[-0.02em];
+    @apply font-display text-[26px] leading-[1.15] font-semibold tracking-[-0.025em];
   }
 
   h2 {
-    @apply text-[15px] leading-snug font-semibold tracking-[-0.005em];
+    @apply text-[15px] leading-snug font-semibold tracking-[-0.01em];
   }
 
   h3 {
-    @apply text-[14px] leading-snug font-semibold;
+    @apply text-[14px] leading-snug font-semibold tracking-[-0.005em];
   }
 
   label {
-    @apply text-[12.5px] font-semibold text-ink-2;
+    @apply text-[12.5px] font-medium text-ink-2;
   }
 
   input,
   select,
   textarea {
-    @apply w-full rounded-xl border border-line-strong bg-surface px-3 py-2.5 text-ink transition-[border-color,box-shadow] duration-150 placeholder:text-muted/70;
+    @apply w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-ink shadow-xs transition-[border-color,box-shadow,background-color] duration-150 placeholder:text-muted/65 hover:border-muted/50;
   }
 
   input:focus,
   select:focus,
   textarea:focus {
-    @apply border-brand-2 outline-none;
-    box-shadow: 0 0 0 4px var(--ring);
+    @apply border-brand outline-none hover:border-brand;
+    box-shadow: 0 0 0 3px var(--ring), 0 1px 2px rgb(var(--shadow-rgb) / 0.05);
+  }
+
+  input:disabled,
+  select:disabled,
+  textarea:disabled {
+    @apply cursor-not-allowed bg-surface-3 text-muted hover:border-line-strong;
+  }
+
+  /* A menu shows its own arrow, the same in every browser. */
+  select:not([multiple], [size]) {
+    @apply appearance-none bg-no-repeat pr-9;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2362706a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 0.6rem center;
+    background-size: 1rem;
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    @apply size-4 shrink-0 cursor-pointer p-0 shadow-none;
+    accent-color: var(--brand);
+  }
+
+  label:has(> input[type="checkbox"]),
+  label:has(> input[type="radio"]) {
+    @apply inline-flex cursor-pointer items-center gap-2;
+  }
+
+  /* A block that unfolds says so: a chevron before its title, turned once
+     open. The blocks that draw their own sign remove this one. */
+  summary {
+    @apply cursor-pointer list-none;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  summary::before {
+    content: "";
+    @apply mr-1.5 inline-block size-4 shrink-0 self-center bg-muted align-[-3px] transition-transform duration-150;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+
+  details[open] > summary::before {
+    @apply rotate-90;
+  }
+
+  summary:has(> .i:first-child)::before {
+    content: none;
+  }
+
+  input[type="range"] {
+    @apply border-0 bg-transparent p-0 shadow-none;
+    accent-color: var(--brand);
   }
 
   input[type="file"] {
-    @apply cursor-pointer file:mr-3 file:rounded-lg file:border-0 file:bg-brand-soft file:px-3 file:py-1.5 file:font-semibold file:text-brand;
+    @apply cursor-pointer text-[13px] file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-brand-soft file:px-3 file:py-1.5 file:text-[12.5px] file:font-semibold file:text-brand;
   }
 
   textarea {
@@ -272,23 +437,31 @@
   }
 
   legend {
-    @apply col-span-full mb-0.5 p-0 text-[11px] font-semibold tracking-[0.1em] text-muted uppercase;
+    @apply col-span-full mb-0.5 p-0 text-[11px] font-semibold tracking-[0.08em] text-muted uppercase;
   }
 
   /* Buttons: brand by default; .secondary, .danger, .link-button and
      .icon-button change the look. */
   button {
-    @apply inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-2 rounded-[14px] border border-brand bg-brand px-4 text-[14px] font-semibold text-brand-ink transition duration-150 ease-out hover:border-brand-2 hover:bg-brand-2 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-55;
+    @apply inline-flex min-h-9 cursor-pointer items-center justify-center gap-2 rounded-xl border border-brand bg-brand px-3.5 text-[13.5px] font-semibold text-brand-ink transition duration-150 ease-out select-none hover:border-brand-2 hover:bg-brand-2 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100;
+    box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.12);
   }
 
   button:focus-visible,
   a:focus-visible,
-  summary:focus-visible {
-    @apply outline-2 outline-offset-2 outline-brand-2;
+  summary:focus-visible,
+  [tabindex]:focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand;
   }
 
+
   kbd {
-    @apply inline-grid h-5 min-w-5 place-items-center rounded-md border border-b-2 border-line-strong bg-surface px-1.5 font-sans text-[11px] font-semibold text-ink-2;
+    @apply inline-grid h-5 min-w-5 place-items-center rounded-md border border-line-strong bg-surface-2 px-1.5 font-sans text-[10.5px] font-semibold text-muted;
+    box-shadow: 0 1px 0 var(--line-strong);
+  }
+
+  hr {
+    @apply border-line;
   }
 
   [hidden] {
@@ -333,6 +506,16 @@
     @apply text-muted;
   }
 
+  /* A note said in passing reads at the size of a block's own description. */
+  p.muted {
+    @apply text-[13.5px] leading-relaxed;
+  }
+
+  /* A note that ends on its action: the words, then the button. */
+  p.muted:has(> button) {
+    @apply flex flex-wrap items-center gap-x-3 gap-y-2;
+  }
+
   .eyebrow {
     @apply mb-1 text-[11px] font-semibold tracking-[0.12em] text-muted uppercase;
   }
@@ -345,99 +528,486 @@
     @apply font-semibold text-danger;
   }
 
-  /* Sidebar navigation */
-  .nav-item {
-    @apply relative min-h-10 w-full justify-start gap-3 rounded-[14px] border-0 bg-transparent px-3 text-left text-[14px] font-medium text-ink-2 shadow-none hover:bg-surface-3 hover:text-ink;
+  /* ---------- Shell: the navigation ---------- */
+
+  /* On a desk: a column in deep pine, the same in both themes, which folds to
+     a rail of icons (data-sidebar="collapsed" on <html>, kept by shell.js). On
+     a phone: a tab bar floating above the page. */
+  .app {
+    --sidebar-w: 264px;
+    transition: grid-template-columns 0.22s var(--ease-out-soft);
   }
 
-  .nav-item .i {
-    @apply text-muted;
+  :root[data-sidebar="collapsed"] .app {
+    --sidebar-w: 72px;
   }
 
-  /* The current view, and « Plus » while one of its views is shown. */
-  .nav-item[aria-current="page"],
-  .nav-item[data-active="true"] {
-    @apply bg-surface font-semibold text-ink hover:bg-surface dark:bg-surface-3;
-    box-shadow: 0 1px 2px rgb(29 27 24 / 0.06), 0 6px 16px -10px rgb(29 27 24 / 0.24);
-  }
-
-  .nav-item[aria-current="page"] .i,
-  .nav-item[data-active="true"] .i {
-    @apply text-brand;
-  }
-
-  .nav-label {
-    @apply flex-1 max-md:flex-none;
-  }
-
-  /* The page header. On a phone it becomes an app bar: it stays at the top,
-     frosted over what scrolls under it, with the H-KIDS mark and who is
-     signed in. */
-  .topbar {
-    @apply flex items-center gap-3 md:items-end md:gap-4;
+  .sidebar {
+    @apply fixed inset-x-3 bottom-[calc(10px+env(safe-area-inset-bottom))] z-30 md:sticky md:inset-x-auto md:top-0 md:bottom-auto md:h-dvh;
   }
 
   @media (width < 48rem) {
-    .topbar {
-      @apply sticky top-0 z-20 -mx-4 -mt-5 border-b border-line px-4 pb-2.5;
-      padding-top: calc(10px + env(safe-area-inset-top));
-      background: color-mix(in oklab, var(--bg) 84%, transparent);
-      backdrop-filter: blur(18px) saturate(1.4);
+    .sidebar::before {
+      content: "";
+      @apply pointer-events-none absolute -inset-x-3 -top-7 -z-10;
+      bottom: calc(-10px - env(safe-area-inset-bottom));
+      background: linear-gradient(to top, var(--bg) 45%, transparent);
     }
   }
 
+  .sidebar-inner {
+    @apply flex h-full flex-col rounded-3xl border border-line px-1.5 py-1.5 text-ink shadow-float;
+    background: color-mix(in oklab, var(--surface) 90%, transparent);
+    backdrop-filter: blur(18px) saturate(1.5);
+  }
+
+  .brand {
+    @apply flex items-center gap-3 px-1.5 max-md:hidden;
+  }
+
+  .brand-mark {
+    @apply grid size-9 shrink-0 place-items-center rounded-xl text-[16px] font-bold text-white;
+    background: linear-gradient(135deg, #25b089, #0e6a54);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 6px 14px -6px rgb(0 0 0 / 0.55);
+  }
+
+  .brand-text {
+    @apply min-w-0 flex-1 leading-tight;
+  }
+
+  .brand-text strong {
+    @apply block truncate text-[14.5px] font-semibold tracking-[-0.01em];
+  }
+
+  .brand-text span {
+    @apply block truncate text-[12px];
+    color: var(--sidebar-muted);
+  }
+
+  .sidebar-collapse {
+    @apply size-8 min-h-0 shrink-0 rounded-lg border-0 bg-transparent p-0 shadow-none hover:bg-sidebar-hover active:scale-100;
+    color: var(--sidebar-muted);
+  }
+
+  .sidebar-collapse:hover {
+    color: var(--sidebar-ink);
+  }
+
+  .nav {
+    @apply flex gap-0.5 overflow-x-auto [scrollbar-width:none] max-md:justify-between md:flex-col md:overflow-visible;
+  }
+
+  .nav-caption {
+    @apply mx-2.5 mt-4 mb-1 text-[10.5px] font-semibold tracking-[0.12em] uppercase max-md:hidden;
+    color: color-mix(in oklab, var(--sidebar-muted) 72%, transparent);
+  }
+
+  .nav-caption:first-child {
+    @apply mt-1.5;
+  }
+
+  /* A view of the menu. On a phone, a tab: its icon above its name. */
+  .nav-item {
+    @apply relative min-h-[54px] min-w-[60px] flex-1 shrink-0 flex-col justify-center gap-1 rounded-2xl border-0 bg-transparent px-0 text-center text-[10.5px] font-medium text-muted shadow-none hover:bg-surface-3 hover:text-ink active:scale-100;
+  }
+
+  .nav-item .i {
+    @apply size-[18px] transition-colors duration-150;
+  }
+
+  .nav-item[aria-current="page"],
+  .nav-item[data-active="true"] {
+    @apply bg-brand-soft font-semibold text-brand hover:bg-brand-soft hover:text-brand;
+  }
+
+  .nav-label {
+    @apply min-w-0 truncate max-md:max-w-full;
+  }
+
+  .nav-badge {
+    @apply absolute top-1 right-[14%] min-w-[18px] rounded-full bg-accent px-1 text-center text-[10px] leading-[18px] font-bold text-white;
+  }
+
+  .sidebar-foot {
+    @apply mt-auto flex flex-col gap-2 pt-2 max-md:hidden;
+  }
+
+  .source-card {
+    @apply flex items-start gap-2.5 rounded-xl px-2.5 py-2 text-[11.5px] leading-snug;
+    border: 1px solid var(--sidebar-line);
+    background: rgb(255 255 255 / 0.04);
+    color: var(--sidebar-muted);
+  }
+
+  .source-card strong {
+    @apply block text-[12px] font-semibold;
+    color: var(--sidebar-ink);
+  }
+
+  .status-dot {
+    @apply mt-[5px] size-2 shrink-0 rounded-full bg-[#5fd39b];
+    box-shadow: 0 0 0 3px rgb(95 211 155 / 0.18);
+  }
+
+  @media (width >= 48rem) {
+    .sidebar-inner {
+      @apply gap-4 overflow-y-auto rounded-none border-0 px-3 pt-4 pb-3 shadow-none [scrollbar-width:none];
+      border-right: 1px solid var(--sidebar-line);
+      background:
+        radial-gradient(130% 55% at 0% 0%, rgb(95 217 174 / 0.11), transparent 62%),
+        linear-gradient(180deg, var(--sidebar), var(--sidebar-2));
+      backdrop-filter: none;
+      color: var(--sidebar-ink);
+    }
+
+    .nav-item {
+      @apply min-h-9 w-full min-w-0 flex-none flex-row justify-start gap-3 rounded-xl px-2.5 text-left text-[13.5px] font-[450] tracking-normal;
+      color: color-mix(in oklab, var(--sidebar-ink) 78%, transparent);
+    }
+
+    .nav-item:hover {
+      background: var(--sidebar-hover);
+      color: var(--sidebar-ink);
+    }
+
+    .nav-item .i {
+      @apply size-[17px];
+      color: var(--sidebar-muted);
+    }
+
+    .nav-item:hover .i {
+      color: var(--sidebar-ink);
+    }
+
+    .nav-item[aria-current="page"],
+    .nav-item[data-active="true"] {
+      @apply font-[550];
+      background: var(--sidebar-active);
+      box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+      color: #fff;
+    }
+
+    /* The current view: a bar of light on the edge of the column. */
+    .nav-item[aria-current="page"]::before {
+      content: "";
+      @apply absolute top-2 bottom-2 -left-3 w-[3px] rounded-r-full;
+      background: var(--sidebar-accent);
+    }
+
+    .nav-item[aria-current="page"] .i,
+    .nav-item[data-active="true"] .i {
+      color: var(--sidebar-accent);
+    }
+
+    .nav-label {
+      @apply flex-1;
+    }
+
+    .nav-badge {
+      @apply static min-w-5 px-1.5 text-[10.5px];
+    }
+
+    .nav-item:focus-visible,
+    .sidebar-collapse:focus-visible {
+      outline-color: var(--sidebar-accent);
+    }
+
+    /* Folded: the icons alone, each with its name on hover (title, by shell.js). */
+    :root[data-sidebar="collapsed"] .brand {
+      @apply flex-col gap-2.5 px-0;
+    }
+
+    :root[data-sidebar="collapsed"] .brand-text,
+    :root[data-sidebar="collapsed"] .nav-label,
+    :root[data-sidebar="collapsed"] .source-card p {
+      @apply hidden;
+    }
+
+    :root[data-sidebar="collapsed"] .nav-caption {
+      @apply mx-3 my-2 h-px overflow-hidden p-0 text-[0px];
+      background: var(--sidebar-line);
+    }
+
+    :root[data-sidebar="collapsed"] .nav-caption:first-child {
+      @apply hidden;
+    }
+
+    :root[data-sidebar="collapsed"] .nav-item {
+      @apply justify-center px-0;
+    }
+
+    :root[data-sidebar="collapsed"] .nav-badge {
+      @apply absolute top-0.5 right-1.5 min-w-4 px-1 text-[9.5px] leading-4;
+    }
+
+    :root[data-sidebar="collapsed"] .source-card {
+      @apply justify-center border-0 bg-transparent px-0;
+    }
+  }
+
+  /* The views a phone's tab bar has no room for, in a sheet above it. */
+  .more-sheet {
+    @apply fixed inset-x-3 bottom-[calc(84px+env(safe-area-inset-bottom))] z-40 grid max-h-[70dvh] grid-cols-2 gap-1 overflow-y-auto rounded-3xl border border-line bg-surface p-2 shadow-float;
+    animation: toast-in 0.2s var(--ease-out-soft) both;
+  }
+
+  .more-sheet-title {
+    @apply col-span-full px-3 pt-2 pb-1 text-[10.5px] font-semibold tracking-[0.12em] text-muted uppercase;
+  }
+
+  .sheet-item {
+    @apply min-h-12 justify-start gap-3 rounded-2xl border-0 bg-transparent px-3 text-[14.5px] font-medium text-ink shadow-none hover:bg-surface-3 active:scale-100;
+  }
+
+  .sheet-item .i {
+    @apply text-muted;
+  }
+
+  .sheet-item[aria-current="page"] {
+    @apply bg-brand-soft font-semibold text-brand;
+  }
+
+  .sheet-item[aria-current="page"] .i {
+    @apply text-brand;
+  }
+
+  /* ---------- Shell: the header ---------- */
+
+  /* It stays at the top, frosted over what scrolls under it: where one is,
+     the search, what waits for a decision, the theme, the account. */
+  .topbar {
+    @apply sticky top-0 z-20 flex min-h-[60px] items-center gap-2 border-b border-transparent px-4 pb-2.5 transition-[border-color,box-shadow] duration-200 md:min-h-16 md:gap-2.5 md:px-8;
+    padding-top: calc(10px + env(safe-area-inset-top));
+    background: color-mix(in oklab, var(--bg) 82%, transparent);
+    backdrop-filter: blur(16px) saturate(1.6);
+  }
+
+  /* Its line is drawn only once the page has scrolled under it (shell.js). */
+  .topbar[data-scrolled] {
+    @apply border-line;
+    box-shadow: 0 8px 24px -20px rgb(var(--shadow-rgb) / 0.5);
+  }
+
+  .topbar .eyebrow {
+    @apply mb-0 truncate text-[11.5px] font-medium tracking-normal text-muted normal-case max-md:text-[10.5px];
+  }
+
+  .topbar h1 {
+    @apply text-[18px] leading-tight font-semibold tracking-[-0.02em] md:text-[20px];
+  }
+
   .topbar-mark {
-    @apply grid size-9 shrink-0 place-items-center rounded-xl bg-brand font-display text-[18px] font-bold text-brand-ink;
+    @apply grid size-9 shrink-0 place-items-center rounded-xl text-[16px] font-bold text-white;
+    background: linear-gradient(135deg, #25b089, #0e6a54);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28);
+  }
+
+  .topbar-search {
+    @apply min-h-9 justify-start gap-2 rounded-xl border border-line-strong bg-surface px-2.5 text-[13px] font-normal text-muted shadow-xs hover:border-muted/50 hover:bg-surface hover:text-ink-2 active:scale-100 lg:w-64;
+  }
+
+  .topbar-search-label {
+    @apply flex-1 text-left max-lg:hidden;
+  }
+
+  .topbar-search kbd {
+    @apply max-lg:hidden;
+  }
+
+  .topbar-action {
+    @apply relative size-9 min-h-0 shrink-0 rounded-xl border border-transparent bg-transparent p-0 text-muted shadow-none hover:border-line hover:bg-surface hover:text-ink;
+  }
+
+  .topbar-count {
+    @apply absolute -top-1 -right-1 min-w-[18px] rounded-full bg-accent px-1 text-center text-[10px] leading-[18px] font-bold text-white;
+    box-shadow: 0 0 0 2px var(--bg);
   }
 
   .session-box {
-    @apply flex shrink-0 items-center gap-2 rounded-full border border-line bg-surface/80 p-1 backdrop-blur md:pl-1 md:pr-1;
+    @apply relative shrink-0;
+  }
+
+  .session-trigger {
+    @apply min-h-9 gap-2 rounded-full border border-line bg-surface py-0.5 pr-2.5 pl-0.5 text-ink shadow-xs hover:border-line-strong hover:bg-surface-2 active:scale-100 max-md:pr-0.5;
   }
 
   .session-avatar {
-    @apply grid size-8 place-items-center rounded-full bg-brand text-[12.5px] font-semibold tracking-[0.02em] text-brand-ink;
+    @apply grid size-8 place-items-center rounded-full text-[12px] font-semibold tracking-[0.02em] text-white;
+    background: linear-gradient(135deg, #25b089, #0e6a54);
   }
 
   .session-name {
-    @apply max-w-[160px] truncate pr-1 text-[13px] font-medium text-ink-2;
+    @apply max-w-[150px] truncate text-[13px] font-medium text-ink-2;
   }
 
-  .session-logout {
-    @apply min-h-8 w-8 rounded-full border-0 bg-transparent p-0 text-muted shadow-none hover:bg-surface-3 hover:text-danger;
+  .session-caret {
+    @apply size-3.5 text-muted transition-transform duration-150;
   }
 
-  .session-switch {
-    @apply grid min-h-8 w-8 place-items-center rounded-full text-muted hover:bg-surface-3 hover:text-brand;
+  .session-trigger[aria-expanded="true"] .session-caret {
+    @apply rotate-180;
   }
 
-  .session-security {
-    @apply min-h-8 w-8 rounded-full border-0 bg-transparent p-0 text-muted shadow-none hover:bg-surface-3 hover:text-brand;
+  /* A menu that opens under its button: the account's, and any other. */
+  .session-menu {
+    @apply absolute top-[calc(100%+8px)] right-0 z-40 flex w-64 origin-top-right animate-pop flex-col gap-0.5 rounded-2xl border border-line bg-surface p-1.5 shadow-float;
   }
+
+  .session-menu-head {
+    @apply flex flex-col px-2.5 pt-1.5 pb-2 text-[12px] leading-snug text-muted;
+  }
+
+  .session-menu-head strong {
+    @apply truncate text-[13.5px] font-semibold text-ink;
+  }
+
+  .menu-item {
+    @apply flex min-h-9 w-full cursor-pointer items-center justify-start gap-2.5 rounded-lg border-0 bg-transparent px-2.5 text-left text-[13.5px] font-medium text-ink-2 no-underline shadow-none hover:bg-surface-3 hover:text-ink hover:no-underline active:scale-100;
+  }
+
+  .menu-item .i {
+    @apply size-4 text-muted;
+  }
+
+  .menu-item.danger {
+    @apply text-danger hover:bg-danger-soft hover:text-danger;
+  }
+
+  .menu-item.danger .i {
+    @apply text-danger;
+  }
+
+  .menu-sep {
+    @apply my-1 block h-px bg-line;
+  }
+
+  /* A cross that closes what it sits on. */
+  .session-logout,
+  .icon-close {
+    @apply size-8 min-h-0 shrink-0 rounded-lg border-0 bg-transparent p-0 text-muted shadow-none hover:bg-surface-3 hover:text-ink;
+  }
+
+  /* ---------- Dialogs ---------- */
 
   .security-dialog {
-    @apply m-auto w-[min(440px,calc(100vw-32px))] rounded-[24px] border border-line bg-surface p-6 text-ink shadow-card;
+    @apply m-auto w-[min(460px,calc(100vw-32px))] rounded-3xl border border-line bg-surface p-6 text-ink shadow-float;
   }
 
-  .security-dialog::backdrop {
-    background: rgb(15 23 20 / 0.45);
+  .security-dialog[open] {
+    animation: toast-in 0.22s var(--ease-out-soft) both;
+  }
+
+  dialog::backdrop {
+    background: var(--overlay);
+    backdrop-filter: blur(3px);
+    animation: overlay-in 0.2s ease-out both;
   }
 
   .security-qr svg {
     @apply block size-full;
   }
 
-  .status-dot {
-    @apply size-2 shrink-0 rounded-full bg-[#5fd39b];
-    box-shadow: 0 0 0 3px rgb(95 211 155 / 0.18);
+  .shortcut-list {
+    @apply mt-4 flex flex-col;
   }
 
-  /* Sign-in: the H-KIDS promise on the left, the form on the right. */
+  .shortcut-list div {
+    @apply flex items-center justify-between gap-4 border-b border-line py-2.5 text-[13.5px] last:border-b-0;
+  }
+
+  .shortcut-list dt {
+    @apply text-ink-2;
+  }
+
+  .shortcut-list dd {
+    @apply flex items-center gap-1;
+  }
+
+  /* ---------- The command palette (shell.js) ---------- */
+
+  .command-palette {
+    @apply mx-auto mt-[12vh] mb-auto w-[min(620px,calc(100vw-24px))] overflow-hidden rounded-3xl border border-line bg-surface p-0 text-ink shadow-float;
+  }
+
+  .command-palette[open] {
+    @apply flex flex-col;
+    animation: pop 0.16s var(--ease-out-soft) both;
+  }
+
+  .command-field {
+    @apply flex items-center gap-3 border-b border-line px-4;
+  }
+
+  .command-field .i {
+    @apply size-[18px] text-muted;
+  }
+
+  .command-field input {
+    @apply h-13 flex-1 rounded-none border-0 bg-transparent px-0 text-[15.5px] shadow-none hover:border-0 focus:border-0 focus:shadow-none;
+  }
+
+  .command-list {
+    @apply flex max-h-[min(52vh,420px)] flex-col gap-0.5 overflow-y-auto p-2;
+  }
+
+  .command-group {
+    @apply px-2.5 pt-2.5 pb-1 text-[10.5px] font-semibold tracking-[0.1em] text-muted uppercase;
+  }
+
+  .command-item {
+    @apply min-h-10 w-full justify-start gap-3 rounded-xl border-0 bg-transparent px-2.5 text-left text-[14px] font-medium text-ink-2 shadow-none hover:bg-transparent active:scale-100;
+  }
+
+  .command-item .i {
+    @apply size-[17px] text-muted;
+  }
+
+  .command-item[aria-selected="true"] {
+    @apply bg-brand-soft text-ink;
+  }
+
+  .command-item[aria-selected="true"] .i {
+    @apply text-brand;
+  }
+
+  .command-item small {
+    @apply ml-auto truncate pl-3 text-[12px] font-normal text-muted;
+  }
+
+  .command-empty {
+    @apply px-3 py-8 text-center text-[13.5px] text-muted;
+  }
+
+  .command-foot {
+    @apply flex items-center gap-4 border-t border-line bg-surface-2 px-4 py-2 text-[11.5px] text-muted;
+  }
+
+  .command-foot span {
+    @apply inline-flex items-center gap-1.5;
+  }
+
+  /* ---------- Sign-in ---------- */
+
+  /* The promise on the left, in the pine of the menu; the form on the right. */
   .login-hero {
-    @apply relative isolate m-3 flex flex-col justify-between overflow-hidden rounded-[32px] bg-[#1f4b40] p-10 text-white lg:p-14;
+    @apply relative isolate m-3 flex flex-col justify-between overflow-hidden rounded-3xl p-10 text-white lg:p-14;
+    background:
+      radial-gradient(90% 60% at 100% 0%, rgb(95 217 174 / 0.22), transparent 60%),
+      radial-gradient(70% 50% at 0% 100%, rgb(232 112 58 / 0.14), transparent 60%),
+      linear-gradient(160deg, #103a2f, #08160f);
+  }
+
+  /* A faint grid behind the promise, fading towards the bottom. */
+  .login-hero::before {
+    content: "";
+    @apply absolute inset-0 -z-10;
+    background-image: linear-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / 0.05) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(120% 90% at 30% 20%, #000 20%, transparent 75%);
   }
 
   .login-hero-title {
-    @apply max-w-[480px] font-display text-[38px] leading-[1.1] font-semibold tracking-[-0.02em] lg:text-[46px];
+    @apply max-w-[520px] font-display text-[38px] leading-[1.08] font-semibold tracking-[-0.03em] lg:text-[46px];
   }
 
   .login-hero-points {
@@ -449,56 +1019,14 @@
   }
 
   .login-hero-points .i {
-    @apply size-9 rounded-xl bg-white/10 p-2 text-[#bfe0d2];
-  }
-
-  /* The views a phone's tab bar has no room for, in a sheet above it. */
-  .more-sheet {
-    @apply fixed inset-x-3 bottom-[calc(84px+env(safe-area-inset-bottom))] z-40 flex flex-col gap-0.5 rounded-3xl border border-line bg-surface p-2 shadow-float;
-    animation: toast-in 0.2s var(--ease-out-soft) both;
-  }
-
-  .more-sheet-title {
-    @apply px-3 pt-2 pb-1 text-[10.5px] font-semibold tracking-[0.14em] text-muted uppercase;
-  }
-
-  .sheet-item {
-    @apply min-h-12 justify-start gap-3 rounded-2xl border-0 bg-transparent px-3 text-[15px] font-medium text-ink shadow-none hover:bg-surface-3;
-  }
-
-  .sheet-item .i {
-    @apply text-muted;
-  }
-
-  .sheet-item[aria-current="page"] {
-    @apply bg-brand-soft font-semibold;
-  }
-
-  .sheet-item[aria-current="page"] .i {
-    @apply text-brand;
-  }
-
-  .nav-badge {
-    @apply min-w-[22px] rounded-full bg-accent px-1.5 py-px text-center text-[11px] font-bold text-white max-md:absolute max-md:top-1 max-md:right-[14%] max-md:min-w-[18px] max-md:px-1 max-md:text-[10px];
-    box-shadow: 0 0 0 3px rgb(224 118 63 / 0.2);
-  }
-
-  /* On a phone the sidebar becomes a bottom tab bar. */
-  @media (width < 48rem) {
-    .nav-item {
-      @apply min-h-[54px] min-w-[60px] flex-1 shrink-0 flex-col justify-center gap-1 rounded-[18px] px-1 text-center text-[10.5px] tracking-[0.01em];
-    }
-
-    .nav-item[aria-current="page"],
-    .nav-item[data-active="true"] {
-      @apply bg-brand-soft text-brand dark:bg-brand-soft;
-      box-shadow: none;
-    }
+    @apply size-9 rounded-xl p-2 text-[#8fe6c6];
+    border: 1px solid rgb(255 255 255 / 0.1);
+    background: rgb(255 255 255 / 0.07);
   }
 
   .status-pill,
   .tag {
-    @apply inline-flex min-h-[22px] items-center gap-1.5 rounded-full border border-line-strong bg-surface px-2.5 text-[11.5px] font-semibold whitespace-nowrap text-muted;
+    @apply inline-flex min-h-[22px] items-center gap-1.5 rounded-full border border-line bg-surface-2 px-2 text-[11.5px] font-medium whitespace-nowrap text-ink-2;
   }
 
   .tag.demo,
@@ -518,9 +1046,6 @@
     @apply border-transparent bg-info-soft text-info;
   }
 
-  .theme-toggle {
-    @apply min-h-[38px] justify-start gap-2.5 rounded-xl border border-line bg-transparent px-3 text-[13px] font-medium text-muted shadow-none hover:border-line-strong hover:bg-surface-3 hover:text-sidebar-ink;
-  }
 
   /* Buttons */
   button.primary {
@@ -540,7 +1065,7 @@
   }
 
   .icon-button {
-    @apply size-10 rounded-[14px] border-transparent bg-surface-3 p-0 text-ink-2 hover:border-transparent hover:bg-line-strong/60;
+    @apply size-10 rounded-xl border-transparent bg-surface-3 p-0 text-ink-2 hover:border-transparent hover:bg-line-strong/60;
   }
 
   .send-button.is-loading {
@@ -623,7 +1148,7 @@
   }
 
   .panel-heading p:not(.eyebrow) {
-    @apply mt-1 text-[13px] text-muted;
+    @apply mt-1 max-w-[88ch] text-[13px] leading-relaxed text-muted;
   }
 
   .empty {
@@ -674,70 +1199,42 @@
 
   /* ---------- The day at a glance ---------- */
 
+  /* A strip of figures above the conversation: six in a row where the page is
+     wide enough for them, three by three under that, and on a phone a row the
+     thumb scrolls. The room counted is the strip's own (the menu may be folded). */
+  .overview {
+    container-type: inline-size;
+  }
+
   .overview-grid {
-    @apply grid grid-cols-2 gap-2.5 md:grid-cols-3 md:gap-3 xl:grid-cols-2;
+    @apply -mx-4 grid auto-cols-[minmax(158px,1fr)] grid-flow-col gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none];
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 1rem;
   }
 
-  /* Two columns (a phone, the column of a wide screen): the cash of the day
-     and the last tile take the full width, so no tile is left alone. */
-  @media (width < 48rem), (width >= 80rem) {
-    .overview-grid > [data-goto="cash"],
-    .overview-grid > :last-child {
-      @apply col-span-2;
+  @container (width >= 40rem) {
+    .overview-grid {
+      @apply mx-0 grid-flow-row auto-cols-auto grid-cols-3 gap-3 overflow-visible px-0 pb-0;
     }
   }
 
-  /* In the column of a wide screen, a tile is narrow: tighter, and its name
-     may take a second line rather than be cut. */
-  @media (width >= 80rem) {
-    .overview-grid .overview-tile {
-      @apply p-4;
-    }
-
-    .overview-grid .overview-label {
-      @apply pr-0 whitespace-normal;
+  @container (width >= 66rem) {
+    .overview-grid {
+      @apply grid-cols-6;
     }
   }
 
-  /* An amount is longer than a count: smaller, so it fits a phone's tile. */
-  .overview-value.is-money {
-    @apply text-[22px] md:text-[27px];
-  }
-
-  /* A tile: its icon and name on one line, the figure, then what it means.
-     One that needs attention carries its colour down its left edge. */
+  /* A tile: its icon and name on one line, the figure, then what it means. */
   .overview-tile {
     --tone: var(--brand);
     --tone-soft: var(--brand-soft);
-    @apply relative grid min-h-0 grid-cols-[auto_minmax(0,1fr)] content-start items-center gap-x-2.5 overflow-hidden rounded-[20px] border border-line bg-surface p-3.5 text-left font-normal text-ink shadow-card transition duration-200 hover:-translate-y-0.5 hover:border-line-strong hover:bg-surface md:rounded-3xl md:p-5;
-    box-shadow: none;
-  }
-
-  /* A tile that needs attention is tinted with its colour. */
-  .overview-tile:is([data-tone="warn"], [data-tone="danger"]) {
-    border-color: transparent;
-    background: var(--tone-soft);
+    @apply relative grid min-h-[118px] grid-cols-[auto_minmax(0,1fr)] content-start items-center gap-x-2.5 overflow-hidden rounded-2xl border border-line bg-surface p-4 text-left font-normal text-ink shadow-card transition duration-200 hover:border-line-strong hover:bg-surface active:scale-[0.99];
+    scroll-snap-align: start;
   }
 
   .overview-tile:hover {
-    box-shadow: var(--shadow-card);
-  }
-
-  .overview-tile[data-goto="cash"] {
-    @apply border-transparent bg-brand text-brand-ink hover:bg-brand;
-  }
-
-  .overview-tile[data-goto="cash"] :is(.overview-label, .overview-value, small, .overview-go) {
-    color: inherit;
-  }
-
-  .overview-tile[data-goto="cash"] :is(.overview-label, small) {
-    opacity: 0.85;
-  }
-
-  .overview-tile[data-goto="cash"] .overview-icon {
-    background: rgb(255 255 255 / 0.14);
-    color: inherit;
+    box-shadow: var(--shadow-raised);
+    transform: translateY(-1px);
   }
 
   .overview-tile[data-tone="good"] { --tone: var(--good); --tone-soft: var(--good-soft); }
@@ -745,39 +1242,99 @@
   .overview-tile[data-tone="danger"] { --tone: var(--danger); --tone-soft: var(--danger-soft); }
   .overview-tile[data-tone="info"] { --tone: var(--info); --tone-soft: var(--info-soft); }
 
+  /* A tile that needs attention says so with its colour, down its left edge
+     and in the line under its figure — never with its colour alone. */
+  .overview-tile:is([data-tone="warn"], [data-tone="danger"])::before {
+    content: "";
+    @apply absolute inset-y-0 left-0 w-[3px];
+    background: var(--tone);
+  }
+
+  /* The cash of the day leads the strip, in the brand's green. */
+  .overview-tile[data-goto="cash"] {
+    @apply border-transparent text-white hover:border-transparent;
+    background:
+      radial-gradient(120% 90% at 100% 0%, rgb(255 255 255 / 0.16), transparent 60%),
+      linear-gradient(150deg, #128062, #0a5241);
+    box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / 0.12), 0 10px 22px -14px #0a5241;
+  }
+
+  .overview-tile[data-goto="cash"]:is([data-tone="danger"]) {
+    background: linear-gradient(150deg, #c2422f, #8f2a1c);
+  }
+
+  .overview-tile[data-goto="cash"]::before {
+    content: none;
+  }
+
+  .overview-tile[data-goto="cash"] :is(.overview-label, .overview-value, small) {
+    color: inherit;
+  }
+
+  .overview-tile[data-goto="cash"] :is(.overview-label, small) {
+    opacity: 0.86;
+  }
+
+  .overview-tile[data-goto="cash"] .overview-icon {
+    background: rgb(255 255 255 / 0.16);
+    color: inherit;
+  }
+
   .overview-icon {
-    @apply grid size-8 place-items-center rounded-[10px] md:size-9 md:rounded-xl;
+    @apply grid size-7 place-items-center rounded-lg;
     background: var(--tone-soft);
     color: var(--tone);
   }
 
   .overview-icon .i {
-    @apply size-4 md:size-[18px];
+    @apply size-[15px];
   }
 
   .overview-label {
-    @apply block truncate text-[12.5px] leading-tight font-semibold text-ink-2 md:pr-5 md:text-[13px];
+    @apply block truncate text-[12.5px] leading-tight font-medium text-ink-2;
   }
 
+  /* A figure read alone keeps the font's own figures: figures of equal width
+     are for columns. */
   .overview-value {
-    @apply col-span-2 mt-3 block font-display text-[28px] leading-none font-semibold tracking-[-0.02em] text-ink tabular-nums md:mt-4 md:text-[34px];
+    @apply col-span-2 mt-3 block text-[26px] leading-none font-semibold tracking-[-0.03em] text-ink;
+  }
+
+  .overview-value.is-money {
+    @apply text-[22px];
   }
 
   .overview-tile small {
-    @apply col-span-2 mt-1.5 block text-[12px] leading-snug text-ink-2 md:mt-2 md:text-[12.5px];
+    @apply col-span-2 mt-1.5 block text-[12px] leading-snug text-muted;
   }
 
   .overview-tile:is([data-tone="warn"], [data-tone="danger"]) small {
-    @apply font-semibold;
+    @apply font-medium;
     color: var(--tone);
   }
 
-  .overview-go {
-    @apply absolute top-3.5 right-3.5 text-muted opacity-0 transition duration-200 md:top-5 md:right-5;
+  /* The month's balance, day by day, along the foot of the cash tile. */
+  .overview-spark {
+    @apply pointer-events-none absolute inset-x-0 bottom-0 h-9 w-full opacity-70;
   }
 
-  .overview-go .i {
-    @apply size-4;
+  .overview-spark path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .overview-spark .spark-area {
+    fill: currentColor;
+    stroke: none;
+    opacity: 0.14;
+  }
+
+  .overview-tile:has(.overview-spark) {
+    @apply pb-9;
   }
 
   .overview-tile[data-loading="true"] .overview-value,
@@ -795,9 +1352,258 @@
     @apply w-3/4;
   }
 
-  .overview-tile:hover .overview-go,
-  .overview-tile:focus-visible .overview-go {
-    @apply translate-x-0.5 opacity-100;
+  /* ---------- The month in figures (charts.js) ---------- */
+
+  /* A column of cards beside the conversation; side by side under it where
+     the page has no room for a column. An empty column gives its room back. */
+  .insights {
+    @apply grid gap-4 md:grid-cols-2 xl:grid-cols-1;
+  }
+
+  .chart-card {
+    @apply m-0 flex min-w-0 flex-col gap-3.5 rounded-2xl border border-line bg-surface p-4 shadow-card md:p-[18px];
+  }
+
+  .chart-head {
+    @apply flex items-start justify-between gap-3;
+  }
+
+  .chart-head h3 {
+    @apply text-[14px] font-semibold tracking-[-0.01em];
+  }
+
+  .chart-note {
+    @apply mt-0.5 text-[12px] text-muted first-letter:uppercase;
+  }
+
+  .chart-actions {
+    @apply -mt-1 -mr-1 flex shrink-0 gap-0.5;
+  }
+
+  .chart-open,
+  .chart-toggle {
+    @apply size-7 min-h-0 rounded-lg border-0 bg-transparent p-0 text-muted shadow-none hover:bg-surface-3 hover:text-ink;
+  }
+
+  .chart-open .i,
+  .chart-toggle .i {
+    @apply size-[15px];
+  }
+
+  .chart-toggle[aria-pressed="true"] {
+    @apply bg-brand-soft text-brand;
+  }
+
+  .chart-body {
+    @apply flex min-w-0 flex-col gap-3.5;
+  }
+
+  .chart-skeleton {
+    @apply h-36 rounded-xl;
+    background: linear-gradient(90deg, var(--surface-3) 25%, var(--surface-2) 50%, var(--surface-3) 75%) 0 0 / 200% 100%;
+    animation: var(--animate-shimmer);
+  }
+
+  .chart-figures {
+    @apply flex flex-wrap items-end gap-x-5 gap-y-2;
+  }
+
+  .chart-figure {
+    @apply flex min-w-0 flex-col gap-0.5;
+  }
+
+  .chart-figure span {
+    @apply flex items-center gap-1.5 text-[11.5px] whitespace-nowrap text-muted;
+  }
+
+  .chart-figure strong {
+    @apply text-[14px] font-semibold whitespace-nowrap text-ink;
+  }
+
+  .chart-figure:first-child strong {
+    @apply text-[22px] leading-none tracking-[-0.03em];
+  }
+
+  .chart-figure strong.is-alert {
+    @apply text-danger;
+  }
+
+  /* The cash of the month: the balance, and beside it what came in and out. */
+  .chart-figures.is-cash {
+    @apply flex-nowrap items-end justify-between gap-x-4;
+  }
+
+  .chart-flows {
+    @apply m-0 flex min-w-0 flex-col gap-1;
+  }
+
+  .chart-flows > div {
+    @apply flex items-baseline justify-between gap-3;
+  }
+
+  .chart-flows dt {
+    @apply flex items-center gap-1.5 text-[11.5px] whitespace-nowrap text-muted;
+  }
+
+  .chart-flows dd {
+    @apply m-0 text-[12.5px] font-semibold whitespace-nowrap text-ink tabular-nums;
+  }
+
+  /* The key of a series: a square for bars, a stroke for a curve. Text beside
+     it stays in the text's own colour. */
+  .chart-key {
+    @apply inline-block size-2 shrink-0 rounded-[2px];
+    background: var(--viz-1);
+  }
+
+  .chart-key.is-out {
+    background: var(--viz-2);
+  }
+
+  .chart-key.is-line {
+    @apply h-0.5 w-3 rounded-full;
+  }
+
+  /* The drawing: its height holds the axis under it. */
+  .chart-plot {
+    @apply relative min-w-0;
+  }
+
+  .chart-plot.is-cash {
+    @apply h-[218px];
+  }
+
+  .chart-plot canvas {
+    @apply rounded-lg outline-offset-2 focus-visible:outline-2 focus-visible:outline-brand;
+  }
+
+  .chart-tip {
+    @apply pointer-events-none absolute top-1 z-10 flex min-w-[150px] flex-col gap-1 rounded-xl border border-line bg-surface px-3 py-2.5 text-[12px] shadow-float;
+  }
+
+  .chart-tip p {
+    @apply flex items-center gap-2 text-muted;
+  }
+
+  .chart-tip strong {
+    @apply ml-auto pl-3 font-semibold whitespace-nowrap text-ink tabular-nums;
+  }
+
+  .chart-tip-title {
+    @apply mb-0.5 text-[11.5px] font-medium first-letter:uppercase;
+  }
+
+  .chart-table {
+    @apply max-h-[218px] overflow-auto;
+  }
+
+  .chart-table table {
+    @apply text-[12.5px];
+  }
+
+  .chart-table caption {
+    @apply caption-bottom px-2.5 py-2 text-left text-[11px] text-muted;
+  }
+
+  .chart-table th,
+  .chart-table td {
+    @apply px-2.5 py-1.5 whitespace-nowrap;
+  }
+
+  .chart-table th {
+    @apply sticky top-0;
+  }
+
+  .chart-empty {
+    @apply rounded-xl border border-dashed border-line-strong bg-surface-2 px-4 py-6 text-center text-[12.5px] leading-relaxed text-muted;
+  }
+
+  /* Bars in a list: a name and its figure, the bar under them. All start at
+     the same edge, square there and rounded where the figure ends. */
+  .bar-list {
+    @apply flex flex-col gap-3;
+  }
+
+  .bar-row {
+    @apply grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1.5;
+  }
+
+  .bar-name {
+    @apply flex min-w-0 items-baseline gap-1.5 truncate text-[12.5px] font-medium text-ink-2;
+  }
+
+  .bar-name small {
+    @apply truncate text-[11.5px] font-normal text-muted;
+  }
+
+  .bar-value {
+    @apply text-[12.5px] font-semibold whitespace-nowrap text-ink tabular-nums;
+  }
+
+  .bar-track {
+    @apply col-span-2 block h-2.5 overflow-hidden rounded-r-[4px] bg-surface-3;
+  }
+
+  .bar-track i {
+    @apply block h-full rounded-r-[4px] transition-[width] duration-500 ease-out-soft;
+  }
+
+  .bar-delta {
+    @apply col-span-2 flex items-center gap-1 text-[11.5px] text-muted;
+  }
+
+  .bar-delta .i {
+    @apply size-3.5;
+  }
+
+  .bar-delta.is-up .i {
+    @apply text-good;
+  }
+
+  .bar-delta.is-down .i {
+    @apply text-danger;
+  }
+
+  /* One whole split into its parts: a thin bar, a gap of the surface between
+     two parts, and the list under it that names each part. */
+  .segment-bar {
+    @apply flex h-2 gap-0.5 overflow-hidden rounded-full;
+  }
+
+  .segment-bar i {
+    @apply block min-w-1.5 basis-0;
+  }
+
+  .segment-list {
+    @apply flex flex-col;
+  }
+
+  .segment-list li {
+    @apply flex items-center gap-2.5 border-b border-line py-[7px] text-[12.5px] text-ink-2 last:border-b-0;
+  }
+
+  .segment-list span {
+    @apply min-w-0 flex-1 truncate;
+  }
+
+  .segment-list strong {
+    @apply font-semibold text-ink tabular-nums;
+  }
+
+  .chart-status {
+    @apply flex items-center gap-2 rounded-xl px-3 py-2 text-[12px] font-medium;
+  }
+
+  .chart-status .i {
+    @apply size-4;
+  }
+
+  .chart-status.is-good {
+    @apply bg-good-soft text-good;
+  }
+
+  .chart-status.is-alert {
+    @apply bg-danger-soft text-danger;
   }
 
   /* ---------- The workshop book ---------- */
@@ -816,7 +1622,7 @@
   }
 
   .stat-tile strong {
-    @apply font-display text-[26px] leading-none font-semibold text-ink tabular-nums;
+    @apply text-[24px] leading-none font-semibold tracking-[-0.03em] text-ink;
   }
 
   .stat-tile span {
@@ -824,7 +1630,7 @@
   }
 
   .stat-tile small {
-    @apply text-[11.5px] leading-snug text-muted max-sm:hidden;
+    @apply text-[11.5px] leading-snug wrap-anywhere text-muted max-sm:hidden;
   }
 
   .stat-tile.is-alert strong {
@@ -979,8 +1785,10 @@
     @apply flex min-h-[52px] cursor-pointer list-none items-center gap-2.5 text-[13.5px] font-semibold text-ink;
   }
 
-  .order-panel > summary::-webkit-details-marker {
-    display: none;
+  .order-panel > summary::before,
+  .agents-panel summary::before,
+  .team-run summary::before {
+    content: none;
   }
 
   .order-panel > summary .i {
@@ -1109,7 +1917,7 @@
   }
 
   .orbit span {
-    @apply absolute top-1/2 left-1/2 -m-[15px] grid size-[30px] place-items-center rounded-[10px] border-2 border-surface bg-surface-3 text-[10.5px] font-bold text-ink-2 shadow-sm;
+    @apply absolute top-1/2 left-1/2 -m-[15px] grid size-[30px] place-items-center rounded-xl border-2 border-surface bg-surface-3 text-[10.5px] font-bold text-ink-2 shadow-sm;
     transform: rotate(calc(var(--a) * 60deg)) translate(52px) rotate(calc(var(--a) * -60deg));
   }
 
@@ -1190,14 +1998,22 @@
   /* Avatars: each agent has its colour (--c, set by app.js). */
   .avatar {
     --c: var(--brand);
-    @apply inline-grid size-[30px] shrink-0 place-items-center rounded-[9px] text-[11px] font-bold tracking-[0.02em];
-    background: color-mix(in srgb, var(--c) 18%, var(--surface));
+    @apply inline-grid size-[30px] shrink-0 place-items-center rounded-lg text-[11px] font-semibold tracking-[0.02em];
+    background: color-mix(in srgb, var(--c) 16%, var(--surface));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 22%, transparent);
     /* Mixed with the ink, so the initials stay legible on both themes. */
     color: color-mix(in srgb, var(--c) 62%, var(--ink));
   }
 
   .avatar.lg {
-    @apply size-11 rounded-[13px] text-[14px];
+    @apply size-10 rounded-xl text-[13.5px];
+  }
+
+  /* The Director leads the team: it wears the cockpit's own mark. */
+  .avatar[data-avatar="director"] {
+    background: linear-gradient(140deg, #25b089, #0e6a54);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), 0 1px 2px rgb(var(--shadow-rgb) / 0.18);
+    color: #fff;
   }
 
   /* ---------- Briefing: the Director's report ---------- */
@@ -1243,7 +2059,7 @@
   }
 
   .director-figures .kpi-icon {
-    @apply mb-2 grid size-8 place-items-center rounded-[10px] bg-brand-soft text-brand;
+    @apply mb-2 grid size-8 place-items-center rounded-xl bg-brand-soft text-brand;
   }
 
   .director-figures li strong {
@@ -1304,7 +2120,7 @@
   }
 
   .section-icon {
-    @apply grid size-[30px] place-items-center rounded-[9px];
+    @apply grid size-[30px] place-items-center rounded-lg;
     background: var(--tone-soft);
     color: var(--tone);
   }
@@ -1667,7 +2483,7 @@
   }
 
   .agent-contact .avatar {
-    @apply size-10 rounded-[13px] text-[13px];
+    @apply size-10 rounded-xl text-[13px];
   }
 
   .agent-contact[aria-pressed="true"] {
@@ -1687,7 +2503,7 @@
   }
 
   .bubble-text {
-    @apply rounded-[20px] border border-line bg-surface px-4 py-3 text-[14.5px] leading-[1.6] text-ink;
+    @apply rounded-3xl border border-line bg-surface px-4 py-3 text-[14.5px] leading-[1.6] text-ink;
   }
 
   .answer-text > * + * {
@@ -1704,22 +2520,36 @@
   }
   /* A wide table scrolls inside the answer, never the page. */
   .answer-table {
-    @apply max-w-full overflow-x-auto rounded-lg border border-line;
+    @apply max-w-full overflow-x-auto rounded-xl border border-line bg-surface;
   }
+
   .answer-table table {
-    @apply w-full border-collapse text-[13.5px];
+    @apply w-full border-collapse text-[13px];
   }
+
+  /* The head of a table: small capitals on a quiet band. */
   .answer-table th {
-    @apply bg-surface px-3 py-1.5 text-left font-semibold whitespace-nowrap;
+    @apply border-b border-line bg-surface-2 px-3.5 py-2 text-left text-[11px] font-semibold tracking-[0.05em] whitespace-nowrap text-muted uppercase;
   }
+
   .answer-table td {
-    @apply border-t border-line px-3 py-1.5 align-top;
+    @apply border-t border-line px-3.5 py-2.5 align-top;
   }
+
+  .answer-table tbody tr:first-child td {
+    @apply border-t-0;
+  }
+
+  .answer-table tbody tr {
+    @apply transition-colors duration-100;
+  }
+
+  .answer-table tbody tr:hover td {
+    @apply bg-surface-2;
+  }
+
   .answer-table .num {
     @apply text-right whitespace-nowrap tabular-nums;
-  }
-  .answer-table tbody tr:nth-child(even) td {
-    @apply bg-surface/50;
   }
 
   .bubble.user .bubble-text {
@@ -1871,7 +2701,7 @@
   }
 
   .doc-icon {
-    @apply grid size-[38px] shrink-0 place-items-center rounded-[11px] bg-brand-soft text-brand;
+    @apply grid size-[38px] shrink-0 place-items-center rounded-xl bg-brand-soft text-brand;
   }
 
   .doc-totals {
@@ -1887,7 +2717,7 @@
   }
 
   .doc-totals li.grand {
-    @apply mt-1 rounded-[10px] bg-brand px-2.5 py-2 text-brand-ink;
+    @apply mt-1 rounded-xl bg-brand px-2.5 py-2 text-brand-ink;
   }
 
   .doc-totals li.grand strong {
@@ -2196,7 +3026,7 @@
   }
 
   .plan-steps li {
-    @apply flex items-center gap-2.5 rounded-[10px] bg-surface-2 px-2.5 py-[7px] text-[13px];
+    @apply flex items-center gap-2.5 rounded-xl bg-surface-2 px-2.5 py-[7px] text-[13px];
   }
 
   .plan-steps li > span:nth-child(2) {
@@ -2731,19 +3561,19 @@
   }
 
   .improvement-section > header {
-    @apply mb-3 px-1;
+    @apply mb-3 px-0.5;
   }
 
   .improvement-section h3 {
-    @apply font-display text-[18px] font-semibold tracking-[-0.01em];
+    @apply text-[16px] font-semibold tracking-[-0.015em];
   }
 
   .improvement-section > header p {
-    @apply mt-0.5 text-[13px] text-muted;
+    @apply mt-0.5 max-w-[88ch] text-[13px] leading-relaxed text-muted;
   }
 
   .rule-card {
-    @apply rounded-3xl border border-line bg-surface p-5 shadow-card;
+    @apply rounded-2xl border border-line bg-surface p-5 shadow-card;
   }
 
   /* A letter prepared by the Administratif, with the company's letterhead. */
@@ -2774,7 +3604,7 @@
   }
 
   .rule-card h4 {
-    @apply font-display text-[18px] leading-snug font-semibold tracking-[-0.01em] break-words;
+    @apply text-[15.5px] leading-snug font-semibold tracking-[-0.01em] break-words;
   }
 
   .rule-body {
@@ -2802,11 +3632,11 @@
   }
 
   .anomaly-card {
-    @apply flex flex-wrap items-start gap-3 rounded-3xl border border-line bg-surface p-4 shadow-card md:flex-nowrap md:p-5;
+    @apply flex flex-wrap items-start gap-3 rounded-2xl border border-line bg-surface p-4 shadow-card md:flex-nowrap md:p-5;
   }
 
   .anomaly-icon {
-    @apply grid size-10 shrink-0 place-items-center rounded-2xl bg-warn-soft text-warn;
+    @apply grid size-9 shrink-0 place-items-center rounded-xl bg-warn-soft text-warn;
   }
 
   .anomaly-card[data-kind="blocage"] .anomaly-icon {
@@ -2830,7 +3660,7 @@
   }
 
   .cash-confidential input {
-    @apply mt-0.5 size-4 w-auto shrink-0 accent-accent;
+    @apply mt-0.5 size-4 w-auto shrink-0;
   }
 
   .cash-confidential small {
@@ -2850,7 +3680,11 @@
   }
 
   .task-assign > summary {
-    @apply cursor-pointer text-[13px] font-semibold text-accent;
+    @apply cursor-pointer text-[13px] font-semibold text-brand;
+  }
+
+  .task-assign > summary::before {
+    @apply bg-brand;
   }
 
   .task-assign form {
@@ -3225,7 +4059,7 @@
   }
 
   .agent-settings > summary h4 {
-    @apply mb-0;
+    @apply mr-auto mb-0;
   }
 
   .agent-settings[open] > summary {
@@ -3530,12 +4364,18 @@
     margin-top: 0.85rem;
   }
 
-  .sidebar > div {
+  .sidebar-inner {
     row-gap: 0.75rem;
   }
 }
 
 /* ================= Conversation ================= */
+
+/* Outside the layers, so it wins over the columns the page asks for: when no
+   card of the month may be shown, the conversation takes the whole width. */
+.briefing-grid:has(> .insights[hidden]) {
+  grid-template-columns: minmax(0, 1fr);
+}
 
 /* Outside the layers, so they win over the display utilities of the shell:
    the greeting holds the empty conversation until the first message, and

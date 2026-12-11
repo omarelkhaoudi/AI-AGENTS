@@ -29,7 +29,8 @@
     "platform:keys": "node scripts/platform-keys.mjs",
     "platform:offer": "node scripts/platform-offer.mjs",
     "platform:provision": "node scripts/platform-provision.mjs",
-    "css:build": "tailwindcss -i src/frontend/tailwind.css -o src/frontend/styles.css --minify"
+    "css:build": "tailwindcss -i src/frontend/tailwind.css -o src/frontend/styles.css --minify",
+    "vendor": "node scripts/vendor-frontend.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -47,7 +48,11 @@
     "yazl": "^3.3.1"
   },
   "devDependencies": {
+    "@fontsource-variable/inter": "5.3.1",
+    "@fontsource-variable/noto-sans-arabic": "5.3.1",
     "@tailwindcss/cli": "4.3.4",
+    "chart.js": "4.6.3",
+    "lucide-static": "1.90.0",
     "prisma": "^7.10.1",
     "tailwindcss": "4.3.4"
   },

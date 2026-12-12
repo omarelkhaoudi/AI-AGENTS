@@ -1707,6 +1707,28 @@ fois en tête de `src/frontend/tailwind.css`, pour le thème clair et le thème
 sombre. Les couleurs des graphiques (`--viz-*`) ont été choisies pour rester
 distinctes pour une personne daltonienne.
 
+### Le design du portail
+
+Le portail (`src/platform/frontend/`) porte les mêmes couleurs et la même
+police que le cockpit, en CSS simple (`portail.css`, sans étape de
+construction) :
+
+- **Les pages de connexion** (connexion, création de compte, mot de passe
+  oublié, invitation) : une carte étroite, à côté d'un panneau de présentation
+  vert sapin sur un grand écran, seule sur un téléphone.
+- **Les pages connectées** (mes entreprises, équipe, offre, administration) :
+  sous une barre qui dit qui est connecté ; une carte par entreprise avec son
+  rôle, son état et son offre ; des listes en feuilles ; les formulaires avec
+  le libellé à côté du champ sur un grand écran.
+- Thème clair ou sombre selon le réglage de l'appareil.
+
+Le portail **n'appelle aucun autre site** : il sert lui-même la police
+(`/fonts/…`, les fichiers de `src/frontend/fonts/`) et ses icônes sont dessinées
+dans sa page (liste `PORTAL_ICONS` de `scripts/vendor-frontend.mjs`, puis
+`npm.cmd run vendor`). Sa politique de contenu n'autorise plus que lui-même
+pour les styles et les polices, et la page ne contient aucun style écrit dans
+une balise.
+
 ### Documents H-KIDS
 
 Toutes les pièces H-KIDS — **devis, bon de commande, facture et bon de livraison** —

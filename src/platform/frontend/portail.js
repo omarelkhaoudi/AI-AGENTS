@@ -14,12 +14,65 @@ function route() {
   return { path: path || "connexion", params: new URLSearchParams(query) };
 }
 
+// The first letters of a name, for the round mark beside it.
+function initials(name) {
+  const words = String(name ?? "").trim().split(" ").filter(Boolean);
+  const letter = (word) => [...(word ?? "")][0] ?? "";
+  return (letter(words[0]) + (words.length > 1 ? letter(words.at(-1)) : "")).toUpperCase() || "?";
+}
+
+// An icon of the page's own set (the <symbol> elements of index.html).
+const SVG = "http://www.w3.org/2000/svg";
+function icon(name) {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("class", "i");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(SVG, "use");
+  use.setAttribute("href", `#p-${name}`);
+  svg.append(use);
+  return svg;
+}
+
+function mark(className, content) {
+  const box = document.createElement("span");
+  box.className = className;
+  box.setAttribute("aria-hidden", "true");
+  box.append(content);
+  return box;
+}
+
+function tag(text, tone = "") {
+  const box = document.createElement("span");
+  box.className = "tag";
+  if (tone) {
+    box.dataset.tone = tone;
+  }
+  box.textContent = text;
+  return box;
+}
+
+// The bar of the signed-in pages: who is signed in, with textContent only.
+function showAccount() {
+  document.querySelector("[data-account-name]").textContent = account?.name ?? "";
+  document.querySelector("[data-account-email]").textContent = account?.email ?? "";
+  document.querySelector("[data-account-initials]").textContent = initials(account?.name);
+}
+
 function show(name) {
   for (const view of views) {
     view.hidden = view.dataset.view !== name;
   }
-  const first = document.querySelector(`[data-view="${name}"] input`);
-  first?.focus();
+  // The frame follows the view: a sign-in page stands beside the presentation,
+  // a signed-in page under the bar of the account (portail.css).
+  const kind = views.find((view) => view.dataset.view === name)?.dataset.kind ?? "auth";
+  document.body.dataset.layout = kind;
+  showAccount();
+  if (kind === "auth") {
+    document.querySelector(`[data-view="${name}"] input`)?.focus();
+  } else {
+    // A signed-in page is read from its top: its first field is at its foot.
+    window.scrollTo(0, 0);
+  }
 }
 
 async function call(path, payload) {
@@ -139,6 +192,9 @@ document.querySelector("[data-logout]").addEventListener("click", async () => {
   location.hash = "#/connexion";
 });
 
+// The colour of a company's state, where it says something to act on.
+const COMPANY_TONES = { active: "good", trial: "info", payment_pending: "warn", suspended: "danger", terminated: "danger", provisioning: "warn" };
+
 // The companies of the person, written with textContent only: a company name
 // is shown, never interpreted.
 async function loadCompanies() {
@@ -154,18 +210,18 @@ async function loadCompanies() {
     const meta = document.createElement("span");
     meta.className = "company-meta";
     const offer = offers.find((entry) => entry.id === company.offerId);
-    meta.textContent = [
-      company.roleLabel,
-      company.trialEndsAt ? `Essai jusqu'au ${dateFormat.format(new Date(company.trialEndsAt))}` : company.statusLabel,
-      offer?.label
-    ].filter(Boolean).join(" · ");
+    meta.append(...[
+      company.roleLabel ? tag(company.roleLabel) : null,
+      tag(company.trialEndsAt ? `Essai jusqu'au ${dateFormat.format(new Date(company.trialEndsAt))}` : company.statusLabel, COMPANY_TONES[company.status] ?? ""),
+      offer?.label ? tag(offer.label) : null
+    ].filter(Boolean));
     let action;
     if (company.cockpitUrl) {
       // A fresh ticket at each click: it lasts a minute and opens once.
       action = document.createElement("button");
       action.type = "button";
       action.className = "company-action";
-      action.textContent = "Ouvrir";
+      action.append("Ouvrir", icon("open"));
       action.setAttribute("aria-label", `Ouvrir le cockpit de ${company.tradeName}`);
       action.addEventListener("click", async () => {
         action.disabled = true;
@@ -174,20 +230,22 @@ async function loadCompanies() {
           location.assign(url);
         } catch (error) {
           meta.textContent = error.message;
+          meta.classList.add("error");
           action.disabled = false;
         }
       });
     } else {
-      action = document.createElement("span");
-      action.className = "company-waiting";
-      action.textContent = company.memberStatus === "suspended" ? "Accès suspendu" : company.status === "provisioning" ? "En préparation" : "Accès fermé";
+      const preparing = company.memberStatus !== "suspended" && company.status === "provisioning";
+      action = tag(company.memberStatus === "suspended" ? "Accès suspendu" : preparing ? "En préparation" : "Accès fermé", preparing ? "warn" : "danger");
+      action.classList.add("company-waiting");
+      action.prepend(icon(preparing ? "clock" : "lock"));
     }
-    item.append(name, action, meta);
+    item.append(mark("company-avatar", initials(company.tradeName)), name, action, meta);
     if (company.canManage) {
       const team = document.createElement("button");
       team.type = "button";
       team.className = "company-team";
-      team.textContent = "Gérer l'équipe";
+      team.append(icon("users"), "Gérer l'équipe");
       team.setAttribute("aria-label", `Gérer l'équipe de ${company.tradeName}`);
       team.addEventListener("click", () => {
         location.hash = `#/equipe?entreprise=${encodeURIComponent(company.slug)}`;
@@ -195,12 +253,15 @@ async function loadCompanies() {
       const offer = document.createElement("button");
       offer.type = "button";
       offer.className = "company-team";
-      offer.textContent = "Offre et facturation";
+      offer.append(icon("card"), "Offre et facturation");
       offer.setAttribute("aria-label", `Offre de ${company.tradeName}`);
       offer.addEventListener("click", () => {
         location.hash = `#/offre?entreprise=${encodeURIComponent(company.slug)}`;
       });
-      item.append(team, offer);
+      const links = document.createElement("div");
+      links.className = "company-links";
+      links.append(team, offer);
+      item.append(links);
     }
     return item;
   }));
@@ -342,7 +403,10 @@ function personRow(member, data) {
   const meta = document.createElement("span");
   meta.className = "person-meta";
   meta.textContent = [member.email, member.roleLabel, member.status === "suspended" ? member.statusLabel : null].filter(Boolean).join(" · ");
-  item.append(name, meta);
+  const text = document.createElement("div");
+  text.className = "person-text";
+  text.append(name, meta);
+  item.append(mark("person-avatar", initials(member.name)), text);
   if (!member.changeable && !member.transferable) {
     return item;
   }
@@ -403,7 +467,12 @@ function invitationRow(invitation) {
     actionButton("Renvoyer", () => teamAction(`${base}/resend`, {}, () => `Nouveau lien envoyé à ${invitation.email} ; l'ancien ne fonctionne plus.`)),
     actionButton("Annuler", () => teamAction(`${base}/cancel`, {}, () => `Invitation de ${invitation.email} annulée.`), true)
   );
-  item.append(name, meta, actions);
+  const text = document.createElement("div");
+  text.className = "person-text";
+  text.append(name, meta);
+  const sign = mark("person-avatar", icon("mail"));
+  sign.dataset.kind = "invitation";
+  item.append(sign, text, actions);
   return item;
 }
 
@@ -519,13 +588,16 @@ function row(title, lines, actions = []) {
   const name = document.createElement("span");
   name.className = "person-name";
   name.textContent = title;
-  item.append(name);
+  const text = document.createElement("div");
+  text.className = "person-text";
+  text.append(name);
   for (const line of lines.filter(Boolean)) {
     const meta = document.createElement("span");
     meta.className = "person-meta";
     meta.textContent = line;
-    item.append(meta);
+    text.append(meta);
   }
+  item.append(text);
   if (actions.length > 0) {
     const box = document.createElement("div");
     box.className = "person-actions";
@@ -817,7 +889,6 @@ async function render() {
       return;
     }
     document.querySelector("[data-hello]").textContent = `Bonjour ${account.name}`;
-    document.querySelector("[data-account-email]").textContent = account.email;
     show("accueil");
     await loadCompanies().catch(() => {
       document.querySelector("[data-companies-empty]").textContent = "Impossible de charger vos entreprises. Rechargez la page.";

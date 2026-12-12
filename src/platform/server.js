@@ -24,17 +24,25 @@ const FRONTEND_DIR = join(dirname(fileURLToPath(import.meta.url)), "frontend");
 export const SESSION_COOKIE = "portal_session";
 const SESSION_MAX_AGE = 30 * 24 * 3600;
 
+// The fonts are the cockpit's own files (npm run vendor copies them into
+// src/frontend/fonts): the portal serves them itself, so that none of its
+// pages calls another site.
+const FONTS_DIR = join(FRONTEND_DIR, "..", "..", "frontend", "fonts");
+const font = (file) => ({ file, dir: FONTS_DIR, type: "font/woff2", cache: "public, max-age=2592000" });
 const PAGES = Object.freeze({
   "/": { file: "index.html", type: "text/html; charset=utf-8" },
   "/portail.css": { file: "portail.css", type: "text/css; charset=utf-8" },
-  "/portail.js": { file: "portail.js", type: "text/javascript; charset=utf-8" }
+  "/portail.js": { file: "portail.js", type: "text/javascript; charset=utf-8" },
+  "/fonts/inter-latin.woff2": font("inter-latin.woff2"),
+  "/fonts/inter-latin-ext.woff2": font("inter-latin-ext.woff2"),
+  "/fonts/noto-sans-arabic.woff2": font("noto-sans-arabic.woff2")
 });
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self'",
-  "style-src 'self' https://fonts.googleapis.com",
-  "font-src https://fonts.gstatic.com",
+  "style-src 'self'",
+  "font-src 'self'",
   "img-src 'self' data:",
   "connect-src 'self'",
   "frame-ancestors 'none'",
@@ -162,7 +170,7 @@ export function buildPlatform({
     app.get("/health", async () => ({ status: "ok", service: "portail" }));
 
     for (const [path, page] of Object.entries(PAGES)) {
-      app.get(path, async (_request, reply) => reply.type(page.type).header("Cache-Control", "no-cache").send(await readFile(join(FRONTEND_DIR, page.file))));
+      app.get(path, async (_request, reply) => reply.type(page.type).header("Cache-Control", page.cache ?? "no-cache").send(await readFile(join(page.dir ?? FRONTEND_DIR, page.file))));
     }
 
     app.post("/api/auth/signup", async (request) => accounts.signUp(body(request)));

@@ -13,6 +13,8 @@ import { fileURLToPath } from "node:url";
 // - src/frontend/vendor/  Chart.js (the dashboard's charts)
 // - the icon sprite of index.html, rebuilt from Lucide: one <symbol> per name
 //   of ICONS below. To add an icon, add its line and run the script.
+// - the portal's own small sprite (src/platform/frontend/index.html), from
+//   PORTAL_ICONS. The portal serves the same font files (platform/server.js).
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const modules = join(root, "node_modules");
@@ -50,17 +52,23 @@ export const ICONS = Object.freeze({
   lock: "lock", help: "circle-help", home: "house", truck: "truck", coins: "coins", palette: "palette"
 });
 
-async function sprite() {
+// The portal's name for an icon → its name in Lucide.
+export const PORTAL_ICONS = Object.freeze({
+  building: "building-2", users: "users", shield: "shield-check", logout: "log-out", plus: "plus", back: "arrow-left",
+  mail: "mail", settings: "settings", open: "arrow-up-right", card: "credit-card", clock: "clock", lock: "lock"
+});
+
+async function sprite(icons = ICONS, prefix = "i", indent = "        ") {
   const symbols = [];
   const missing = [];
-  for (const [name, lucide] of Object.entries(ICONS)) {
+  for (const [name, lucide] of Object.entries(icons)) {
     const svg = await readFile(join(modules, "lucide-static", "icons", `${lucide}.svg`), "utf8").catch(() => null);
     if (svg === null) {
       missing.push(`${name} → ${lucide}`);
       continue;
     }
     const inner = svg.replace(/<!--[\s\S]*?-->/g, "").replace(/^[\s\S]*?<svg[^>]*>/, "").replace(/<\/svg>\s*$/, "").replace(/\s*\n\s*/g, "").trim();
-    symbols.push(`        <symbol id="i-${name}" viewBox="0 0 24 24">${inner}</symbol>`);
+    symbols.push(`${indent}<symbol id="${prefix}-${name}" viewBox="0 0 24 24">${inner}</symbol>`);
   }
   if (missing.length > 0) {
     throw new Error(`Icônes introuvables dans lucide-static : ${missing.join(", ")}`);
@@ -81,4 +89,13 @@ if (!block.test(html)) {
 }
 const symbols = await sprite();
 await writeFile(page, html.replace(block, (_, open, close) => `${open}${symbols}${close}`));
-console.log(`${COPIES.length} fichiers copiés, ${Object.keys(ICONS).length} icônes.`);
+
+const portalPage = join(root, "src", "platform", "frontend", "index.html");
+const portalHtml = await readFile(portalPage, "utf8");
+const portalBlock = /(<svg class="sprite" aria-hidden="true" focusable="false">\n)[\s\S]*?(\n\s*<\/svg>)/;
+if (!portalBlock.test(portalHtml)) {
+  throw new Error("Le bloc d'icônes du portail est introuvable.");
+}
+const portalSymbols = await sprite(PORTAL_ICONS, "p", "      ");
+await writeFile(portalPage, portalHtml.replace(portalBlock, (_, open, close) => `${open}${portalSymbols}${close}`));
+console.log(`${COPIES.length} fichiers copiés, ${Object.keys(ICONS).length} icônes pour le cockpit, ${Object.keys(PORTAL_ICONS).length} pour le portail.`);

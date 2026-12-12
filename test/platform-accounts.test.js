@@ -183,3 +183,43 @@ test("the pages are served with the protections, the API never cached", async ()
   assert.equal(api.headers["cache-control"], "no-store");
   assert.equal(api.json().mail, "test");
 });
+
+test("the portal serves its own fonts and icons: its pages name no other site and its policy allows none", async () => {
+  const context = setUp();
+  const get = (url) => context.app.inject({ method: "GET", url });
+  const policy = (await get("/")).headers["content-security-policy"];
+  assert.match(policy, /style-src 'self'(;|$)/);
+  assert.match(policy, /font-src 'self'(;|$)/);
+  assert.doesNotMatch(policy, /https?:/, "no outside host is allowed to give the page anything");
+
+  const font = await get("/fonts/inter-latin.woff2");
+  assert.equal(font.statusCode, 200);
+  assert.equal(font.headers["content-type"], "font/woff2");
+  assert.equal(font.rawPayload.subarray(0, 4).toString("latin1"), "wOF2");
+  assert.match(font.headers["cache-control"], /max-age=\d{6,}/);
+  for (const name of ["inter-latin-ext.woff2", "noto-sans-arabic.woff2"]) {
+    assert.equal((await get(`/fonts/${name}`)).statusCode, 200, name);
+  }
+  // Only the listed files: nothing else of the folder, nothing above it.
+  for (const url of ["/fonts/LICENSE-inter.txt", "/fonts/..%2Fportail.js", "/fonts/%2e%2e%2f%2e%2e%2fpackage.json"]) {
+    const refused = await get(url);
+    assert.ok(refused.statusCode === 404 || refused.statusCode === 400, `${url} → ${refused.statusCode}`);
+  }
+
+  const [page, sheet, script] = await Promise.all(["/", "/portail.css", "/portail.js"].map(async (url) => (await get(url)).payload));
+  for (const text of [page, sheet, script]) {
+    assert.doesNotMatch(text, /fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com/);
+  }
+  assert.match(sheet, /url\("\/fonts\/inter-latin\.woff2"\)/, "the stylesheet names the portal's own font");
+  // The policy refuses a style written in the page itself: none may be there.
+  assert.doesNotMatch(page, /\sstyle="|<style[\s>]/);
+
+  // Each icon a page or the script names is drawn in the page's own set.
+  const drawn = new Set([...page.matchAll(/<symbol id="p-([a-z0-9-]+)"/g)].map((match) => match[1]));
+  const used = new Set([
+    ...[...page.matchAll(/href="#p-([a-z0-9-]+)"/g)].map((match) => match[1]),
+    ...[...script.matchAll(/\bicon\(([^)]*)\)/g)].flatMap((call) => [...call[1].matchAll(/"([a-z0-9-]+)"/g)].map((match) => match[1]))
+  ]);
+  assert.ok(used.size >= 8, "the icons named in the script are read too");
+  assert.deepEqual([...used].filter((name) => !drawn.has(name)), []);
+});

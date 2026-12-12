@@ -3,248 +3,314 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f2eee6" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#121110" media="(prefers-color-scheme: dark)">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#f4f6f3" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0a0e0d" media="(prefers-color-scheme: dark)">
     <title>Portail</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=DM+Sans:opsz,wght@9..40,400..700&display=swap">
+    <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/portail.css">
     <script src="/portail.js" defer></script>
   </head>
   <body>
-    <main class="shell">
-      <header class="brand">
-        <span class="brand-mark" aria-hidden="true">E</span>
-        <span class="brand-name" data-platform-name>ERP intelligent</span>
+    <!-- The portal's icons (Lucide, ISC licence), drawn once and used by name. -->
+    <svg class="sprite" aria-hidden="true" focusable="false">
+      <symbol id="p-building" viewBox="0 0 24 24"><path d="M10 12h4" /><path d="M10 8h4" /><path d="M14 21v-3a2 2 0 0 0-4 0v3" /><path d="M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2" /><path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16" /></symbol>
+      <symbol id="p-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><path d="M16 3.128a4 4 0 0 1 0 7.744" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><circle cx="9" cy="7" r="4" /></symbol>
+      <symbol id="p-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" /></symbol>
+      <symbol id="p-logout" viewBox="0 0 24 24"><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /></symbol>
+      <symbol id="p-plus" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></symbol>
+      <symbol id="p-back" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></symbol>
+      <symbol id="p-mail" viewBox="0 0 24 24"><path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7" /><rect x="2" y="4" width="20" height="16" rx="2" /></symbol>
+      <symbol id="p-settings" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></symbol>
+      <symbol id="p-open" viewBox="0 0 24 24"><path d="M7 7h10v10" /><path d="M7 17 17 7" /></symbol>
+      <symbol id="p-card" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="5" rx="2" /><line x1="2" x2="22" y1="10" y2="10" /><path d="M6 14h2" /></symbol>
+      <symbol id="p-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></symbol>
+      <symbol id="p-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></symbol>
+    </svg>
+
+    <div class="page">
+      <!-- Beside the sign-in pages on a wide screen: what the portal is for. -->
+      <aside class="hero" aria-label="Présentation">
+        <div class="hero-brand">
+          <span class="brand-mark" aria-hidden="true">E</span>
+          <span data-platform-name>ERP intelligent</span>
+        </div>
+        <div>
+          <p class="hero-title">Toutes vos entreprises, un seul accès.</p>
+          <ul class="hero-points">
+            <li><span aria-hidden="true"><svg class="i"><use href="#p-building"/></svg></span>Un cockpit par entreprise, ouvert d'ici en un clic</li>
+            <li><span aria-hidden="true"><svg class="i"><use href="#p-users"/></svg></span>Votre équipe invitée par e-mail, chacun avec son rôle</li>
+            <li><span aria-hidden="true"><svg class="i"><use href="#p-shield"/></svg></span>Les données de chaque entreprise restent dans son espace</li>
+          </ul>
+        </div>
+        <p class="hero-foot">Le support de la plateforme n'entre dans un cockpit que si sa direction l'ouvre, en lecture seule.</p>
+      </aside>
+
+      <!-- Above the signed-in pages: the platform, the person, the way out. -->
+      <header class="topbar">
+        <a class="brand" href="#/accueil">
+          <span class="brand-mark" aria-hidden="true">E</span>
+          <span class="brand-name" data-platform-name>ERP intelligent</span>
+        </a>
+        <div class="account">
+          <span class="account-avatar" data-account-initials aria-hidden="true"></span>
+          <span class="account-text">
+            <strong data-account-name></strong>
+            <small data-account-email></small>
+          </span>
+          <button type="button" class="ghost" data-logout><svg class="i" aria-hidden="true"><use href="#p-logout"/></svg><span>Se déconnecter</span></button>
+        </div>
       </header>
 
-      <section class="card" data-view="connexion" hidden>
-        <h1>Connexion</h1>
-        <p class="lead">Un seul compte pour toutes vos entreprises.</p>
-        <form data-form="login" novalidate>
-          <label for="login-email">E-mail</label>
-          <input id="login-email" name="email" type="email" autocomplete="username" required>
-          <label for="login-password">Mot de passe</label>
-          <input id="login-password" name="password" type="password" autocomplete="current-password" required>
-          <p class="message" role="alert" data-message></p>
-          <button type="submit">Se connecter</button>
-          <button type="button" class="link" data-resend hidden>Renvoyer le lien de confirmation</button>
-        </form>
-        <nav class="links">
-          <a href="#/oubli">Mot de passe oublié ?</a>
-          <a href="#/inscription">Créer un compte</a>
-        </nav>
-      </section>
+      <main class="shell">
+        <header class="brand brand-solo">
+          <span class="brand-mark" aria-hidden="true">E</span>
+          <span class="brand-name" data-platform-name>ERP intelligent</span>
+        </header>
 
-      <section class="card" data-view="inscription" hidden>
-        <h1>Créer un compte</h1>
-        <p class="lead">Votre compte personnel. Vous créerez ou rejoindrez une entreprise ensuite.</p>
-        <form data-form="signup" novalidate>
-          <label for="signup-name">Nom et prénom</label>
-          <input id="signup-name" name="name" autocomplete="name" maxlength="120" required>
-          <label for="signup-email">E-mail</label>
-          <input id="signup-email" name="email" type="email" autocomplete="email" required>
-          <label for="signup-password">Mot de passe</label>
-          <input id="signup-password" name="password" type="password" autocomplete="new-password" required>
-          <p class="hint" data-password-hint>Au moins 10 caractères.</p>
-          <p class="message" role="alert" data-message></p>
-          <button type="submit">Créer mon compte</button>
-        </form>
-        <nav class="links"><a href="#/connexion">J'ai déjà un compte</a></nav>
-      </section>
+        <section class="card" data-kind="auth" data-view="connexion" hidden>
+          <h1>Connexion</h1>
+          <p class="lead">Un seul compte pour toutes vos entreprises.</p>
+          <form data-form="login" novalidate>
+            <label for="login-email">E-mail</label>
+            <input id="login-email" name="email" type="email" autocomplete="username" required>
+            <label for="login-password">Mot de passe</label>
+            <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+            <p class="message" role="alert" data-message></p>
+            <button type="submit">Se connecter</button>
+            <button type="button" class="link" data-resend hidden>Renvoyer le lien de confirmation</button>
+          </form>
+          <nav class="links">
+            <a href="#/oubli">Mot de passe oublié ?</a>
+            <a href="#/inscription">Créer un compte</a>
+          </nav>
+        </section>
 
-      <section class="card" data-view="envoye" hidden>
-        <h1>Vérifiez votre boîte e-mail</h1>
-        <p class="lead" data-sent-text>Si l'adresse est correcte, un lien vient de vous être envoyé.</p>
-        <nav class="links"><a href="#/connexion">Retour à la connexion</a></nav>
-      </section>
+        <section class="card" data-kind="auth" data-view="inscription" hidden>
+          <h1>Créer un compte</h1>
+          <p class="lead">Votre compte personnel. Vous créerez ou rejoindrez une entreprise ensuite.</p>
+          <form data-form="signup" novalidate>
+            <label for="signup-name">Nom et prénom</label>
+            <input id="signup-name" name="name" autocomplete="name" maxlength="120" required>
+            <label for="signup-email">E-mail</label>
+            <input id="signup-email" name="email" type="email" autocomplete="email" required>
+            <label for="signup-password">Mot de passe</label>
+            <input id="signup-password" name="password" type="password" autocomplete="new-password" required>
+            <p class="hint" data-password-hint>Au moins 10 caractères.</p>
+            <p class="message" role="alert" data-message></p>
+            <button type="submit">Créer mon compte</button>
+          </form>
+          <nav class="links"><a href="#/connexion">J'ai déjà un compte</a></nav>
+        </section>
 
-      <section class="card" data-view="verifier" hidden>
-        <h1>Confirmation de l'adresse</h1>
-        <p class="lead" role="status" data-verify-text>Vérification en cours…</p>
-        <nav class="links"><a href="#/connexion">Se connecter</a></nav>
-      </section>
+        <section class="card" data-kind="auth" data-view="envoye" hidden>
+          <span class="card-icon" aria-hidden="true"><svg class="i"><use href="#p-mail"/></svg></span>
+          <h1>Vérifiez votre boîte e-mail</h1>
+          <p class="lead" data-sent-text>Si l'adresse est correcte, un lien vient de vous être envoyé.</p>
+          <nav class="links"><a href="#/connexion">Retour à la connexion</a></nav>
+        </section>
 
-      <section class="card" data-view="oubli" hidden>
-        <h1>Mot de passe oublié</h1>
-        <p class="lead">Indiquez votre e-mail : vous recevrez un lien pour en choisir un nouveau.</p>
-        <form data-form="forgot" novalidate>
-          <label for="forgot-email">E-mail</label>
-          <input id="forgot-email" name="email" type="email" autocomplete="email" required>
-          <p class="message" role="alert" data-message></p>
-          <button type="submit">Recevoir le lien</button>
-        </form>
-        <nav class="links"><a href="#/connexion">Retour à la connexion</a></nav>
-      </section>
+        <section class="card" data-kind="auth" data-view="verifier" hidden>
+          <span class="card-icon" aria-hidden="true"><svg class="i"><use href="#p-shield"/></svg></span>
+          <h1>Confirmation de l'adresse</h1>
+          <p class="lead" role="status" data-verify-text>Vérification en cours…</p>
+          <nav class="links"><a href="#/connexion">Se connecter</a></nav>
+        </section>
 
-      <section class="card" data-view="nouveau-mot-de-passe" hidden>
-        <h1>Nouveau mot de passe</h1>
-        <p class="lead">Toutes vos sessions ouvertes seront fermées.</p>
-        <form data-form="reset" novalidate>
-          <label for="reset-password">Nouveau mot de passe</label>
-          <input id="reset-password" name="password" type="password" autocomplete="new-password" required>
-          <label for="reset-confirm">Confirmez-le</label>
-          <input id="reset-confirm" name="confirm" type="password" autocomplete="new-password" required>
-          <p class="hint" data-password-hint>Au moins 10 caractères.</p>
-          <p class="message" role="alert" data-message></p>
-          <button type="submit">Enregistrer</button>
-        </form>
-      </section>
+        <section class="card" data-kind="auth" data-view="oubli" hidden>
+          <h1>Mot de passe oublié</h1>
+          <p class="lead">Indiquez votre e-mail : vous recevrez un lien pour en choisir un nouveau.</p>
+          <form data-form="forgot" novalidate>
+            <label for="forgot-email">E-mail</label>
+            <input id="forgot-email" name="email" type="email" autocomplete="email" required>
+            <p class="message" role="alert" data-message></p>
+            <button type="submit">Recevoir le lien</button>
+          </form>
+          <nav class="links"><a href="#/connexion">Retour à la connexion</a></nav>
+        </section>
 
-      <section class="card" data-view="accueil" hidden>
-        <h1 data-hello>Bonjour</h1>
-        <p class="lead" data-account-email></p>
-        <h2 class="section-title">Mes entreprises</h2>
-        <ul class="companies" data-companies aria-live="polite"></ul>
-        <p class="empty" data-companies-empty hidden>Vous n'êtes membre d'aucune entreprise pour l'instant. Créez la vôtre, ou demandez à son responsable de vous inviter.</p>
-        <button type="button" class="secondary" data-new-company>Créer une entreprise</button>
-        <p class="links" data-admin-link hidden><a href="#/admin">Administration de la plateforme</a></p>
+        <section class="card" data-kind="auth" data-view="nouveau-mot-de-passe" hidden>
+          <h1>Nouveau mot de passe</h1>
+          <p class="lead">Toutes vos sessions ouvertes seront fermées.</p>
+          <form data-form="reset" novalidate>
+            <label for="reset-password">Nouveau mot de passe</label>
+            <input id="reset-password" name="password" type="password" autocomplete="new-password" required>
+            <label for="reset-confirm">Confirmez-le</label>
+            <input id="reset-confirm" name="confirm" type="password" autocomplete="new-password" required>
+            <p class="hint" data-password-hint>Au moins 10 caractères.</p>
+            <p class="message" role="alert" data-message></p>
+            <button type="submit">Enregistrer</button>
+          </form>
+        </section>
 
-        <form class="company-form" data-form="company" novalidate hidden>
-          <h2>Nouvelle entreprise</h2>
-          <p class="hint">Vous en serez le propriétaire. Son espace se prépare en une minute environ ; le reste se complétera ensuite dans son espace.</p>
-          <label for="company-legal">Raison sociale</label>
-          <input id="company-legal" name="legalName" maxlength="160" required>
-          <label for="company-trade">Nom commercial <span class="optional">(si différent)</span></label>
-          <input id="company-trade" name="tradeName" maxlength="160">
-          <label for="company-country">Pays</label>
-          <select id="company-country" name="country" data-choices="countries" required></select>
-          <label for="company-sector">Secteur</label>
-          <select id="company-sector" name="sector" data-choices="sectors" required>
-            <option value="">Choisissez…</option>
-          </select>
-          <label for="company-email">E-mail de contact de l'entreprise</label>
-          <input id="company-email" name="contactEmail" type="email" autocomplete="email" required>
-          <label for="company-language">Langue de l'interface</label>
-          <select id="company-language" name="language" data-choices="languages"></select>
-          <fieldset class="offers" data-offers>
-            <legend>Offre</legend>
-          </fieldset>
-          <p class="message" role="alert" data-message></p>
-          <button type="submit">Créer l'entreprise</button>
-          <button type="button" class="link" data-cancel-company>Annuler</button>
-        </form>
+        <section class="card" data-kind="app" data-view="accueil" hidden>
+          <div class="page-head">
+            <div>
+              <h1 data-hello>Bonjour</h1>
+              <p class="lead">Vos entreprises, leur équipe et leur offre.</p>
+            </div>
+            <div class="page-actions">
+              <p class="links" data-admin-link hidden><a class="button secondary" href="#/admin"><svg class="i" aria-hidden="true"><use href="#p-settings"/></svg>Administration</a></p>
+              <button type="button" data-new-company><svg class="i" aria-hidden="true"><use href="#p-plus"/></svg>Créer une entreprise</button>
+            </div>
+          </div>
 
-        <button type="button" class="secondary" data-logout>Se déconnecter</button>
-      </section>
+          <form class="company-form" data-form="company" novalidate hidden>
+            <h2>Nouvelle entreprise</h2>
+            <p class="hint">Vous en serez le propriétaire. Son espace se prépare en une minute environ ; le reste se complétera ensuite dans son espace.</p>
+            <label for="company-legal">Raison sociale</label>
+            <input id="company-legal" name="legalName" maxlength="160" required>
+            <label for="company-trade">Nom commercial <span class="optional">(si différent)</span></label>
+            <input id="company-trade" name="tradeName" maxlength="160">
+            <label for="company-country">Pays</label>
+            <select id="company-country" name="country" data-choices="countries" required></select>
+            <label for="company-sector">Secteur</label>
+            <select id="company-sector" name="sector" data-choices="sectors" required>
+              <option value="">Choisissez…</option>
+            </select>
+            <label for="company-email">E-mail de contact de l'entreprise</label>
+            <input id="company-email" name="contactEmail" type="email" autocomplete="email" required>
+            <label for="company-language">Langue de l'interface</label>
+            <select id="company-language" name="language" data-choices="languages"></select>
+            <fieldset class="offers" data-offers>
+              <legend>Offre</legend>
+            </fieldset>
+            <p class="message" role="alert" data-message></p>
+            <div class="form-actions">
+              <button type="submit">Créer l'entreprise</button>
+              <button type="button" class="secondary" data-cancel-company>Annuler</button>
+            </div>
+          </form>
 
-      <section class="card" data-view="invitation" hidden>
-        <h1>Invitation</h1>
-        <p class="lead" role="status" data-invitation-text>Lecture de l'invitation…</p>
-        <div class="actions" data-invitation-signed-out hidden>
-          <a class="button" href="#/inscription" data-invitation-signup>Créer mon compte</a>
-          <a class="button secondary" href="#/connexion">J'ai déjà un compte</a>
-        </div>
-        <button type="button" data-invitation-accept hidden>Rejoindre l'entreprise</button>
-        <button type="button" class="secondary" data-invitation-switch hidden>Me connecter avec une autre adresse</button>
-        <p class="message" role="alert" data-invitation-message></p>
-        <nav class="links"><a href="#/accueil">Mes entreprises</a></nav>
-      </section>
+          <h2 class="section-title">Mes entreprises</h2>
+          <ul class="companies" data-companies aria-live="polite"></ul>
+          <p class="empty" data-companies-empty hidden>Vous n'êtes membre d'aucune entreprise pour l'instant. Créez la vôtre, ou demandez à son responsable de vous inviter.</p>
+        </section>
 
-      <section class="card" data-view="equipe" hidden>
-        <nav class="links back"><a href="#/accueil">← Mes entreprises</a></nav>
-        <h1 data-team-title>Équipe</h1>
-        <p class="lead" data-team-seats></p>
-        <p class="message" role="alert" data-team-message></p>
+        <section class="card" data-kind="auth" data-view="invitation" hidden>
+          <span class="card-icon" aria-hidden="true"><svg class="i"><use href="#p-mail"/></svg></span>
+          <h1>Invitation</h1>
+          <p class="lead" role="status" data-invitation-text>Lecture de l'invitation…</p>
+          <div class="actions" data-invitation-signed-out hidden>
+            <a class="button" href="#/inscription" data-invitation-signup>Créer mon compte</a>
+            <a class="button secondary" href="#/connexion">J'ai déjà un compte</a>
+          </div>
+          <button type="button" data-invitation-accept hidden>Rejoindre l'entreprise</button>
+          <button type="button" class="secondary" data-invitation-switch hidden>Me connecter avec une autre adresse</button>
+          <p class="message" role="alert" data-invitation-message></p>
+          <nav class="links"><a href="#/accueil">Mes entreprises</a></nav>
+        </section>
 
-        <h2 class="section-title">Membres</h2>
-        <ul class="people" data-team-members aria-live="polite"></ul>
+        <section class="card" data-kind="app" data-view="equipe" hidden>
+          <nav class="links back"><a href="#/accueil"><svg class="i" aria-hidden="true"><use href="#p-back"/></svg>Mes entreprises</a></nav>
+          <h1 data-team-title>Équipe</h1>
+          <p class="lead" data-team-seats></p>
+          <p class="message" role="alert" data-team-message></p>
 
-        <h2 class="section-title">Invitations en attente</h2>
-        <ul class="people" data-team-invitations aria-live="polite"></ul>
-        <p class="empty" data-team-invitations-empty hidden>Aucune invitation en attente.</p>
+          <h2 class="section-title">Membres</h2>
+          <ul class="people" data-team-members aria-live="polite"></ul>
 
-        <form class="company-form" data-form="invite" novalidate>
-          <h2>Inviter une personne</h2>
-          <p class="hint">Elle reçoit un lien valable 7 jours et rejoint l'entreprise avec cette adresse e-mail.</p>
-          <label for="invite-email">E-mail</label>
-          <input id="invite-email" name="email" type="email" autocomplete="off" required>
-          <label for="invite-role">Rôle</label>
-          <select id="invite-role" name="role" data-team-roles required></select>
-          <p class="message" role="alert" data-message></p>
-          <button type="submit">Envoyer l'invitation</button>
-        </form>
-      </section>
+          <h2 class="section-title">Invitations en attente</h2>
+          <ul class="people" data-team-invitations aria-live="polite"></ul>
+          <p class="empty" data-team-invitations-empty hidden>Aucune invitation en attente.</p>
 
-      <section class="card" data-view="offre" hidden>
-        <nav class="links back"><a href="#/accueil">← Mes entreprises</a></nav>
-        <h1 data-offer-title>Offre</h1>
-        <p class="lead" data-offer-status></p>
-        <p class="hint" data-offer-explanation></p>
-        <p class="message" role="alert" data-offer-message></p>
+          <form class="company-form" data-form="invite" novalidate>
+            <h2>Inviter une personne</h2>
+            <p class="hint">Elle reçoit un lien valable 7 jours et rejoint l'entreprise avec cette adresse e-mail.</p>
+            <label for="invite-email">E-mail</label>
+            <input id="invite-email" name="email" type="email" autocomplete="off" required>
+            <label for="invite-role">Rôle</label>
+            <select id="invite-role" name="role" data-team-roles required></select>
+            <p class="message" role="alert" data-message></p>
+            <div class="form-actions">
+              <button type="submit">Envoyer l'invitation</button>
+            </div>
+          </form>
+        </section>
 
-        <h2 class="section-title">Ce que comprend l'offre</h2>
-        <ul class="people" data-offer-current aria-live="polite"></ul>
-        <p class="hint">La consommation de l'IA du mois (coût, par agent, budget restant) se lit dans le cockpit de l'entreprise, vue Équipe IA. Aucun dépassement n'est facturé sans règle acceptée d'abord.</p>
+        <section class="card" data-kind="app" data-view="offre" hidden>
+          <nav class="links back"><a href="#/accueil"><svg class="i" aria-hidden="true"><use href="#p-back"/></svg>Mes entreprises</a></nav>
+          <h1 data-offer-title>Offre</h1>
+          <p class="lead" data-offer-status></p>
+          <p class="hint" data-offer-explanation></p>
+          <p class="message" role="alert" data-offer-message></p>
 
-        <h2 class="section-title">Changer d'offre</h2>
-        <p class="hint">Vous changez d'offre vous-même : une offre plus haute s'applique tout de suite, la différence du mois au prorata des jours sur votre prochaine facture ; une offre plus basse s'applique tout de suite aussi, son prix à partir de la prochaine facture. Les données sont gardées ; si la nouvelle offre a moins de places, il faudra suspendre ou retirer des accès.</p>
-        <ul class="people" data-offer-others aria-live="polite"></ul>
-        <ul class="people" data-offer-requests aria-live="polite"></ul>
+          <h2 class="section-title">Ce que comprend l'offre</h2>
+          <ul class="people" data-offer-current aria-live="polite"></ul>
+          <p class="hint">La consommation de l'IA du mois (coût, par agent, budget restant) se lit dans le cockpit de l'entreprise, vue Équipe IA. Aucun dépassement n'est facturé sans règle acceptée d'abord.</p>
 
-        <h2 class="section-title">Accès du support</h2>
-        <p class="hint">Le support de la plateforme n'entre dans votre cockpit que si vous l'ouvrez ici : pour quelques heures, en lecture seule, avec la raison. Chaque ouverture, chaque fermeture et chaque entrée sont notées au journal. Vous pouvez le fermer à tout moment.</p>
-        <p class="lead" data-support-status></p>
-        <form class="company-form" data-form="support" novalidate>
-          <label for="support-hours">Durée (heures, 72 au plus)</label>
-          <input id="support-hours" name="hours" inputmode="numeric" value="4">
-          <label for="support-reason">Raison</label>
-          <input id="support-reason" name="reason" maxlength="300" placeholder="Ex. : vérifier une facture qui ne s'affiche pas">
-          <p class="message" role="alert" data-message></p>
-          <button type="submit">Ouvrir l'accès au support</button>
-          <button type="button" class="secondary" data-support-revoke hidden>Fermer l'accès maintenant</button>
-        </form>
-      </section>
+          <h2 class="section-title">Changer d'offre</h2>
+          <p class="hint">Vous changez d'offre vous-même : une offre plus haute s'applique tout de suite, la différence du mois au prorata des jours sur votre prochaine facture ; une offre plus basse s'applique tout de suite aussi, son prix à partir de la prochaine facture. Les données sont gardées ; si la nouvelle offre a moins de places, il faudra suspendre ou retirer des accès.</p>
+          <ul class="people" data-offer-others aria-live="polite"></ul>
+          <ul class="people" data-offer-requests aria-live="polite"></ul>
 
-      <section class="card" data-view="admin" hidden>
-        <nav class="links back"><a href="#/accueil">← Mes entreprises</a></nav>
-        <h1>Administration de la plateforme</h1>
-        <p class="lead">Les entreprises clientes et les offres. Chaque changement est noté au journal du portail.</p>
-        <p class="message" role="alert" data-admin-message></p>
+          <h2 class="section-title">Accès du support</h2>
+          <p class="hint">Le support de la plateforme n'entre dans votre cockpit que si vous l'ouvrez ici : pour quelques heures, en lecture seule, avec la raison. Chaque ouverture, chaque fermeture et chaque entrée sont notées au journal. Vous pouvez le fermer à tout moment.</p>
+          <p class="lead" data-support-status></p>
+          <form class="company-form" data-form="support" novalidate>
+            <label for="support-hours">Durée (heures, 72 au plus)</label>
+            <input id="support-hours" name="hours" inputmode="numeric" value="4">
+            <label for="support-reason">Raison</label>
+            <input id="support-reason" name="reason" maxlength="300" placeholder="Ex. : vérifier une facture qui ne s'affiche pas">
+            <p class="message" role="alert" data-message></p>
+            <div class="form-actions">
+              <button type="submit">Ouvrir l'accès au support</button>
+              <button type="button" class="secondary" data-support-revoke hidden>Fermer l'accès maintenant</button>
+            </div>
+          </form>
+        </section>
 
-        <h2 class="section-title">Demandes de changement d'offre</h2>
-        <ul class="people" data-admin-requests aria-live="polite"></ul>
-        <p class="empty" data-admin-requests-empty hidden>Aucune demande.</p>
+        <section class="card" data-kind="app" data-view="admin" hidden>
+          <nav class="links back"><a href="#/accueil"><svg class="i" aria-hidden="true"><use href="#p-back"/></svg>Mes entreprises</a></nav>
+          <h1>Administration de la plateforme</h1>
+          <p class="lead">Les entreprises clientes et les offres. Chaque changement est noté au journal du portail.</p>
+          <p class="message" role="alert" data-admin-message></p>
 
-        <h2 class="section-title">Travaux en attente ou en échec</h2>
-        <ul class="people" data-admin-jobs aria-live="polite"></ul>
-        <p class="empty" data-admin-jobs-empty hidden>Aucun travail en attente.</p>
+          <h2 class="section-title">Demandes de changement d'offre</h2>
+          <ul class="people" data-admin-requests aria-live="polite"></ul>
+          <p class="empty" data-admin-requests-empty hidden>Aucune demande.</p>
 
-        <h2 class="section-title">Entreprises</h2>
-        <ul class="people" data-admin-companies aria-live="polite"></ul>
+          <h2 class="section-title">Travaux en attente ou en échec</h2>
+          <ul class="people" data-admin-jobs aria-live="polite"></ul>
+          <p class="empty" data-admin-jobs-empty hidden>Aucun travail en attente.</p>
 
-        <h2 class="section-title">Offres</h2>
-        <ul class="people" data-admin-offers aria-live="polite"></ul>
-        <form class="company-form" data-form="offer" novalidate>
-          <h2>Créer ou modifier une offre</h2>
-          <p class="hint">Un champ de limite vide : sans limite. Une modification vaut pour les entreprises qui reçoivent l'offre ensuite ; une entreprise déjà sur l'offre garde ses limites jusqu'à un changement d'offre.</p>
-          <label for="offer-id">Identifiant</label>
-          <input id="offer-id" name="id" maxlength="30" pattern="[a-z][a-z0-9-]{1,29}" required>
-          <label for="offer-label">Nom</label>
-          <input id="offer-label" name="label" maxlength="60">
-          <label for="offer-agents">Agents</label>
-          <select id="offer-agents" name="agentScope" data-admin-scopes></select>
-          <label for="offer-price">Prix mensuel HT (DH)</label>
-          <input id="offer-price" name="priceMad" inputmode="numeric">
-          <label for="offer-users">Utilisateurs</label>
-          <input id="offer-users" name="maxUsers" inputmode="numeric">
-          <label for="offer-max-agents">Agents au plus</label>
-          <input id="offer-max-agents" name="maxAgents" inputmode="numeric">
-          <label for="offer-budget">Budget IA mensuel (dollars)</label>
-          <input id="offer-budget" name="aiBudgetUsd" inputmode="decimal">
-          <label for="offer-modules">Modules <small>commercial, production, finance, rh, marketing, administratif ; vide : tous</small></label>
-          <input id="offer-modules" name="modules" maxlength="120" placeholder="tous">
-          <label for="offer-storage">Stockage (Mo)</label>
-          <input id="offer-storage" name="storageMb" inputmode="numeric">
-          <label for="offer-trial">Jours d'essai</label>
-          <input id="offer-trial" name="trialDays" inputmode="numeric">
-          <label for="offer-open">Proposée à la création</label>
-          <select id="offer-open" name="open"><option value="oui">Oui</option><option value="non">Non</option></select>
-          <p class="message" role="alert" data-message></p>
-          <button type="submit">Enregistrer l'offre</button>
-        </form>
-      </section>
-    </main>
+          <h2 class="section-title">Entreprises</h2>
+          <ul class="people" data-admin-companies aria-live="polite"></ul>
+
+          <h2 class="section-title">Offres</h2>
+          <ul class="people" data-admin-offers aria-live="polite"></ul>
+          <form class="company-form" data-form="offer" novalidate>
+            <h2>Créer ou modifier une offre</h2>
+            <p class="hint">Un champ de limite vide : sans limite. Une modification vaut pour les entreprises qui reçoivent l'offre ensuite ; une entreprise déjà sur l'offre garde ses limites jusqu'à un changement d'offre.</p>
+            <label for="offer-id">Identifiant</label>
+            <input id="offer-id" name="id" maxlength="30" pattern="[a-z][a-z0-9-]{1,29}" required>
+            <label for="offer-label">Nom</label>
+            <input id="offer-label" name="label" maxlength="60">
+            <label for="offer-agents">Agents</label>
+            <select id="offer-agents" name="agentScope" data-admin-scopes></select>
+            <label for="offer-price">Prix mensuel HT (DH)</label>
+            <input id="offer-price" name="priceMad" inputmode="numeric">
+            <label for="offer-users">Utilisateurs</label>
+            <input id="offer-users" name="maxUsers" inputmode="numeric">
+            <label for="offer-max-agents">Agents au plus</label>
+            <input id="offer-max-agents" name="maxAgents" inputmode="numeric">
+            <label for="offer-budget">Budget IA mensuel (dollars)</label>
+            <input id="offer-budget" name="aiBudgetUsd" inputmode="decimal">
+            <label for="offer-modules">Modules <small>commercial, production, finance, rh, marketing, administratif ; vide : tous</small></label>
+            <input id="offer-modules" name="modules" maxlength="120" placeholder="tous">
+            <label for="offer-storage">Stockage (Mo)</label>
+            <input id="offer-storage" name="storageMb" inputmode="numeric">
+            <label for="offer-trial">Jours d'essai</label>
+            <input id="offer-trial" name="trialDays" inputmode="numeric">
+            <label for="offer-open">Proposée à la création</label>
+            <select id="offer-open" name="open"><option value="oui">Oui</option><option value="non">Non</option></select>
+            <p class="message" role="alert" data-message></p>
+            <div class="form-actions">
+              <button type="submit">Enregistrer l'offre</button>
+            </div>
+          </form>
+        </section>
+      </main>
+    </div>
   </body>
 </html>

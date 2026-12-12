@@ -2501,13 +2501,17 @@ mots-clés et le projet fonctionne entièrement hors ligne.
 
 ```text
 OPENAI_API_KEY="<la clé de l'entreprise, jamais commitée>"
-OPENAI_MODEL="gpt-5"
+OPENAI_MODEL="gpt-6.2-sol"
 OPENAI_REASONING_EFFORT="low"
 ```
 
-- `OPENAI_MODEL` : `gpt-5` par défaut.
-- `OPENAI_REASONING_EFFORT` : `minimal`, `low` (défaut), `medium` ou `high`, pour
-  les modèles qui raisonnent (GPT-5, série o). `low` ramène une réponse à deux
+- `OPENAI_MODEL` : `gpt-6.2-sol` par défaut. OpenAI retire ses modèles à des
+  dates qu'il annonce (`gpt-5` s'est arrêté le 11 décembre 2026) : quand le
+  Director répond « OpenAI a retiré le modèle configuré », mettre ici son
+  remplaçant (page « Deprecations » d'OpenAI), ajouter son tarif s'il manque
+  (`HKIDS_AI_PRICES`) et redémarrer.
+- `OPENAI_REASONING_EFFORT` : `low` (défaut), `medium` ou `high`, pour
+  les modèles qui raisonnent (GPT-6, série o). `low` ramène une réponse à deux
   agents d'environ 80 s à environ 30 s.
 - Temps de réponse constatés : quelques secondes pour un document, 20 à 75 s
   quand plusieurs agents travaillent.

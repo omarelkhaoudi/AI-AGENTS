@@ -93,7 +93,9 @@ import { join as joinPath } from "node:path";
 // The model only ever chooses and fills tools. Every figure is computed here and
 // every document is validated by the same rules as a document typed by hand.
 
-export const DEFAULT_AGENT_MODEL = "gpt-5";
+// OpenAI retires its models at dates it announces (gpt-5 on 11 December 2026):
+// the model is a setting, OPENAI_MODEL, and this is only where it starts.
+export const DEFAULT_AGENT_MODEL = "gpt-6.2-sol";
 const MAX_TOOL_ROUNDS = 6;
 const MAX_CONVERSATION_ITEMS = 60;
 
@@ -1324,14 +1326,19 @@ async function defaultClientFactory({ apiKey }) {
   return new OpenAI({ apiKey });
 }
 
-// GPT-5 and the o-series reason before answering; on these tasks a long
+// GPT-5, GPT-6 and the o-series reason before answering; on these tasks a long
 // reasoning only makes Hiba wait. OPENAI_REASONING_EFFORT overrides the level.
 const REASONING_EFFORT = ["minimal", "low", "medium", "high"].includes(process.env.OPENAI_REASONING_EFFORT)
   ? process.env.OPENAI_REASONING_EFFORT
   : "low";
 
-function withReasoning(payload) {
-  return /^(gpt-5|o\d)/.test(String(payload.model)) ? { ...payload, reasoning: { effort: REASONING_EFFORT } } : payload;
+// GPT-6 and the o-series refuse "minimal": they get "low", the lowest they take.
+export function withReasoning(payload, effort = REASONING_EFFORT) {
+  const model = String(payload.model);
+  if (!/^(gpt-[5-9]|o\d)/.test(model)) {
+    return payload;
+  }
+  return { ...payload, reasoning: { effort: effort === "minimal" && !model.startsWith("gpt-5") ? "low" : effort } };
 }
 
 // Every call to the model is counted for the agent that made it. Counting
@@ -1363,7 +1370,11 @@ async function callModel(client, payload) {
             : status === 403
               ? "Le compte OpenAI n'a pas accès à ce modèle ou à ce pays (code 403) : vérifiez OPENAI_MODEL et le compte OpenAI."
               : status === 404
-                ? "Le modèle OpenAI demandé n'existe pas pour ce compte (code 404) : vérifiez OPENAI_MODEL dans .env."
+                // OpenAI retires its models at a date it announces: the same
+                // code, another thing to do.
+                ? /deprecat/i.test(String(cause?.message ?? ""))
+                  ? "OpenAI a retiré le modèle configuré (code 404) : mettez un modèle en service dans OPENAI_MODEL (.env)."
+                  : "Le modèle OpenAI demandé n'existe pas pour ce compte (code 404) : vérifiez OPENAI_MODEL dans .env."
                 : status !== null && status >= 500
                   ? `OpenAI est en panne de son côté (code ${status}). Réessayez dans quelques minutes.`
                   // The status, when there is one, lets a photo of the screen say

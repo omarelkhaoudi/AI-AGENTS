@@ -235,8 +235,8 @@ appel réseau vers OpenAI n'a lieu.
 | Variable | Défaut | Obligatoire | Rôle |
 | --- | --- | --- | --- |
 | `OPENAI_API_KEY` | vide | **pour le Director IA** | **Secret.** Clé du compte OpenAI de l'entreprise. |
-| `OPENAI_MODEL` | `gpt-5` | non | Modèle du Director et des agents. |
-| `OPENAI_REASONING_EFFORT` | `low` | non | `minimal`, `low`, `medium`, `high` (modèles qui raisonnent). |
+| `OPENAI_MODEL` | `gpt-6.2-sol` | non | Modèle du Director et des agents. À changer quand OpenAI retire le modèle (`gpt-5` s'est arrêté le 11 décembre 2026). |
+| `OPENAI_REASONING_EFFORT` | `low` | non | `low`, `medium`, `high` (modèles qui raisonnent). |
 | `TWO_FACTOR_SECRET_KEY` | vide (secrets en clair) | recommandé en ligne | **Secret.** Clé de 32 octets (base64, ou 64 caractères hexadécimaux : `openssl rand -hex 32`) qui scelle en base le secret de l'application d'authentification de chaque compte. Les secrets déjà enregistrés sont scellés à leur première lecture. Une clé illisible empêche le démarrage ; une clé perdue oblige chaque personne à reconfigurer son application. À garder hors de la base, avec les sauvegardes. |
 | `OPENAI_STORE_RESPONSES` | vide (conservées) | non | `false` : les réponses du modèle ne sont pas conservées chez OpenAI pour l'application (`store: false`, raisonnement transmis chiffré). À essayer sur le serveur de test avant la production. |
 | `OPENAI_KEY_OWNER` | vide (clé du service) | non | `company` : la clé est propre à l'entreprise ; l'écran « Vos données, l'IA et les prestataires » le dit. Écrit par `scripts/tenant.sh` quand l'entreprise est créée avec `TENANT_OPENAI_API_KEY`. |
@@ -244,7 +244,7 @@ appel réseau vers OpenAI n'a lieu.
 | `HKIDS_AI_BUDGET_USD` | vide | non | Budget mensuel de l'IA, en dollars. Une alerte part à 80 % puis à 100 % (fil de l'équipe et WhatsApp de la direction), une fois chacune par mois. Vide : pas de budget, le coût reste suivi. |
 | `HKIDS_AI_BUDGET_STOP` | vide | non | `on` : le Director s'arrête quand le budget du mois est atteint, jusqu'au mois suivant ou jusqu'à ce que le budget soit relevé. Sinon il continue et l'alerte suffit. |
 | `HKIDS_USD_MAD` | vide | non | Taux dollar → dirham pour afficher aussi le coût en DH (par exemple `10`). Vide : en dollars seulement. |
-| `HKIDS_AI_PRICES` | vide | non | Tarifs à corriger ou à ajouter, en JSON : `{"gpt-5":[1.25,0.125,10]}` = dollars par million de jetons lus, lus en cache, écrits. Un modèle sans tarif est compté, jamais chiffré. |
+| `HKIDS_AI_PRICES` | vide | non | Tarifs à corriger ou à ajouter, en JSON : `{"gpt-6.2-sol":[2,0.1,10]}` = dollars par million de jetons lus, lus en cache, écrits. Un modèle sans tarif est compté, jamais chiffré. |
 | `DESSINATEUR_PYTHON` | `python` (Windows), `python3` | non | Python qui fait tourner le moteur du dessinateur méthodes (`dessinateur/`, avec `pip install -r dessinateur/requirements.txt`). Dans l'image Docker : `/opt/dessinateur/bin/python`. |
 | `HKIDS_CATALOGUE_PATH` | `data/catalogue-hkids.xlsx` | non | Catalogue produits lu par le Director. |
 | `HKIDS_PLANS_PATH` | `data/plans-director.json` | non | Où les plans d'action sont conservés. |
@@ -252,7 +252,7 @@ appel réseau vers OpenAI n'a lieu.
 | `LLM_PROVIDER` | `mock` | non | Fournisseur de ce planificateur. |
 | `AI_PROVIDER` | `openai` | non | Frontière fournisseur IA, distincte du planificateur. |
 | `AI_PROVIDER_API_KEY` | vide | **si activé** | **Secret.** |
-| `AI_PROVIDER_MODEL` | `gpt-5` | non | Modèle de la frontière IA. |
+| `AI_PROVIDER_MODEL` | `gpt-6.2-sol` | non | Modèle de la frontière IA. |
 | `AI_PROVIDER_ENABLED` | `false` | non | `"true"` active la frontière. |
 
 Le dossier `data/` est ignoré par Git : le dépôt est public, le catalogue et les

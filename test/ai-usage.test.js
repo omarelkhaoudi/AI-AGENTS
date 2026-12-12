@@ -85,7 +85,8 @@ test("the Director and its agents are counted, answer what the AI cost, and stop
   const told = JSON.parse(calls.at(-1).input.filter((item) => item.type === "function_call_output").at(-1).output);
   assert.equal(told.ok, true);
   assert.deepEqual(told.byAgent.map((line) => line.agent), ["director", "commercial"], "the Commercial's own call is counted for it");
-  assert.equal(told.byAgent[1].costUsd, 0.23);
+  // 100 000 tokens read and 10 000 written on the default model (gpt-6.2-sol): 0,1 × 2 + 0,01 × 10 = 0,30 $.
+  assert.equal(told.byAgent[1].costUsd, 0.3);
   assert.match(told.note, /la facture OpenAI fait foi/);
 
   const month = await usage.summary();
@@ -102,4 +103,18 @@ test("the Director and its agents are counted, answer what the AI cost, and stop
   const refused = await inject({ method: "POST", url: "/api/agent/chat", payload: { message: "Bonjour" } });
   assert.equal(refused.statusCode, 503);
   assert.equal(JSON.parse(refused.body).details.code, "AGENT_BUDGET_REACHED");
+});
+
+test("the model that replaced gpt-5 has its public price, so its calls count against the budget", async () => {
+  const usage = createAiUsage({ clock, usdToMad: 10 });
+  // The same tokens on gpt-6.2-sol: 0,6 × 2 + 0,4 × 0,1 + 0,2 × 10 = 3,24 $.
+  await usage.record({ agent: "director", model: "gpt-6.2-sol", usage: USAGE });
+  // A dated version of it is priced as the model it is a version of.
+  await usage.record({ agent: "commercial", model: "gpt-6.2-sol-2026-06-11", usage: USAGE });
+  // The small ones: 0,6 × 1 + 0,4 × 0,05 + 0,2 × 5 = 1,62 $ ; 0,6 × 0,1 + 0,4 × 0,01 + 0,2 × 0,5 = 0,164 $.
+  await usage.record({ agent: "finance", model: "gpt-6.1-terra", usage: USAGE });
+  await usage.record({ agent: "production", model: "gpt-6-luna", usage: USAGE });
+  const month = await usage.summary();
+  const costs = Object.fromEntries(month.byAgent.map((line) => [line.agent, line.costUsd]));
+  assert.deepEqual(costs, { director: 3.24, commercial: 3.24, finance: 1.62, production: 0.16 });
 });

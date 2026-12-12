@@ -16,6 +16,10 @@ export const DEFAULT_AI_USAGE_PATH = join(DATA_DIR, "couts-ia.json");
 // Public list prices in USD per million tokens: input, cached input, output.
 // HKIDS_AI_PRICES (JSON, same shape) corrects or completes them.
 export const MODEL_PRICES = Object.freeze({
+  // The GPT-6 family, which replaced GPT-5 on 11 December 2026.
+  "gpt-6.2-sol": Object.freeze([2, 0.1, 10]),
+  "gpt-6.1-terra": Object.freeze([1, 0.05, 5]),
+  "gpt-6-luna": Object.freeze([0.1, 0.01, 0.5]),
   "gpt-5": Object.freeze([1.25, 0.125, 10]),
   "gpt-5-mini": Object.freeze([0.25, 0.025, 2]),
   "gpt-5-nano": Object.freeze([0.05, 0.005, 0.4]),

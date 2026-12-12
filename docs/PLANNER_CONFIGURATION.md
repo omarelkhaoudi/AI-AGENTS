@@ -19,7 +19,7 @@ OpenAI is not enabled by default. To prepare a later OpenAI activation, configur
 PLANNER_PROVIDER=llm_openai
 LLM_PROVIDER=openai
 OPENAI_API_KEY=
-OPENAI_MODEL=gpt-5
+OPENAI_MODEL=gpt-6.2-sol
 ```
 
 `OPENAI_API_KEY` must be filled only in a local `.env` file and must never be committed. Tests use fake clients and do not perform real OpenAI calls.

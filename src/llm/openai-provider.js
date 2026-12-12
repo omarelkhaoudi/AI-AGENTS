@@ -1,6 +1,6 @@
 import { LlmProviderError, createProviderTimeoutError } from "./provider-contract.js";
 
-export const DEFAULT_OPENAI_MODEL = "gpt-5";
+export const DEFAULT_OPENAI_MODEL = "gpt-6.2-sol";
 
 export function createOpenAIProvider({
   client,

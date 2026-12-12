@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { HkidsDocumentService, InMemoryRepository } from "../src/index.js";
-import { createDirectorAgent } from "../src/agent/director-agent.js";
+import { DEFAULT_AGENT_MODEL, createDirectorAgent, withReasoning } from "../src/agent/director-agent.js";
 import { buildAuthenticatedApi } from "../test-support/api-auth.js";
 
 // A stand-in for the OpenAI client: it plays back the turns a model would take,
@@ -219,6 +219,23 @@ test("a model the account cannot use, a missing model and an OpenAI outage each 
     const response = await inject({ method: "POST", url: "/api/agent/chat", payload: { message: "bonjour" } });
     assert.match(JSON.parse(response.body).error, expected);
   }
+
+  // The same code when OpenAI has retired the model: the message says to change it.
+  const retired = Object.assign(new Error("404 The model `gpt-5` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations"), { status: 404 });
+  const { inject } = await createApi(t, scriptedClient([retired]));
+  const response = await inject({ method: "POST", url: "/api/agent/chat", payload: { message: "bonjour" } });
+  assert.match(JSON.parse(response.body).error, /OpenAI a retiré le modèle configuré \(code 404\)/);
+});
+
+test("a model that reasons is asked to reason little, in the words it accepts; another model is left alone", () => {
+  assert.equal(DEFAULT_AGENT_MODEL, "gpt-6.2-sol");
+  assert.deepEqual(withReasoning({ model: DEFAULT_AGENT_MODEL, input: [] }), { model: DEFAULT_AGENT_MODEL, input: [], reasoning: { effort: "low" } });
+  assert.deepEqual(withReasoning({ model: "gpt-6.2-sol" }, "high").reasoning, { effort: "high" });
+  // GPT-6 and the o-series refuse "minimal"; GPT-5 took it.
+  assert.deepEqual(withReasoning({ model: "gpt-6.2-sol" }, "minimal").reasoning, { effort: "low" });
+  assert.deepEqual(withReasoning({ model: "o4-mini" }, "minimal").reasoning, { effort: "low" });
+  assert.deepEqual(withReasoning({ model: "gpt-5-mini" }, "minimal").reasoning, { effort: "minimal" });
+  assert.equal(withReasoning({ model: "gpt-4.1" }).reasoning, undefined);
 });
 
 test("a long conversation is cut where the direction spoke, never between a reasoning and its tool call", async () => {

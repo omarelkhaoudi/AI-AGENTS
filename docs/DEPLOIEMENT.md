@@ -142,8 +142,12 @@ façon, voir [DEPLOIEMENT-ORACLE.md](DEPLOIEMENT-ORACLE.md), section 8.
 
 ```bash
 cd /opt/hkids && git pull
-cd deploy && docker compose up -d --build
+cd deploy && docker compose build && docker compose up -d
 ```
+
+Construire d'abord, démarrer ensuite : le portail utilise l'image du cockpit
+sans la construire lui-même, et resterait sur la version précédente avec
+`docker compose up -d --build` en une seule commande.
 
 Les migrations de la base s'appliquent au démarrage. Les documents, les données
 et les conversations sont dans des volumes Docker : une mise à jour ne les

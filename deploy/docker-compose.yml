@@ -78,6 +78,9 @@ services:
 
   portal:
     # The same image as the cockpit, started on the portal's own entry point.
+    # It does not build it: at an update, build first and start after
+    # (docker compose build && docker compose up -d). In one "up -d --build"
+    # the cockpit moves to the new image and the portal stays on the old one.
     # Its settings are named here one by one: it never reads deploy/.env, so
     # none of the cockpit's keys (OpenAI, Meta, its database) reaches it.
     image: deploy-app:latest

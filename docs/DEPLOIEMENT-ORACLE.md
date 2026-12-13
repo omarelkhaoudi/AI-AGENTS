@@ -262,8 +262,15 @@ Après chaque nouveauté poussée sur GitHub :
 
 ```bash
 cd /opt/hkids && git pull
-cd deploy && docker compose up -d --build
+cd deploy && docker compose build && docker compose up -d
 ```
+
+Construire d'abord, démarrer ensuite : le portail utilise l'image du cockpit
+sans la construire lui-même. Avec `docker compose up -d --build` en une seule
+commande, le cockpit passe à la nouvelle version mais le portail reste sur la
+précédente (constaté en production en décembre 2026) ; un second
+`docker compose up -d` le rattrape. La sortie doit montrer
+`deploy-app-1 Started` et `deploy-portal-1 Started`.
 
 Les données, les documents et les dossiers clients sont dans des volumes
 Docker : une mise à jour ne les touche pas.

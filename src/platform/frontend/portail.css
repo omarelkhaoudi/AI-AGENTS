@@ -484,6 +484,8 @@ select:disabled { opacity: 0.6; cursor: not-allowed; }
 }
 
 .companies + .empty, .people + .empty { margin-top: 12px; }
+/* The companies stand right under the page's title. */
+.page-head ~ .companies { margin-top: 24px; }
 
 /* A small label: a role, a state, an offer. */
 .tag {

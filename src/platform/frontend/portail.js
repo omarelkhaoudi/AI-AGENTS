@@ -981,7 +981,6 @@ async function render() {
       location.hash = "#/connexion";
       return;
     }
-    document.querySelector("[data-hello]").textContent = `Bonjour ${account.name}`;
     // Again here: the offer chosen on the public page is the one ticked.
     if (companyForm.hidden) {
       fillOffers(offers);

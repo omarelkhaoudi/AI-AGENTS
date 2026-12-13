@@ -485,7 +485,7 @@ function showSession({ user, demo, portalUrl, rights, language }) {
   link.href = safe ? `${portalUrl}/#/accueil` : "#";
 }
 
-// "Hiba Benali" → "HB", "Omar" → "O": the avatar of the person signed in.
+// "Salma Benali" → "SB", "Salma" → "S": the avatar of the person signed in.
 function initials(name) {
   return name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0].toUpperCase()).join("");
 }
@@ -3333,7 +3333,7 @@ saasBody.addEventListener("click", async (event) => {
     }
     if (action === "copy-command") {
       await globalThis.navigator?.clipboard?.writeText(button.dataset.text);
-      showToast("Commande copiée : à lancer sur le serveur, depuis /opt/hkids.");
+      showToast("Commande copiée : à lancer sur le serveur, depuis le dossier d'installation.");
     }
   } catch (error) {
     showToast(error.message, "warn");
@@ -3706,7 +3706,7 @@ function renderPilot(indicators) {
     ["Anomalies détectées", String(anomalies.detected), [kinds, anomalies.severe > 0 ? `${anomalies.severe} de gravité haute` : ""].filter(Boolean).join(" · ") || "aucune sur la période"],
     ["Procédures approuvées", percent(procedures.percent), `${procedures.approved} validée${procedures.approved > 1 ? "s" : ""}, ${procedures.refused} refusée${procedures.refused > 1 ? "s" : ""}${procedures.pending > 0 ? `, ${procedures.pending} à valider` : ""}`],
     ["Incidents récurrents", String(recurrence.count), recurrence.count > 0 ? `revenus malgré une règle en vigueur (${percent(recurrence.percent)} des anomalies)` : "aucun retour malgré une règle"],
-    ["Temps administratif économisé", timeSaved.hours === null ? plural(timeSaved.missions, "mission") : `${String(timeSaved.hours).replace(".", ",")} h`, timeSaved.minutesPerMission === null ? "missions des agents ; durée gagnée par mission à fixer (HKIDS_PILOT_MINUTES_PER_MISSION)" : `${plural(timeSaved.missions, "mission")} × ${timeSaved.minutesPerMission} min, hypothèse de la direction`],
+    ["Temps administratif économisé", timeSaved.hours === null ? plural(timeSaved.missions, "mission") : `${String(timeSaved.hours).replace(".", ",")} h`, timeSaved.minutesPerMission === null ? "missions des agents ; durée gagnée par mission à fixer dans les réglages du serveur" : `${plural(timeSaved.missions, "mission")} × ${timeSaved.minutesPerMission} min, hypothèse de la direction`],
     ["Fausses alertes", percent(falseAlarms.percent), `${plural(falseAlarms.count, "alerte")} écartée${falseAlarms.count > 1 ? "s" : ""} par la direction`]
   ];
   pilotTiles.innerHTML = tiles.map(([label, value, hint]) => `
@@ -4636,7 +4636,7 @@ async function refreshAiUsage() {
 
 function renderAiUsage(usage) {
   const dollars = (value) => `${Number(value).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
-  // In dirhams first, at the cockpit's rate (HKIDS_USD_MAD, indicative 10 DH).
+  // In dirhams first, at the cockpit's rate (a setting of the server, indicative 10 DH).
   const money = (usd, mad) => (mad === null || mad === undefined ? dollars(usd) : formatDh(mad));
   const agentName = (id) => (id === "transcription" ? "Vocaux WhatsApp" : id === "director" ? "Director" : formatAgent(id));
   if (usage.calls === 0) {
@@ -4653,9 +4653,9 @@ function renderAiUsage(usage) {
       <p class="progress-label ${budget.reached ? "late" : ""}">${escapeHtml(String(budget.usedPercent))} % du crédit de ${escapeHtml(money(budget.usd, budget.mad))}${budget.reached ? (budget.stops ? " : atteint, le Director est à l'arrêt" : " : atteint") : ` · reste ${escapeHtml(money(budget.remainingUsd, budget.remainingMad))}`}</p>
       ${budget.packs?.length ? `<p class="progress-label">Packs ajoutés ce mois : ${budget.packs.map((pack) => escapeHtml(money(pack.usd, pack.mad))).join(", ")}, facturés avec l'abonnement du mois prochain.</p>` : ""}
       ${budget.pack && budget.usedPercent >= 80 ? `<p class="progress-label late">Le crédit du mois est presque épuisé.</p>` : ""}
-      ${budget.pack ? `<div class="flex flex-wrap gap-2 mt-2"><button type="button" class="secondary" data-ai-pack data-price="${escapeHtml(money(budget.pack.usd, budget.pack.mad))}">${icon("plus")}Ajouter un pack de ${escapeHtml(money(budget.pack.usd, budget.pack.mad))}</button></div>` : ""}` : '<p class="progress-label">Aucun crédit IA mensuel fixé (HKIDS_AI_BUDGET_USD).</p>'}
+      ${budget.pack ? `<div class="flex flex-wrap gap-2 mt-2"><button type="button" class="secondary" data-ai-pack data-price="${escapeHtml(money(budget.pack.usd, budget.pack.mad))}">${icon("plus")}Ajouter un pack de ${escapeHtml(money(budget.pack.usd, budget.pack.mad))}</button></div>` : ""}` : '<p class="progress-label">Aucun crédit IA mensuel fixé.</p>'}
     ${rate ? `<p class="progress-label">Montants en dirhams au taux indicatif de ${escapeHtml(String(rate).replace(".", ","))} DH pour 1 $ ; estimation d'après les jetons comptés.</p>` : ""}
-    ${usage.unpricedCalls > 0 ? `<p class="progress-label late">${escapeHtml(String(usage.unpricedCalls))} appel(s) sur un modèle sans tarif connu : comptés, non chiffrés (HKIDS_AI_PRICES).</p>` : ""}
+    ${usage.unpricedCalls > 0 ? `<p class="progress-label late">${escapeHtml(String(usage.unpricedCalls))} appel(s) sur un modèle sans tarif connu : comptés, non chiffrés. Le tarif de ce modèle reste à renseigner dans les réglages du serveur.</p>` : ""}
     <h4 class="mt-4!">Par agent</h4>
     <ul>${usage.byAgent.map((line) => `<li><span>${escapeHtml(agentName(line.agent))} — ${escapeHtml(money(line.costUsd, line.costMad))}</span><small>${escapeHtml(String(line.calls))} appel${line.calls > 1 ? "s" : ""} · ${escapeHtml(Math.round((line.input + line.output) / 1000).toLocaleString("fr-FR"))} k jetons</small></li>`).join("")}</ul>
   `;
@@ -6312,7 +6312,7 @@ const MESSAGE_KIND_LABELS = Object.freeze({
 // A message an agent drafted. Nothing leaves without a click: with the
 // company's WhatsApp Business number connected, the message goes from it as
 // written in the card; otherwise the button opens WhatsApp with the number and
-// the text filled in, and Hiba presses Send there. Both stay editable.
+// the text filled in, and the person presses Send there. Both stay editable.
 function messageCard(draft) {
   const viaApi = whatsAppView.configured;
   return `
@@ -6414,7 +6414,7 @@ function teamStrip(runs) {
   `;
 }
 
-// The model writes Markdown: **bold**, titles, lists and tables (Hiba asks
+// The model writes Markdown: **bold**, titles, lists and tables (the direction asks
 // for « un tableau des devis du mois »). Everything is escaped first, then only
 // these few forms become HTML; anything else stays text.
 function formatAgentText(reply) {
@@ -7414,10 +7414,10 @@ function renderDatasheetRequest(payload) {
 
 documentForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  await previewHkidsDocument();
+  await previewCompanyDocument();
 });
 
-async function previewHkidsDocument() {
+async function previewCompanyDocument() {
   documentState.textContent = "Validation de l'aperçu...";
   try {
     const payload = await postJson("/api/documents/preview", collectDocumentInput());
@@ -7548,10 +7548,10 @@ function renderDocumentPreview(payload) {
       <div id="document-files"></div>
     </article>
   `;
-  documentPreview.querySelector("#document-generate").addEventListener("click", generateHkidsDocument);
+  documentPreview.querySelector("#document-generate").addEventListener("click", generateCompanyDocument);
 }
 
-async function generateHkidsDocument() {
+async function generateCompanyDocument() {
   if (!lastDocumentPreview) {
     return;
   }

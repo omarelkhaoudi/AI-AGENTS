@@ -43,17 +43,13 @@ const SCRIPT = `
     for (const match of String(text).matchAll(traces)) found.push(where + " : …" + text.slice(Math.max(0, match.index - 40), match.index + 30).replace(/\\s+/g, " ") + "…");
   };
 
-  // The pages the cockpit serves, as a person sees them: the comments of the
-  // script and the names its code goes by (its functions, its stored session,
-  // the settings of the installation) are no text of the page.
-  // (Written without backslashes: this script is itself inside a template.)
-  const technical = new RegExp("hkidsSession|HkidsDocument|HKIDS_[A-Z_]+|[/]opt[/]hkids", "g");
-  const comment = new RegExp("^[ ]*[/][/].*$|[ ][/][/][ ].*$|<!--.*?-->", "g");
-  const newline = String.fromCharCode(10);
+  // The pages the cockpit serves, whole: what a person sees and what they
+  // read by opening the page's source, its comments included. One name is
+  // left aside, the key the browser keeps the session under: renaming it
+  // would sign everyone out.
+  const technical = new RegExp("hkidsSession", "g");
   for (const file of ["index.html", "app.js"]) {
-    const page = brandPage(await readFile(new URL("src/frontend/" + file, root), "utf8"))
-      .split(newline).map((line) => line.replace(comment, "")).join(newline)
-      .replace(technical, "");
+    const page = brandPage(await readFile(new URL("src/frontend/" + file, root), "utf8")).replace(technical, "");
     search("page " + file, page);
   }
 

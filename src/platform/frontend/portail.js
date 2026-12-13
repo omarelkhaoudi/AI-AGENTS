@@ -11,7 +11,8 @@ const dateFormat = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "lo
 
 function route() {
   const [path, query = ""] = location.hash.replace(/^#\/?/, "").split("?");
-  return { path: path || "connexion", params: new URLSearchParams(query) };
+  // No address: the public page, which says what the platform is for.
+  return { path: path || "bienvenue", params: new URLSearchParams(query) };
 }
 
 // The first letters of a name, for the round mark beside it.
@@ -67,9 +68,17 @@ function show(name) {
   const kind = views.find((view) => view.dataset.view === name)?.dataset.kind ?? "auth";
   document.body.dataset.layout = kind;
   showAccount();
+  // The public page leads a signed-in person back to their companies, and
+  // anyone else to the sign-in and the sign-up.
+  for (const link of document.querySelectorAll("[data-guest]")) {
+    link.hidden = Boolean(account);
+  }
+  for (const link of document.querySelectorAll("[data-member]")) {
+    link.hidden = !account;
+  }
   if (kind === "auth") {
     document.querySelector(`[data-view="${name}"] input`)?.focus();
-  } else {
+  } else if (kind !== "public") {
     // A signed-in page is read from its top: its first field is at its foot.
     window.scrollTo(0, 0);
   }
@@ -298,6 +307,7 @@ companyForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   await submit(companyForm, async (data) => {
     await call("/api/companies", data);
+    localStorage.removeItem(OFFER_KEY);
     showCompanyForm(false);
     fillOffers(offers);
     await loadCompanies();
@@ -305,11 +315,17 @@ companyForm.addEventListener("submit", async (event) => {
 });
 
 // The offers, written with textContent only, the first one chosen.
+// The offer chosen on the public page, kept in this browser until the company
+// is created: the person signs up and confirms their address in between.
+const OFFER_KEY = "portail-offre";
+
 function fillOffers(list) {
   offers = list ?? [];
   const box = document.querySelector("[data-offers]");
   const legend = box.querySelector("legend");
   const limit = (value, one, many) => (value === null ? `${many} sans limite` : `${value} ${value > 1 ? many : one}`);
+  const wanted = localStorage.getItem(OFFER_KEY);
+  const chosen = Math.max(0, offers.findIndex((offer) => offer.id === wanted));
   box.replaceChildren(legend, ...offers.map((offer, index) => {
     const label = document.createElement("label");
     label.className = "offer";
@@ -317,7 +333,7 @@ function fillOffers(list) {
     input.type = "radio";
     input.name = "offerId";
     input.value = offer.id;
-    input.checked = index === 0;
+    input.checked = index === chosen;
     const name = document.createElement("span");
     name.className = "offer-name";
     name.textContent = offer.label;
@@ -337,8 +353,79 @@ function fillOffers(list) {
   }));
 }
 
+// The offers on the public page: one card each, written with textContent
+// only. Without an open offer, the section and the links to it stay hidden.
+function fillPublicOffers(list) {
+  const open = list ?? [];
+  const limit = (value, one, many) => (value === null || value === undefined ? `${many} sans limite` : `${value} ${value > 1 ? many : one}`);
+  document.querySelector("[data-offers-section]").hidden = open.length === 0;
+  for (const link of document.querySelectorAll("[data-offers-link]")) {
+    link.hidden = open.length === 0;
+  }
+  document.querySelector("[data-public-offers]").replaceChildren(...open.map((offer) => {
+    const card = document.createElement("li");
+    card.className = "plan";
+    const name = document.createElement("h3");
+    name.className = "plan-name";
+    name.textContent = offer.label;
+    const price = document.createElement("p");
+    price.className = "plan-price";
+    price.textContent = offer.priceMad === null || offer.priceMad === undefined ? "Sur devis" : `${Number(offer.priceMad).toLocaleString("fr-FR")} DH`;
+    if (offer.priceMad !== null && offer.priceMad !== undefined) {
+      const unit = document.createElement("small");
+      unit.textContent = "par mois, hors taxes";
+      price.append(unit);
+    }
+    const lines = document.createElement("ul");
+    lines.className = "plan-lines";
+    lines.append(...[
+      limit(offer.maxUsers, "utilisateur", "utilisateurs"),
+      offer.agents,
+      offer.maxAgents === null || offer.maxAgents === undefined ? null : limit(offer.maxAgents, "agent", "agents"),
+      offer.modules ? `Modules : ${offer.modules.join(", ")}` : "Tous les modules",
+      offer.trialDays > 0 ? `Essai de ${offer.trialDays} jours` : null
+    ].filter(Boolean).map((text) => {
+      const line = document.createElement("li");
+      const words = document.createElement("span");
+      words.textContent = text;
+      line.append(icon("check"), words);
+      return line;
+    }));
+    const choose = document.createElement("a");
+    choose.className = "button secondary";
+    choose.href = "#/inscription";
+    choose.textContent = `Choisir ${offer.label}`;
+    // Someone already signed in goes to their companies, where the form is.
+    choose.addEventListener("click", (event) => {
+      localStorage.setItem(OFFER_KEY, offer.id);
+      if (account) {
+        event.preventDefault();
+        location.hash = "#/accueil";
+      }
+    });
+    card.append(name, price, lines, choose);
+    return card;
+  }));
+  // Said under the title only when every offer starts with the same trial.
+  const trials = [...new Set(open.map((offer) => offer.trialDays))];
+  const note = document.querySelector("[data-trial-note]");
+  note.hidden = !(trials.length === 1 && trials[0] > 0);
+  note.textContent = note.hidden ? "" : `Chaque offre commence par un essai de ${trials[0]} jours.`;
+}
+
+const contactForm = document.querySelector("[data-form=contact]");
+contactForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await submit(contactForm, async (data) => {
+    await call("/api/contact", data);
+    contactForm.reset();
+    message(contactForm, "Votre question est bien arrivée. La réponse vous parviendra par e-mail.", true);
+  });
+});
+
 function fillChoices(config) {
   fillOffers(config.offers);
+  fillPublicOffers(config.offers);
   for (const select of document.querySelectorAll("[data-choices]")) {
     const choices = config[select.dataset.choices] ?? {};
     const kept = [...select.options].filter((option) => option.value === "");
@@ -786,6 +873,12 @@ function companyAdminRow(company) {
 
 async function loadAdmin() {
   adminData = await call("/api/admin/overview");
+  const questions = adminData.messages ?? [];
+  document.querySelector("[data-admin-messages]").replaceChildren(...questions.map((question) => row(`${question.name} · ${question.email}`, [
+    [`le ${dateFormat.format(new Date(question.at))}`, question.company].filter(Boolean).join(" · "),
+    question.message
+  ])));
+  document.querySelector("[data-admin-messages-empty]").hidden = questions.length > 0;
   document.querySelector("[data-admin-requests]").replaceChildren(...adminData.requests.map((request) => row(`${request.slug} demande l'offre ${request.offerLabel}`, [`le ${dateFormat.format(new Date(request.at))}`, request.note])));
   document.querySelector("[data-admin-requests-empty]").hidden = adminData.requests.length > 0;
   document.querySelector("[data-admin-jobs]").replaceChildren(...adminData.jobs.map((job) => row(`${job.kindLabel} · ${job.slug ?? "?"}`, [`${({ queued: "en attente", running: "en cours", failed: "en échec" })[job.status] ?? job.status} · essais ${job.attempts ?? 0}`, job.error ?? null])));
@@ -889,11 +982,28 @@ async function render() {
       return;
     }
     document.querySelector("[data-hello]").textContent = `Bonjour ${account.name}`;
+    // Again here: the offer chosen on the public page is the one ticked.
+    if (companyForm.hidden) {
+      fillOffers(offers);
+    }
     show("accueil");
     await loadCompanies().catch(() => {
       document.querySelector("[data-companies-empty]").textContent = "Impossible de charger vos entreprises. Rechargez la page.";
       document.querySelector("[data-companies-empty]").hidden = false;
     });
+    return;
+  }
+  if (path === "bienvenue") {
+    await signedInAccount();
+    show("bienvenue");
+    // « ?voir=offres »: one of the page's sections, by its name.
+    const section = document.querySelector(`[data-section="${CSS.escape(params.get("voir") ?? "")}"]`);
+    if (section && !section.hidden) {
+      section.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+      section.focus({ preventScroll: true });
+    } else {
+      window.scrollTo(0, 0);
+    }
     return;
   }
   show(views.some((view) => view.dataset.view === path) ? path : "connexion");

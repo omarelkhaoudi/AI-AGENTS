@@ -3,7 +3,9 @@
    the portal itself (/fonts/…), so no page of the portal calls another site.
    Plain CSS, no build step.
 
-   Two frames, set by portail.js on <body data-layout>:
+   Three frames, set by portail.js on <body data-layout>:
+   - "public": the page anyone reads before having an account, full width
+     under a bar that leads to the sign-in and the sign-up;
    - "auth": the sign-in pages, a narrow card beside a presentation panel on a
      wide screen, alone on a phone;
    - "app": the signed-in pages, under a bar that says who is signed in. */
@@ -132,7 +134,8 @@ body {
   stroke-linejoin: round;
 }
 
-h1, h2 { margin: 0; line-height: 1.2; font-weight: 650; }
+h1, h2, h3 { margin: 0; line-height: 1.2; font-weight: 650; }
+h3 { font-size: 16px; letter-spacing: -0.01em; }
 h1 { font-size: 26px; letter-spacing: -0.022em; }
 h2 { font-size: 16px; letter-spacing: -0.01em; }
 
@@ -148,7 +151,7 @@ a { color: var(--brand); text-underline-offset: 3px; }
 
 .page { display: flex; flex-direction: column; min-height: 100dvh; }
 
-.hero, .topbar, .brand-solo { display: none; }
+.hero, .topbar, .pubbar, .brand-solo { display: none; }
 
 .shell { width: 100%; margin: 0 auto; padding: 28px 16px 56px; }
 
@@ -210,7 +213,7 @@ body[data-layout="auth"] .brand-solo { display: flex; margin-bottom: 22px; }
 
 .hero > * { position: relative; }
 
-.hero-brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 16px; letter-spacing: -0.01em; }
+.hero-brand { display: flex; align-items: center; gap: 10px; color: inherit; font-weight: 650; font-size: 16px; letter-spacing: -0.01em; text-decoration: none; }
 
 .hero-title {
   margin: 0 0 28px;
@@ -363,7 +366,7 @@ form { display: grid; gap: 6px; }
 label { margin-top: 10px; color: var(--ink-2); font-size: 13.5px; font-weight: 550; }
 label small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 400; }
 
-input, select {
+input, select, textarea {
   width: 100%;
   min-height: 42px;
   padding: 9px 12px;
@@ -375,9 +378,10 @@ input, select {
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
+textarea { min-height: 120px; line-height: 1.5; resize: vertical; }
 input::placeholder { color: var(--muted); opacity: 0.85; }
-input:hover, select:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--line-strong)); }
-input:focus, select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px var(--ring); }
+input:hover, select:hover, textarea:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--line-strong)); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px var(--ring); }
 select:disabled { opacity: 0.6; cursor: not-allowed; }
 
 /* A message stays in the page while empty, so that a screen reader hears it
@@ -713,12 +717,166 @@ select:disabled { opacity: 0.6; cursor: not-allowed; }
 .offer-price { color: var(--brand); font-size: 13.5px; font-weight: 600; }
 .offer-details { color: var(--muted); font-size: 12.5px; }
 
+/* --- The public page ------------------------------------------------------- */
+
+body[data-layout="public"] .pubbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  min-height: 64px;
+  padding: 10px max(20px, calc((100% - 1080px) / 2));
+  border-bottom: 1px solid var(--pine-line);
+  background: linear-gradient(90deg, var(--pine), var(--pine-2));
+  color: var(--pine-ink);
+}
+
+.pubbar .brand { display: flex; }
+.pubnav { display: none; gap: 24px; }
+.pubnav a, .pubbar-login { color: color-mix(in srgb, var(--pine-ink) 78%, transparent); font-size: 14px; font-weight: 550; text-decoration: none; }
+.pubnav a:hover, .pubbar-login:hover { color: var(--pine-ink); }
+.pubbar-actions { display: flex; align-items: center; gap: 16px; margin-left: auto; }
+.pubbar .brand, .pubbar-actions a { white-space: nowrap; }
+.pubbar a:focus-visible { outline-color: var(--pine-accent); }
+
+/* On the pine: the button takes the accent, dark words on it. */
+.pubbar a.button, .land-hero a.button { background: var(--pine-accent); color: #06231a; box-shadow: none; }
+.pubbar a.button:hover, .land-hero a.button:hover { background: color-mix(in srgb, var(--pine-accent) 86%, #ffffff); }
+.pubbar a.button { min-height: 38px; padding: 7px 14px; font-size: 14px; }
+
+body[data-layout="public"] .shell { width: 100%; padding: 0; }
+
+.wrap { width: min(1120px, 100%); margin: 0 auto; padding-inline: 20px; }
+
+.land-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 72px 0 80px;
+  color: var(--pine-ink);
+  background:
+    radial-gradient(720px 480px at 8% -12%, rgb(95 217 174 / 0.2), transparent 62%),
+    radial-gradient(560px 460px at 104% 108%, rgb(232 112 58 / 0.13), transparent 60%),
+    linear-gradient(165deg, var(--pine), var(--pine-2));
+}
+
+.land-hero-grid { position: relative; display: grid; gap: 40px; align-items: center; }
+
+.eyebrow { margin: 0 0 16px; color: var(--pine-accent); font-size: 12.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+
+.land-hero h1 {
+  max-width: 17ch;
+  font-size: clamp(32px, 4.6vw, 54px);
+  line-height: 1.06;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.land-lead { margin: 20px 0 0; max-width: 54ch; color: color-mix(in srgb, var(--pine-ink) 82%, transparent); font-size: 17px; }
+.land-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
+a.button.big { min-height: 48px; padding: 12px 20px; font-size: 15.5px; }
+.land-hero a.button.quiet { border-color: rgb(255 255 255 / 0.22); background: transparent; color: var(--pine-ink); }
+.land-hero a.button.quiet:hover { background: rgb(255 255 255 / 0.08); }
+.land-hero a:focus-visible { outline-color: var(--pine-accent); }
+.land-note { margin: 16px 0 0; color: var(--pine-muted); font-size: 13.5px; }
+
+/* An example of what the cockpit says, beside the title. */
+.preview {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 22px;
+  border: 1px solid var(--pine-line);
+  border-radius: 18px;
+  background: rgb(255 255 255 / 0.05);
+  box-shadow: 0 30px 60px -40px rgb(0 0 0 / 0.7);
+}
+
+.preview-agents { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.preview-agents span { padding: 4px 10px; border: 1px solid var(--pine-line); border-radius: 999px; color: var(--pine-muted); font-size: 12px; }
+.preview-agents .on { border-color: transparent; background: var(--pine-accent); color: #06231a; font-weight: 600; }
+.bubble { max-width: 34ch; margin: 0; padding: 10px 14px; border-radius: 14px 14px 14px 4px; background: rgb(255 255 255 / 0.09); font-size: 14.5px; }
+.bubble.me { justify-self: end; border-radius: 14px 14px 4px 14px; background: #0e6a54; color: #ffffff; }
+.preview-check { display: inline-flex; align-items: center; justify-self: start; gap: 8px; margin: 0; padding: 6px 12px; border-radius: 999px; background: rgb(95 217 174 / 0.14); color: var(--pine-accent); font-size: 12.5px; font-weight: 600; }
+.preview figcaption { color: var(--pine-muted); font-size: 12px; }
+
+.land-section { padding-block: 64px; }
+.land-section:focus { outline: none; }
+/* Reached by a link of the bar: the title stays clear of it. */
+[data-section] { scroll-margin-top: 64px; }
+.land-title { font-size: clamp(24px, 2.6vw, 32px); letter-spacing: -0.025em; }
+.land-sub { max-width: 60ch; margin: 10px 0 0; color: var(--muted); font-size: 16px; }
+.land-band { border-block: 1px solid var(--line); background: var(--surface); }
+
+.features, .steps, .plans { display: grid; gap: 16px; margin: 32px 0 0; padding: 0; list-style: none; }
+.features { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.features li { padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.features p, .steps p { margin: 6px 0 0; color: var(--muted); font-size: 14.5px; }
+
+.feature-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 18px;
+}
+
+.steps { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 28px; }
+.step-number { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 12px; border-radius: 999px; background: var(--brand); color: var(--brand-ink); font-weight: 650; }
+
+.plans { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+.plan { display: flex; flex-direction: column; gap: 16px; padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.plan-name { color: var(--brand); font-size: 15px; font-weight: 650; }
+.plan-price { font-size: 30px; font-weight: 650; line-height: 1.1; letter-spacing: -0.03em; }
+.plan-price small { display: block; margin-top: 6px; color: var(--muted); font-size: 13px; font-weight: 400; letter-spacing: 0; }
+.plan-lines { display: grid; flex: 1; align-content: start; gap: 8px; margin: 0; padding: 0; color: var(--ink-2); font-size: 14px; list-style: none; }
+.plan-lines li { display: flex; align-items: flex-start; gap: 8px; }
+.plan-lines .i { margin-top: 3px; color: var(--good); }
+.plan a.button { width: 100%; }
+
+.contact { display: grid; gap: 32px; }
+.contact-point { display: flex; align-items: center; gap: 10px; margin: 20px 0 0; color: var(--ink-2); font-size: 14px; }
+.contact-point .i { color: var(--brand); }
+.contact-form { padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg); }
+.contact-form label:first-child { margin-top: 0; }
+.contact-form button { justify-self: start; margin-top: 14px; }
+
+/* The field no person sees (contact.js): out of the page, out of the tab order. */
+.trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+
+.land-foot { padding: 28px 0; }
+.land-foot .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+.land-foot .brand { display: flex; }
+.land-foot .links { margin: 0; }
+
+@media (min-width: 760px) {
+  .pubnav { display: flex; }
+}
+
+@media (min-width: 900px) {
+  .land-hero-grid { grid-template-columns: 1.15fr 0.85fr; gap: 56px; }
+  .contact { grid-template-columns: 0.9fr 1.1fr; align-items: start; gap: 56px; }
+}
+
 /* --- A phone -------------------------------------------------------------- */
 
 @media (max-width: 640px) {
   /* 16 px in a field: a phone does not zoom on it. */
-  input, select { font-size: 16px; }
+  input, select, textarea { font-size: 16px; }
   h1 { font-size: 23px; }
+  /* The bar keeps the way in; the way to sign up is the title's button. */
+  .pubbar a.button[data-guest] { display: none; }
+  body[data-layout="public"] .pubbar { gap: 12px; padding-inline: 16px; }
+  .land-hero { padding: 40px 0 48px; }
+  .land-section { padding-block: 44px; }
+  .land-actions .button { flex: 1 1 100%; }
+  .contact-form { padding: 18px 16px; }
+  .contact-form button { width: 100%; }
   .card[data-kind="auth"] { padding: 26px 20px; }
   body[data-layout="app"] .shell { padding: 24px 16px 56px; }
   body[data-layout="app"] .topbar { padding-inline: 16px; }

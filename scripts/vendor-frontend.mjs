@@ -55,7 +55,9 @@ export const ICONS = Object.freeze({
 // The portal's name for an icon → its name in Lucide.
 export const PORTAL_ICONS = Object.freeze({
   building: "building-2", users: "users", shield: "shield-check", logout: "log-out", plus: "plus", back: "arrow-left",
-  mail: "mail", settings: "settings", open: "arrow-up-right", card: "credit-card", clock: "clock", lock: "lock"
+  mail: "mail", settings: "settings", open: "arrow-up-right", card: "credit-card", clock: "clock", lock: "lock",
+  // The public page: what the platform does, and its question form.
+  bot: "bot", file: "file-text", factory: "factory", wallet: "wallet", check: "check", message: "message-circle", forward: "arrow-right"
 });
 
 async function sprite(icons = ICONS, prefix = "i", indent = "        ") {

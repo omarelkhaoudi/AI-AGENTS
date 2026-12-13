@@ -1729,6 +1729,31 @@ dans sa page (liste `PORTAL_ICONS` de `scripts/vendor-frontend.mjs`, puis
 pour les styles et les polices, et la page ne contient aucun style écrit dans
 une balise.
 
+### La page publique du portail
+
+La première page du portail (`#/bienvenue`, celle qu'on voit sans adresse
+après le `#`) se lit sans compte : c'est elle qu'une personne inconnue
+découvre avant de s'inscrire.
+
+- **Ce qu'elle dit** : ce que fait la plateforme, les trois étapes pour
+  commencer, et les offres ouvertes avec leur prix (lues dans la base du
+  portail, donc changées par `npm run platform:offer` ou l'administration,
+  jamais dans le code). « Choisir une offre » mène à l'inscription ; l'offre
+  choisie est déjà cochée quand la personne crée son entreprise.
+- **Une question sans compte** : le formulaire « Une question ? » envoie
+  `POST /api/contact` (`src/platform/contact.js`). La question est gardée au
+  journal du portail, lue dans l'administration de la plateforme (« Questions
+  reçues de la page publique »), et envoyée par e-mail à chaque adresse de
+  `PLATFORM_ADMIN_EMAILS`. Le portail ne répond jamais de lui-même : une
+  personne répond, par e-mail.
+- **Ce qui la protège** : la même limite que les routes de connexion (10
+  envois par minute et par adresse), 100 questions par jour au plus en tout,
+  un champ caché qui écarte les robots, et des textes bornés (nom 120
+  caractères, question 10 à 2000).
+- Une personne déjà connectée qui ouvre le portail arrive toujours sur « Mes
+  entreprises ». Les pages du portail restent hors des moteurs de recherche
+  (`X-Robots-Tag: noindex`) tant que ce n'est pas décidé autrement.
+
 ### Documents H-KIDS
 
 Toutes les pièces H-KIDS — **devis, bon de commande, facture et bon de livraison** —

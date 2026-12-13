@@ -9,6 +9,7 @@ import { createMemberService } from "./members.js";
 import { createAdministration } from "./administration.js";
 import { createSupportAccess } from "./support.js";
 import { billingKeyMatches, createBillingService } from "./billing.js";
+import { createContactService } from "./contact.js";
 import { signPortalNotice, signPortalTicket } from "../security/portal-token.js";
 
 // The portal: the one place where a person signs up, signs in and, later,
@@ -103,14 +104,18 @@ export function buildPlatform({
   const administration = createAdministration({ store, clock, adminEmails });
   const support = createSupportAccess({ store, administration, signingKey, clock });
   const billing = createBillingService({ store, clock, signingKey, fetchImpl });
+  const contact = createContactService({ store, mailer, clock, adminEmails, log: (line) => app.log.warn(line) });
   const origin = new URL(baseUrl).origin;
   const app = Fastify({ logger, bodyLimit: 64 * 1024, trustProxy });
 
+  // What anyone may send without being signed in is counted apart, and less
+  // of it is taken: the sign-in routes, and the public page's question.
+  const guarded = (request) => request.method === "POST" && (request.url.startsWith("/api/auth/") || request.url === "/api/contact");
   app.register(rateLimit, {
     global: true,
-    max: (request) => (request.url.startsWith("/api/auth/") && request.method === "POST" ? rateLimits.auth : rateLimits.other),
+    max: (request) => (guarded(request) ? rateLimits.auth : rateLimits.other),
     timeWindow: 60_000,
-    keyGenerator: (request) => `${request.ip}:${request.url.startsWith("/api/auth/") && request.method === "POST" ? "auth" : "other"}`,
+    keyGenerator: (request) => `${request.ip}:${guarded(request) ? "auth" : "other"}`,
     errorResponseBuilder: () => ({ statusCode: 429, error: "Trop de tentatives. Réessayez dans une minute.", details: { code: "RATE_LIMITED" } })
   });
 
@@ -178,6 +183,10 @@ export function buildPlatform({
     app.post("/api/auth/resend-verification", async (request) => accounts.resendVerification(body(request)));
     app.post("/api/auth/forgot-password", async (request) => accounts.requestPasswordReset(body(request)));
     app.post("/api/auth/reset-password", async (request) => accounts.resetPassword(body(request)));
+
+    // The public page's question: kept in the journal and sent to the
+    // platform's administrators (contact.js). No account is needed.
+    app.post("/api/contact", async (request, reply) => reply.code(201).send(await contact.send(body(request))));
 
     app.post("/api/auth/login", async (request, reply) => {
       const { account, session } = await accounts.logIn(body(request));
@@ -269,6 +278,8 @@ export function buildPlatform({
         const found = await store.findCompanyBySlug(company.slug);
         company.supportUntil = found ? await support.openUntil(found) : null;
       }
+      // What was asked from the public page, newest first.
+      overview.messages = await contact.recent();
       return overview;
     });
     app.post("/api/admin/companies/:slug/status", async (request) => administration.setStatus(await signedIn(request), slugOf(request), body(request).status));

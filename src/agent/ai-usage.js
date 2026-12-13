@@ -34,6 +34,9 @@ export const MODEL_PRICES = Object.freeze({
 // Voice notes: text and audio heard, text written, per million tokens; or per
 // minute for a model billed by duration.
 export const TRANSCRIPTION_PRICES = Object.freeze({
+  // The one that replaces the three below, which stop on 26 February 2027:
+  // OpenAI prices it by the minute alone.
+  "gpt-transcribe": Object.freeze({ minute: 0.0045 }),
   "gpt-4o-transcribe": Object.freeze({ text: 2.5, audio: 6, output: 10, minute: 0.006 }),
   "gpt-4o-mini-transcribe": Object.freeze({ text: 1.25, audio: 3, output: 5, minute: 0.003 }),
   "whisper-1": Object.freeze({ minute: 0.006 })

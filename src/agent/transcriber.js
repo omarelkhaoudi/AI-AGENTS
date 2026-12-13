@@ -4,7 +4,12 @@
 
 import { COMPANY, isPilotCompany } from "../company/company-profile.js";
 
-export const DEFAULT_TRANSCRIBE_MODEL = "gpt-4o-transcribe";
+// OpenAI retires its models at dates it announces (gpt-4o-transcribe, its mini
+// and whisper-1 on 26 February 2027): the model is a setting,
+// OPENAI_TRANSCRIBE_MODEL, and this is only where it starts. gpt-transcribe is
+// the one OpenAI names for a recording sent whole (gpt-live-transcribe is for
+// audio still arriving): same call, same prompt, billed by the minute.
+export const DEFAULT_TRANSCRIBE_MODEL = "gpt-transcribe";
 // Words the model would otherwise mishear in a furniture workshop's notes.
 // The last sentence tells it a note may switch between French and Darija, so
 // a Darija sentence is written as heard instead of forced into French.
@@ -50,10 +55,7 @@ export function createOpenAiTranscriber({ apiKey, model = DEFAULT_TRANSCRIBE_MOD
           }
           return (typeof result === "string" ? result : String(result?.text ?? "")).trim();
         } catch (cause) {
-          throw new TranscriptionError(
-            cause?.status === 401 ? "La clé OpenAI est refusée : vérifiez OPENAI_API_KEY dans .env." : "Le message vocal n'a pas pu être transcrit.",
-            "TRANSCRIPTION_FAILED"
-          );
+          throw new TranscriptionError(refusalOf(cause), "TRANSCRIPTION_FAILED");
         }
       };
       const text = await run(VOCABULARY);
@@ -67,6 +69,22 @@ export function createOpenAiTranscriber({ apiKey, model = DEFAULT_TRANSCRIBE_MOD
       return echoesVocabulary(again) ? "" : again;
     }
   });
+}
+
+// What to tell the person who spoke. A model OpenAI has retired answers 404
+// like a model that never existed: its message says which, and each names the
+// setting to change, as the Director does for its own model.
+function refusalOf(cause) {
+  const status = cause?.status ?? null;
+  if (status === 401) {
+    return "La clé OpenAI est refusée : vérifiez OPENAI_API_KEY dans .env.";
+  }
+  if (status === 404) {
+    return /deprecat/i.test(String(cause?.message ?? ""))
+      ? "OpenAI a retiré le modèle de transcription configuré (code 404) : mettez un modèle en service dans OPENAI_TRANSCRIBE_MODEL (.env)."
+      : "Le modèle de transcription demandé n'existe pas pour ce compte (code 404) : vérifiez OPENAI_TRANSCRIBE_MODEL dans .env.";
+  }
+  return "Le message vocal n'a pas pu être transcrit.";
 }
 
 export function echoesVocabulary(text) {

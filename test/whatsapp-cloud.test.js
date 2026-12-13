@@ -335,10 +335,55 @@ test("the transcriber sends the note to OpenAI with the workshop's vocabulary an
     } } } })
   });
   assert.equal(await transcriber.transcribe({ bytes: Buffer.from("OggS"), mimeType: "audio/ogg" }), "Bonjour, le devis 164 est validé.");
-  assert.equal(request.model, "gpt-4o-transcribe");
+  // The model OpenAI names for a recording sent whole, since gpt-4o-transcribe
+  // stops on 26 February 2027: the same call, nothing but what it takes.
+  assert.equal(request.model, "gpt-transcribe");
+  assert.deepEqual(Object.keys(request).sort(), ["file", "model", "prompt"]);
   assert.equal(request.file.name, "vocal.ogg");
   assert.match(request.prompt, /H-KIDS/);
+  assert.doesNotMatch(request.prompt, /[<>\r\n]/, "gpt-transcribe refuses a request carrying these");
   assert.equal(createOpenAiTranscriberFromEnv({ env: {} }), null, "no key, no transcriber");
+});
+
+test("the transcription model is a setting, and what a note consumed is told with the model that heard it", async () => {
+  const { DEFAULT_TRANSCRIBE_MODEL, createOpenAiTranscriberFromEnv } = await import("../src/agent/transcriber.js");
+  assert.equal(DEFAULT_TRANSCRIBE_MODEL, "gpt-transcribe");
+  const models = [];
+  const consumed = [];
+  const clientFactory = async () => ({ audio: { transcriptions: { create: async (payload) => {
+    models.push(payload.model);
+    return { text: "La découpe est finie.", languages: [{ code: "fr" }], usage: { type: "duration", seconds: 42 } };
+  } } } });
+  const note = { bytes: Buffer.from("OggS"), mimeType: "audio/ogg" };
+  await createOpenAiTranscriberFromEnv({ env: { OPENAI_API_KEY: "test-key" }, clientFactory, onUsage: (heard) => consumed.push(heard) }).transcribe(note);
+  await createOpenAiTranscriberFromEnv({ env: { OPENAI_API_KEY: "test-key", OPENAI_TRANSCRIBE_MODEL: " modele-suivant " }, clientFactory }).transcribe(note);
+  assert.deepEqual(models, ["gpt-transcribe", "modele-suivant"]);
+  assert.deepEqual(consumed, [{ model: "gpt-transcribe", usage: { type: "duration", seconds: 42 } }]);
+});
+
+test("a transcription model OpenAI has retired is said as such, with the setting to change", async (t) => {
+  const { createOpenAiTranscriber, TranscriptionError } = await import("../src/agent/transcriber.js");
+  const failing = (cause) => createOpenAiTranscriber({ apiKey: "test-key", clientFactory: async () => ({ audio: { transcriptions: { create: async () => { throw cause; } } } }) });
+  const refusal = (status, message = "refused") => Object.assign(new Error(message), { status });
+  const retired = refusal(404, "404 The model `gpt-4o-transcribe` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations");
+  const note = { bytes: Buffer.from("OggS"), mimeType: "audio/ogg" };
+  for (const [cause, expected] of [
+    [retired, /^OpenAI a retiré le modèle de transcription configuré \(code 404\) : mettez un modèle en service dans OPENAI_TRANSCRIBE_MODEL \(\.env\)\.$/],
+    [refusal(404, "404 The model `gpt-transcribe-x` does not exist or you do not have access to it."), /^Le modèle de transcription demandé n'existe pas pour ce compte \(code 404\) : vérifiez OPENAI_TRANSCRIBE_MODEL dans \.env\.$/],
+    [refusal(401), /^La clé OpenAI est refusée/],
+    [refusal(500), /^Le message vocal n'a pas pu être transcrit\.$/],
+    [new Error("socket hang up"), /^Le message vocal n'a pas pu être transcrit\.$/]
+  ]) {
+    await assert.rejects(failing(cause).transcribe(note), (error) => error instanceof TranscriptionError && error.code === "TRANSCRIPTION_FAILED" && expected.test(error.message));
+  }
+
+  // On WhatsApp, the direction reads why its voice note was not heard.
+  const meta = fakeMeta({ media: { "media-voice": { mimeType: "audio/ogg", bytes: Buffer.from("OggS-voice") } } });
+  const { app, director } = await whatsAppApi(t, { meta, transcriber: failing(retired) });
+  await app.inject({ method: "POST", url: "/webhooks/whatsapp", ...signed(mediaWebhook("212661000001", "audio", "media-voice", { mime_type: "audio/ogg; codecs=opus", voice: true })) });
+  await app.whatsApp.idle();
+  assert.equal(director.chats.length, 0, "nothing is guessed from a note that was not heard");
+  assert.match(meta.sent[0].text, /^OpenAI a retiré le modèle de transcription configuré \(code 404\).*OPENAI_TRANSCRIBE_MODEL.*Écrivez-moi le message/);
 });
 
 test("when the model gives back the vocabulary instead of the words, the note is heard again without it", async () => {

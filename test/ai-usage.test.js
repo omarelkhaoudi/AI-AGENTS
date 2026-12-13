@@ -3,6 +3,7 @@ import test from "node:test";
 import { HkidsDocumentService, InMemoryRepository } from "../src/index.js";
 import { createAiUsage, createAiUsageFromEnv, createMemoryAiUsageBook } from "../src/agent/ai-usage.js";
 import { createDirectorAgent } from "../src/agent/director-agent.js";
+import { DEFAULT_TRANSCRIBE_MODEL, createOpenAiTranscriber } from "../src/agent/transcriber.js";
 import { buildAuthenticatedApi } from "../test-support/api-auth.js";
 
 // CDC sections 11 and 14: the cost of the AI is followed and controlled. Each
@@ -117,4 +118,35 @@ test("the model that replaced gpt-5 has its public price, so its calls count aga
   const month = await usage.summary();
   const costs = Object.fromEntries(month.byAgent.map((line) => [line.agent, line.costUsd]));
   assert.deepEqual(costs, { director: 3.24, commercial: 3.24, finance: 1.62, production: 0.16 });
+});
+
+test("the model that replaced gpt-4o-transcribe is priced by the minute, and the ones it replaced keep their price", async () => {
+  const heard = async (model, usage) => {
+    const book = createAiUsage({ clock });
+    await book.recordTranscription({ model, usage });
+    const month = await book.summary();
+    return [month.byAgent[0].agent, month.calls, month.costUsd, month.unpricedCalls];
+  };
+  const fortyMinutes = { type: "duration", seconds: 2400 };
+  // 40 minutes of voice notes heard by gpt-transcribe: 40 × 0,0045 = 0,18 $.
+  assert.deepEqual(await heard("gpt-transcribe", fortyMinutes), ["transcription", 1, 0.18, 0]);
+  // The models that stop on 26 February 2027 keep their price, for the months they heard.
+  assert.deepEqual(await heard("gpt-4o-transcribe", fortyMinutes), ["transcription", 1, 0.24, 0]);
+  assert.deepEqual(await heard("gpt-4o-mini-transcribe", fortyMinutes), ["transcription", 1, 0.12, 0]);
+  assert.deepEqual(await heard("whisper-1", fortyMinutes), ["transcription", 1, 0.24, 0]);
+  // OpenAI gives gpt-transcribe no price per token: a note told in tokens is
+  // counted, never priced by guess.
+  assert.deepEqual(await heard("gpt-transcribe", { type: "tokens", input_tokens: 10_000, input_token_details: { audio_tokens: 9_000 }, output_tokens: 1_000 }), ["transcription", 1, 0, 1]);
+
+  // As the server wires it: what the default model heard goes to the month's cost.
+  const usage = createAiUsage({ clock, usdToMad: 10 });
+  const transcriber = createOpenAiTranscriber({
+    apiKey: "test-key",
+    clientFactory: async () => ({ audio: { transcriptions: { create: async () => ({ text: "Bghit devis dyal sarir.", usage: fortyMinutes }) } } }),
+    onUsage: (note) => usage.recordTranscription(note)
+  });
+  assert.equal(DEFAULT_TRANSCRIBE_MODEL, "gpt-transcribe");
+  assert.equal(await transcriber.transcribe({ bytes: Buffer.from("OggS"), mimeType: "audio/ogg" }), "Bghit devis dyal sarir.");
+  const month = await usage.summary();
+  assert.deepEqual([month.calls, month.costUsd, month.costMad, month.unpricedCalls], [1, 0.18, 1.8, 0]);
 });

@@ -528,7 +528,7 @@ Chaque appel de Meta est vérifié avec la signature faite à partir de
 Ce que le Director lit en plus du texte, quand c'est la direction qui écrit :
 
 - les **messages vocaux**, transcrits par OpenAI (même clé `OPENAI_API_KEY`,
-  modèle `OPENAI_TRANSCRIBE_MODEL`, `gpt-4o-transcribe` par défaut). Sa réponse
+  modèle `OPENAI_TRANSCRIBE_MODEL`, `gpt-transcribe` par défaut). Sa réponse
   commence par « J'ai entendu : « … » », pour qu'un mot mal compris se voie tout
   de suite. Les vocaux de l'équipe sont transcrits dans leur compte rendu ;
 - les **photos** JPEG ou PNG (3 Mo au plus) et les **documents** PDF, Word, Excel,
@@ -2513,6 +2513,14 @@ OPENAI_REASONING_EFFORT="low"
 - `OPENAI_REASONING_EFFORT` : `low` (défaut), `medium` ou `high`, pour
   les modèles qui raisonnent (GPT-6, série o). `low` ramène une réponse à deux
   agents d'environ 80 s à environ 30 s.
+- `OPENAI_TRANSCRIBE_MODEL` : `gpt-transcribe` par défaut, pour les notes
+  vocales WhatsApp et le micro du Briefing (0,0045 $ la minute, compté dans le
+  coût de l'IA). OpenAI arrête `gpt-4o-transcribe`, `gpt-4o-mini-transcribe` et
+  `whisper-1` le 26 février 2027 : un fichier `.env` qui fixe encore l'un d'eux
+  est à changer avant cette date. Quand un vocal répond « OpenAI a retiré le
+  modèle de transcription configuré », mettre ici son remplaçant pour un
+  enregistrement envoyé en entier (pas un modèle « live », fait pour l'audio
+  en direct) et redémarrer.
 - Temps de réponse constatés : quelques secondes pour un document, 20 à 75 s
   quand plusieurs agents travaillent.
 

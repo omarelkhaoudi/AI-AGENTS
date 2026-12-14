@@ -1188,7 +1188,8 @@ export function buildApi({
       try {
         request.principal = await authenticatePrincipal({
           repository,
-          authorizationHeader: request.headers.authorization
+          authorizationHeader: request.headers.authorization,
+          now: clock()
         });
         if (request.principal.companyId && request.principal.companyId !== companyId) {
           throw new AuthenticationError("Invalid API token.", "OTHER_COMPANY");

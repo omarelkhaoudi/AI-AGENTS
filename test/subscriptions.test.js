@@ -94,13 +94,15 @@ test("the month's invoice is prepared, issued under the next H-KIDS number, then
 
 test("an unpaid invoice is reminded at J+7 and J+15, then the suspension is proposed", async (t) => {
   const { as, tokenOf, setDay } = await setup(t);
-  const sara = as(await tokenOf("sara"));
+  let sara = as(await tokenOf("sara"));
   await sara("POST", "/api/saas/clients", { ...CLIENT, plan: "starter" });
   await sara("POST", "/api/saas/prepare");
   const { number } = JSON.parse((await sara("POST", "/api/saas/invoices/atelier-exemple/2026-12/preview")).body);
   await sara("POST", "/api/saas/invoices/atelier-exemple/2026-12/issue", { number: String(number) });
 
+  // Weeks later a session has ended (30 days): the direction signs in again.
   setDay("2027-01-08");
+  sara = as(await tokenOf("sara"));
   let overview = JSON.parse((await sara("GET", "/api/saas")).body).overview;
   assert.equal(overview.unpaid[0].daysLate, 8);
   assert.equal(overview.unpaid[0].reminderDue, 7);
@@ -111,6 +113,7 @@ test("an unpaid invoice is reminded at J+7 and J+15, then the suspension is prop
   assert.equal(overview.toSuspend.length, 0);
 
   setDay("2027-02-01");
+  sara = as(await tokenOf("sara"));
   overview = JSON.parse((await sara("GET", "/api/saas")).body).overview;
   assert.deepEqual(overview.toSuspend.map((entry) => entry.command), ["sh scripts/tenant.sh suspend atelier-exemple"]);
   assert.equal(overview.lateTtc, 598.8);

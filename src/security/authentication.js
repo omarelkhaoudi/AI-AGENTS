@@ -29,7 +29,8 @@ export function extractBearerToken(authorizationHeader) {
 
 // Resolves the caller identity. Every failure raises the same generic message so
 // the endpoint never discloses whether a token exists, is expired, or is revoked.
-export async function authenticatePrincipal({ repository, authorizationHeader } = {}) {
+// now: the server's own hour, the one a session's end was counted from.
+export async function authenticatePrincipal({ repository, authorizationHeader, now = new Date() } = {}) {
   if (!repository) {
     throw new AuthenticationError("Authentication requires a repository.", "AUTHENTICATION_UNAVAILABLE");
   }
@@ -38,7 +39,7 @@ export async function authenticatePrincipal({ repository, authorizationHeader } 
   const presentedHash = hashApiTokenSecret(secret);
   const token = await repository.findApiTokenByHash(presentedHash);
 
-  if (!token || !apiTokenHashesMatch(token.tokenHash, presentedHash) || !isApiTokenUsable(token)) {
+  if (!token || !apiTokenHashesMatch(token.tokenHash, presentedHash) || !isApiTokenUsable(token, now)) {
     throw new AuthenticationError("Invalid API token.", "INVALID_CREDENTIALS");
   }
 

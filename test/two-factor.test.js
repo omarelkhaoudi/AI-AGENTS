@@ -134,3 +134,13 @@ test("the direction must turn two-step sign-in on before anything opens, and can
   const operator = JSON.parse((await login(app, { email: "sara@exemple.ma", password: PASSWORD })).body);
   assert.equal(operator.mustEnableTwoFactor, false, "the rule is for the direction");
 });
+
+test("a session ends thirty days after the sign-in, by the server's own hour", async (t) => {
+  const now = { value: new Date("2026-11-14T09:00:00Z") };
+  const { app } = await signedUpApp(t, now);
+  const token = JSON.parse((await login(app, { email: "hiba@exemple.ma", password: PASSWORD })).body).token;
+  now.value = new Date("2026-12-14T08:59:00Z");
+  assert.equal((await call(app, token, "GET", "/api/auth/two-factor")).statusCode, 200);
+  now.value = new Date("2026-12-14T09:00:00Z");
+  assert.equal((await call(app, token, "GET", "/api/auth/two-factor")).statusCode, 401);
+});

@@ -160,6 +160,26 @@ export const PLATFORM_MIGRATIONS = Object.freeze([
       CREATE INDEX platform_invitation_company ON platform_invitation (company_id);
       CREATE UNIQUE INDEX platform_invitation_one_pending ON platform_invitation (company_id, email) WHERE status = 'pending';
     `
+  }),
+  // The codes for a longer free trial, and the one a company was created
+  // with: its days of trial are kept on the company, as they were that day.
+  Object.freeze({
+    id: "006_promo_codes",
+    sql: `
+      CREATE TABLE platform_promo_code (
+        code text PRIMARY KEY,
+        trial_days integer NOT NULL,
+        max_uses integer,
+        expires_at timestamptz,
+        active boolean NOT NULL DEFAULT true,
+        note text NOT NULL DEFAULT '',
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      ALTER TABLE platform_company
+        ADD COLUMN promo_code text REFERENCES platform_promo_code(code),
+        ADD COLUMN promo_trial_days integer;
+      CREATE INDEX platform_company_promo_code ON platform_company (promo_code);
+    `
   })
 ]);
 
@@ -221,11 +241,30 @@ function company(row) {
         status: row.status,
         cockpitUrl: row.cockpit_url,
         offerId: row.offer_id ?? null,
+        promoCode: row.promo_code ?? null,
+        promoTrialDays: row.promo_trial_days ?? null,
         trialEndsAt: iso(row.trial_ends_at),
         statusChangedAt: iso(row.status_changed_at),
         createdBy: row.created_by,
         createdAt: iso(row.created_at),
         updatedAt: iso(row.updated_at)
+      }
+    : null;
+}
+
+// A code with what was made of it (uses, companies: read with it).
+function promoCode(row) {
+  return row
+    ? {
+        code: row.code,
+        trialDays: row.trial_days,
+        maxUses: row.max_uses ?? null,
+        expiresAt: iso(row.expires_at),
+        active: row.active,
+        note: row.note ?? "",
+        createdAt: iso(row.created_at),
+        uses: Number(row.uses ?? 0),
+        companies: Array.isArray(row.companies) ? row.companies : []
       }
     : null;
 }
@@ -305,6 +344,12 @@ export async function createPostgresPlatformStore({ connectionString, pool = nul
   const db = pool ?? ownPool;
   await migratePlatformDatabase(db);
   const one = async (sql, values) => (await db.query(sql, values)).rows[0] ?? null;
+  // A code and the companies created with it, the oldest first.
+  const PROMO_WITH_USES = `
+    SELECT promo.*,
+      (SELECT count(*) FROM platform_company WHERE promo_code = promo.code) AS uses,
+      (SELECT coalesce(array_agg(slug ORDER BY created_at), ARRAY[]::text[]) FROM platform_company WHERE promo_code = promo.code) AS companies
+    FROM platform_promo_code promo`;
   // A change to one membership, the company's active owners locked meanwhile.
   const ownerGuarded = async (accountId, companyId, change) => {
     const client = await db.connect();
@@ -397,7 +442,7 @@ export async function createPostgresPlatformStore({ connectionString, pool = nul
 
     // In one transaction: the company and its owner, or nothing. A slug taken
     // meanwhile by another creation is retried with the next suffix.
-    async createCompany({ slug, exact = false, reserved = [], legalName, tradeName, country, sector, contactEmail, language, status, cockpitUrl = null, ownerAccountId, offerId = null, job: jobKind = null }) {
+    async createCompany({ slug, exact = false, reserved = [], legalName, tradeName, country, sector, contactEmail, language, status, cockpitUrl = null, ownerAccountId, offerId = null, job: jobKind = null, promoCode: promo = null, promoTrialDays = null }) {
       const client = await db.connect();
       try {
         for (let index = 1; index < 50; index += 1) {
@@ -407,9 +452,9 @@ export async function createPostgresPlatformStore({ connectionString, pool = nul
           }
           await client.query("BEGIN");
           const row = (await client.query(
-            `INSERT INTO platform_company (id, slug, legal_name, trade_name, country, sector, contact_email, language, status, cockpit_url, created_by, offer_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (slug) DO NOTHING RETURNING *`,
-            [randomUUID(), candidate, legalName, tradeName, country, sector, contactEmail, language, status, cockpitUrl, ownerAccountId, offerId]
+            `INSERT INTO platform_company (id, slug, legal_name, trade_name, country, sector, contact_email, language, status, cockpit_url, created_by, offer_id, promo_code, promo_trial_days)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) ON CONFLICT (slug) DO NOTHING RETURNING *`,
+            [randomUUID(), candidate, legalName, tradeName, country, sector, contactEmail, language, status, cockpitUrl, ownerAccountId, offerId, promo, promoTrialDays]
           )).rows[0];
           if (!row) {
             await client.query("ROLLBACK");
@@ -417,6 +462,16 @@ export async function createPostgresPlatformStore({ connectionString, pool = nul
               return null;
             }
             continue;
+          }
+          // A code is used once more only while it has uses left: the code is
+          // locked, so two companies cannot take its last use together.
+          if (promo) {
+            const limit = (await client.query("SELECT max_uses FROM platform_promo_code WHERE code = $1 FOR UPDATE", [promo])).rows[0];
+            const used = Number((await client.query("SELECT count(*) AS uses FROM platform_company WHERE promo_code = $1", [promo])).rows[0].uses);
+            if (!limit || (limit.max_uses !== null && used > limit.max_uses)) {
+              await client.query("ROLLBACK");
+              throw Object.assign(new Error("Code promo épuisé."), { code: "PROMO_EXHAUSTED" });
+            }
           }
           await client.query("INSERT INTO platform_membership (account_id, company_id, role) VALUES ($1, $2, 'owner')", [ownerAccountId, row.id]);
           // Its creation waits in the queue from the same instant: a company
@@ -488,6 +543,29 @@ export async function createPostgresPlatformStore({ connectionString, pool = nul
          RETURNING *`,
         [input.id, input.label, input.priceMad, input.agentScope, input.maxUsers, input.maxAgents, input.aiBudgetUsd, input.modules?.length ? input.modules.join(",") : null, input.storageMb ?? null, input.trialDays, input.open, input.position]
       ));
+    },
+
+    // Null when the code exists already.
+    async createPromoCode({ code, trialDays, maxUses = null, expiresAt = null, note = "" }) {
+      const row = await one(
+        "INSERT INTO platform_promo_code (code, trial_days, max_uses, expires_at, note) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (code) DO NOTHING RETURNING *",
+        [code, trialDays, maxUses, expiresAt, note]
+      );
+      return promoCode(row);
+    },
+
+    async findPromoCode(code) {
+      return promoCode(await one(`${PROMO_WITH_USES} WHERE promo.code = $1`, [code]));
+    },
+
+    // The newest first.
+    async listPromoCodes() {
+      return (await db.query(`${PROMO_WITH_USES} ORDER BY promo.created_at DESC, promo.code`)).rows.map(promoCode);
+    },
+
+    async setPromoCodeActive(code, active) {
+      const row = await one("UPDATE platform_promo_code SET active = $2 WHERE code = $1 RETURNING code", [code, active]);
+      return row ? promoCode(await one(`${PROMO_WITH_USES} WHERE promo.code = $1`, [code])) : null;
     },
 
     // Null when a job of this company is already waiting or running.

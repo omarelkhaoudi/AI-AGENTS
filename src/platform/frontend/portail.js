@@ -297,8 +297,38 @@ function showCompanyForm(open) {
   } else {
     companyForm.reset();
     message(companyForm, "");
+    promoStatus("");
   }
 }
+
+// The code typed is checked when the field is left: the person knows what it
+// gives before creating the company. The creation checks it again.
+const promoInput = companyForm.elements.promoCode;
+function promoStatus(text, ok = false) {
+  const box = companyForm.querySelector("[data-promo-status]");
+  box.textContent = text;
+  box.classList.toggle("ok", ok);
+}
+promoInput.addEventListener("input", () => promoStatus(""));
+promoInput.addEventListener("change", async () => {
+  const code = promoInput.value.trim();
+  if (!code) {
+    promoStatus("");
+    return;
+  }
+  try {
+    const { promoCode } = await call("/api/promo-codes/check", { code });
+    // Answered for the code still in the field.
+    if (promoInput.value.trim() === code) {
+      promoInput.value = promoCode.code;
+      promoStatus(`Code ${promoCode.code} : ${promoCode.trialDays} jours d'essai gratuit.`, true);
+    }
+  } catch (error) {
+    if (promoInput.value.trim() === code) {
+      promoStatus(error.message);
+    }
+  }
+});
 
 newCompanyButton.addEventListener("click", () => showCompanyForm(true));
 document.querySelector("[data-cancel-company]").addEventListener("click", () => showCompanyForm(false));
@@ -867,7 +897,7 @@ function companyAdminRow(company) {
   }
   return row(company.tradeName, [
     [company.legalName !== company.tradeName ? company.legalName : null, company.slug, company.contactEmail].filter(Boolean).join(" · "),
-    [company.statusLabel, company.offerLabel ? `offre ${company.offerLabel}` : "sans offre", company.trialEndsAt && company.status === "trial" ? `essai jusqu'au ${dateFormat.format(new Date(company.trialEndsAt))}` : null, company.supportUntil ? `accès support jusqu'au ${dateFormat.format(new Date(company.supportUntil))} ${new Date(company.supportUntil).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}` : null, `${company.seats.members} membre${company.seats.members > 1 ? "s" : ""}${company.seats.invited ? `, ${company.seats.invited} invité${company.seats.invited > 1 ? "s" : ""}` : ""}`].filter(Boolean).join(" · ")
+    [company.statusLabel, company.offerLabel ? `offre ${company.offerLabel}` : "sans offre", company.promoCode ? `code ${company.promoCode}` : null, company.trialEndsAt && company.status === "trial" ? `essai jusqu'au ${dateFormat.format(new Date(company.trialEndsAt))}` : null, company.supportUntil ? `accès support jusqu'au ${dateFormat.format(new Date(company.supportUntil))} ${new Date(company.supportUntil).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}` : null, `${company.seats.members} membre${company.seats.members > 1 ? "s" : ""}${company.seats.invited ? `, ${company.seats.invited} invité${company.seats.invited > 1 ? "s" : ""}` : ""}`].filter(Boolean).join(" · ")
   ], actions);
 }
 
@@ -892,11 +922,31 @@ async function loadAdmin() {
       offerForm.elements.label.focus();
     })
   ])));
+  const promos = adminData.promoCodes ?? [];
+  document.querySelector("[data-admin-promos]").replaceChildren(...promos.map((promo) => row(`${promo.code} · ${promo.trialDays} jours d'essai`, [
+    [promo.state, promo.maxUses === null ? `${promo.uses} utilisation${promo.uses > 1 ? "s" : ""}` : `${promo.uses} sur ${promo.maxUses} utilisation${promo.maxUses > 1 ? "s" : ""}`, promo.expiresAt ? `jusqu'au ${dateFormat.format(new Date(promo.expiresAt))}` : "sans date limite"].join(" · "),
+    promo.companies.length > 0 ? `Utilisé par : ${promo.companies.join(", ")}` : null,
+    promo.note
+  ], [
+    actionButton(promo.active ? "Désactiver" : "Réactiver", () => adminAction(`/api/admin/promo-codes/${encodeURIComponent(promo.code)}/active`, { active: !promo.active }, (result) => `Code ${result.promoCode.code} ${result.promoCode.active ? "réactivé" : "désactivé"}.`), promo.active)
+  ])));
+  document.querySelector("[data-admin-promos-empty]").hidden = promos.length > 0;
   const scopes = document.querySelector("[data-admin-scopes]");
   if (scopes.options.length === 0) {
     scopes.replaceChildren(...Object.entries(adminData.agentScopes).map(([value, label]) => new Option(label, value)));
   }
 }
+
+const promoForm = document.querySelector("[data-form=promo]");
+promoForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await submit(promoForm, async (data) => {
+    const { promoCode } = await call("/api/admin/promo-codes", data);
+    promoForm.reset();
+    await loadAdmin();
+    message(promoForm, `Code ${promoCode.code} créé : ${promoCode.trialDays} jours d'essai gratuit.`, true);
+  });
+});
 
 const offerForm = document.querySelector("[data-form=offer]");
 offerForm.addEventListener("submit", async (event) => {

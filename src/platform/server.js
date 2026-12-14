@@ -85,7 +85,7 @@ export function buildPlatform({
   billingKey = null
 }) {
   const accounts = createAccountService({ store, mailer, clock, baseUrl });
-  const companies = createCompanyService({ store });
+  const companies = createCompanyService({ store, clock });
   // A notice signed for that company and person, posted to its cockpit: true
   // once the cockpit says it closed the access.
   const tellCockpit = notifyCockpit ?? (async ({ company, accountId }) => {
@@ -212,6 +212,12 @@ export function buildPlatform({
       return reply.code(201).send({ company });
     });
 
+    // A code for a longer trial, checked as the creation form is filled.
+    app.post("/api/promo-codes/check", async (request) => {
+      await signedIn(request);
+      return { promoCode: await companies.promoCode(body(request).code) };
+    });
+
     // The way into one company: a ticket of 60 seconds for that company alone,
     // handed in the address after the # so that no server log keeps it.
     app.post("/api/companies/:slug/enter", async (request) => {
@@ -285,6 +291,8 @@ export function buildPlatform({
     app.post("/api/admin/companies/:slug/status", async (request) => administration.setStatus(await signedIn(request), slugOf(request), body(request).status));
     app.post("/api/admin/companies/:slug/offer", async (request) => administration.changeOffer(await signedIn(request), slugOf(request), body(request).offerId));
     app.post("/api/admin/companies/:slug/requeue", async (request) => administration.requeue(await signedIn(request), slugOf(request)));
+    app.post("/api/admin/promo-codes", async (request, reply) => reply.code(201).send({ promoCode: await administration.createPromoCode(await signedIn(request), body(request)) }));
+    app.post("/api/admin/promo-codes/:code/active", async (request) => ({ promoCode: await administration.setPromoCodeActive(await signedIn(request), request.params.code, body(request).active) }));
     app.post("/api/admin/offers/:id", async (request) => ({ offer: await administration.setOffer(await signedIn(request), request.params.id, body(request)) }));
 
     // The invitation link: what it is for, then taken once signed in.

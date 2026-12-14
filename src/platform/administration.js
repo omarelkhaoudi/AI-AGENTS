@@ -2,6 +2,7 @@ import { AccountError, normalizeEmail } from "./accounts.js";
 import { COMPANY_STATUSES } from "./companies.js";
 import { AGENT_SCOPES, createOfferService } from "./offers.js";
 import { JOB_KINDS, createProvisioningService, offerAdjustments } from "./provisioning.js";
+import { createPromoCodeService } from "./promo-codes.js";
 
 // The offer of a company, for its direction, and the platform's own
 // administration (cahier des charges plateforme, sections 11 and 12, screens 9
@@ -71,6 +72,7 @@ export function createAdministration({ store, clock = () => new Date(), adminEma
   const admins = new Set(adminEmails.map((email) => normalizeEmail(email)));
   const offers = createOfferService({ store });
   const provisioning = createProvisioningService({ store, clock });
+  const promoCodes = createPromoCodeService({ store, clock });
 
   const isAdmin = (account) => Boolean(account?.emailVerified) && admins.has(normalizeEmail(account.email));
   const assertAdmin = (account) => {
@@ -196,6 +198,7 @@ export function createAdministration({ store, clock = () => new Date(), adminEma
         offerId: company.offerId ?? null,
         offerLabel: labels.get(company.offerId) ?? null,
         trialEndsAt: company.trialEndsAt ?? null,
+        promoCode: company.promoCode ?? null,
         createdAt: company.createdAt ?? null,
         cockpitUrl: company.cockpitUrl ?? null,
         seats: await seats(company)
@@ -204,6 +207,7 @@ export function createAdministration({ store, clock = () => new Date(), adminEma
       return {
         companies: companies.sort((left, right) => String(right.createdAt ?? "").localeCompare(String(left.createdAt ?? ""))),
         offers: offerList.map(offerDetail),
+        promoCodes: await promoCodes.list(),
         agentScopes: Object.fromEntries(Object.entries(AGENT_SCOPES).map(([id, scope]) => [id, scope.label])),
         statuses: Object.fromEntries(Object.entries(COMPANY_STATUSES).filter(([id]) => id !== "provisioning")),
         jobs: (await provisioning.jobs()).filter((job) => job.status !== "done").slice(0, 20),
@@ -231,6 +235,21 @@ export function createAdministration({ store, clock = () => new Date(), adminEma
       const job = await provisioning.requeue(slug);
       await store.record({ type: "admin_requeued", accountId: account.id, metadata: { slug } });
       return { jobId: job.id };
+    },
+
+    // The codes for a longer free trial: made, then stopped or started again.
+    async createPromoCode(account, input = {}) {
+      assertAdmin(account);
+      const saved = await promoCodes.create(input);
+      await store.record({ type: "promo_code_created", accountId: account.id, metadata: { code: saved.code, trialDays: saved.trialDays, maxUses: saved.maxUses, expiresAt: saved.expiresAt } });
+      return saved;
+    },
+
+    async setPromoCodeActive(account, code, active) {
+      assertAdmin(account);
+      const saved = await promoCodes.setActive(code, active);
+      await store.record({ type: "promo_code_set", accountId: account.id, metadata: { code: saved.code, active: saved.active } });
+      return saved;
     },
 
     // An offer set from the screen, as with npm run platform:offer. A change

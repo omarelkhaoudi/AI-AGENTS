@@ -321,6 +321,9 @@
             <fieldset class="offers" data-offers>
               <legend>Offre</legend>
             </fieldset>
+            <label for="company-promo">Code promo <span class="optional">(si vous en avez un)</span></label>
+            <input id="company-promo" name="promoCode" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="TEST30">
+            <p class="message promo-status" role="status" data-promo-status></p>
             <p class="message" role="alert" data-message></p>
             <div class="form-actions">
               <button type="submit">Créer l'entreprise</button>
@@ -425,6 +428,28 @@
 
           <h2 class="section-title">Entreprises</h2>
           <ul class="people" data-admin-companies aria-live="polite"></ul>
+
+          <h2 class="section-title">Codes promo</h2>
+          <p class="hint">Un code donne un essai gratuit plus long à l'entreprise créée avec lui. L'offre, ses limites et son prix restent ceux qu'elle a choisis.</p>
+          <ul class="people" data-admin-promos aria-live="polite"></ul>
+          <p class="empty" data-admin-promos-empty hidden>Aucun code promo pour l'instant.</p>
+          <form class="company-form" data-form="promo" novalidate>
+            <h2>Créer un code promo</h2>
+            <label for="promo-code">Code</label>
+            <input id="promo-code" name="code" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="TEST30" required>
+            <label for="promo-days">Jours d'essai gratuit</label>
+            <input id="promo-days" name="trialDays" inputmode="numeric" value="30" required>
+            <label for="promo-uses">Nombre d'utilisations <span class="optional">(vide : sans limite)</span></label>
+            <input id="promo-uses" name="maxUses" inputmode="numeric">
+            <label for="promo-until">Dernier jour de validité <span class="optional">(vide : sans date limite)</span></label>
+            <input id="promo-until" name="expiresOn" type="date">
+            <label for="promo-note">Note <span class="optional">(pour vous : à qui il est donné)</span></label>
+            <input id="promo-note" name="note" maxlength="200">
+            <p class="message" role="alert" data-message></p>
+            <div class="form-actions">
+              <button type="submit">Créer le code</button>
+            </div>
+          </form>
 
           <h2 class="section-title">Offres</h2>
           <ul class="people" data-admin-offers aria-live="polite"></ul>

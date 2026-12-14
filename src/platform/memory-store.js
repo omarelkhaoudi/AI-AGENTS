@@ -20,6 +20,12 @@ export function createMemoryPlatformStore({ clock = () => new Date() } = {}) {
   const supportGrants = [];
   const offers = new Map(INITIAL_OFFERS.map((offer) => [offer.id, { ...offer }]));
   const jobs = [];
+  const promoCodes = new Map();
+  // A code with what was made of it: how many companies used it, and which.
+  const promoWithUses = (code) => {
+    const used = [...companies.values()].filter((company) => company.promoCode === code.code).map((company) => company.slug);
+    return { ...code, uses: used.length, companies: used };
+  };
   let nextJobId = 1;
   const pending = (companyId) => jobs.some((entry) => entry.companyId === companyId && (entry.status === "queued" || entry.status === "running"));
   const addJob = (companyId, kind) => {
@@ -114,7 +120,12 @@ export function createMemoryPlatformStore({ clock = () => new Date() } = {}) {
 
     // slug: the exact one when exact (a company linked by hand), else the first
     // free one of slug, slug-2, slug-3… The creator becomes its owner.
-    async createCompany({ slug, exact = false, reserved = [], legalName, tradeName, country, sector, contactEmail, language, status, cockpitUrl = null, ownerAccountId, offerId = null, job = null }) {
+    async createCompany({ slug, exact = false, reserved = [], legalName, tradeName, country, sector, contactEmail, language, status, cockpitUrl = null, ownerAccountId, offerId = null, job = null, promoCode = null, promoTrialDays = null }) {
+      // A code is used once more only while it has uses left.
+      const promo = promoCode ? promoCodes.get(promoCode) : null;
+      if (promoCode && (!promo || (promo.maxUses !== null && promoWithUses(promo).uses >= promo.maxUses))) {
+        throw Object.assign(new Error("Code promo épuisé."), { code: "PROMO_EXHAUSTED" });
+      }
       const taken = (candidate) => (!exact && reserved.includes(candidate)) || [...companies.values()].some((company) => company.slug === candidate);
       let chosen = slug;
       for (let index = 2; taken(chosen); index += 1) {
@@ -124,7 +135,7 @@ export function createMemoryPlatformStore({ clock = () => new Date() } = {}) {
         chosen = `${slug}-${index}`;
       }
       const now = clock().toISOString();
-      const company = { id: randomUUID(), slug: chosen, legalName, tradeName, country, sector, contactEmail, language, status, cockpitUrl, offerId, trialEndsAt: null, statusChangedAt: now, createdBy: ownerAccountId, createdAt: now, updatedAt: now };
+      const company = { id: randomUUID(), slug: chosen, legalName, tradeName, country, sector, contactEmail, language, status, cockpitUrl, offerId, promoCode, promoTrialDays, trialEndsAt: null, statusChangedAt: now, createdBy: ownerAccountId, createdAt: now, updatedAt: now };
       companies.set(company.id, company);
       memberships.push({ accountId: ownerAccountId, companyId: company.id, role: "owner", status: "active", createdAt: now });
       if (job) {
@@ -173,6 +184,33 @@ export function createMemoryPlatformStore({ clock = () => new Date() } = {}) {
     async saveOffer(offer) {
       offers.set(offer.id, { ...offer });
       return copy(offers.get(offer.id));
+    },
+
+    // Null when the code exists already.
+    async createPromoCode({ code, trialDays, maxUses = null, expiresAt = null, note = "" }) {
+      if (promoCodes.has(code)) {
+        return null;
+      }
+      promoCodes.set(code, { code, trialDays, maxUses, expiresAt, active: true, note, createdAt: clock().toISOString() });
+      return promoWithUses(promoCodes.get(code));
+    },
+
+    async findPromoCode(code) {
+      return promoCodes.has(code) ? promoWithUses(promoCodes.get(code)) : null;
+    },
+
+    // The newest first.
+    async listPromoCodes() {
+      return [...promoCodes.values()].map(promoWithUses).sort((left, right) => right.createdAt.localeCompare(left.createdAt) || left.code.localeCompare(right.code));
+    },
+
+    async setPromoCodeActive(code, active) {
+      const found = promoCodes.get(code);
+      if (!found) {
+        return null;
+      }
+      found.active = active;
+      return promoWithUses(found);
     },
 
     async enqueueJob({ companyId, kind }) {

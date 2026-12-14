@@ -158,7 +158,8 @@ export function createProvisioningService({ store, clock = () => new Date(), gra
           throw new AccountError("L'adresse du cockpit créé doit être en https.", "URL_INVALID");
         }
         const offer = company.offerId ? await store.findOffer(company.offerId) : null;
-        const trialDays = offer?.trialDays ?? 0;
+        // A code gives its days of trial where they are more than the offer's.
+        const trialDays = Math.max(offer?.trialDays ?? 0, company.promoTrialDays ?? 0);
         await store.updateCompany(company.id, {
           cockpitUrl: url.origin,
           status: trialDays > 0 ? "trial" : "payment_pending",

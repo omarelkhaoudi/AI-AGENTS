@@ -1,6 +1,7 @@
 import { isEmailAddress } from "../integrations/email-smtp.js";
 import { AccountError, normalizeEmail } from "./accounts.js";
 import { createOfferService, publicOffer } from "./offers.js";
+import { createPromoCodeService } from "./promo-codes.js";
 
 // The companies of the platform and who belongs to each (cahier des charges,
 // sections 2 and 3). The portal keeps only what opens a company's space: its
@@ -147,11 +148,22 @@ function companyFields(input) {
   };
 }
 
-export function createCompanyService({ store }) {
+export function createCompanyService({ store, clock = () => new Date() }) {
   const offers = createOfferService({ store });
+  const promoCodes = createPromoCodeService({ store, clock });
   return Object.freeze({
     async listForAccount(account) {
       return (await store.listMemberships(account.id)).map(publicMembership);
+    },
+
+    // A code typed in the creation form, before the form is sent: its days
+    // of trial, or why it is refused.
+    async promoCode(value) {
+      const promo = await promoCodes.usable(value);
+      if (!promo) {
+        throw new AccountError("Saisissez un code promo.", "PROMO_REFUSED", 409);
+      }
+      return promo;
     },
 
     // The person signed in becomes its owner, with the offer chosen; the
@@ -159,23 +171,37 @@ export function createCompanyService({ store }) {
     async create(account, input = {}) {
       const fields = companyFields(input);
       const offer = await offers.chosen(input.offerId);
+      // A code typed and refused stops the creation: the person is told why,
+      // and is not left with a shorter trial than the one expected.
+      const promo = await promoCodes.usable(input.promoCode);
       if ((await store.countCompaniesCreatedBy(account.id)) >= MAX_COMPANIES_CREATED) {
         throw new AccountError(`Vous avez déjà créé ${MAX_COMPANIES_CREATED} entreprises. Écrivez-nous pour en ouvrir davantage.`, "COMPANY_LIMIT", 409);
       }
       const slug = slugFrom(fields.tradeName).slice(0, CREATED_SLUG_LENGTH).replace(/-+$/g, "") || "entreprise";
-      const company = await store.createCompany({
-        ...fields,
-        slug,
-        reserved: RESERVED_SLUGS,
-        status: "provisioning",
-        ownerAccountId: account.id,
-        offerId: offer.id,
-        job: "create"
-      });
+      let company;
+      try {
+        company = await store.createCompany({
+          ...fields,
+          slug,
+          reserved: RESERVED_SLUGS,
+          status: "provisioning",
+          ownerAccountId: account.id,
+          offerId: offer.id,
+          job: "create",
+          promoCode: promo?.code ?? null,
+          promoTrialDays: promo?.trialDays ?? null
+        });
+      } catch (error) {
+        // Its last use was taken between the check and the creation.
+        if (error?.code === "PROMO_EXHAUSTED") {
+          throw new AccountError("Ce code promo a déjà été utilisé autant de fois que prévu.", "PROMO_REFUSED", 409);
+        }
+        throw error;
+      }
       if (!company) {
         throw new AccountError("Aucune adresse libre pour ce nom. Choisissez un autre nom commercial.", "SLUG_UNAVAILABLE", 409);
       }
-      await store.record({ type: "company_created", accountId: account.id, metadata: { slug: company.slug } });
+      await store.record({ type: "company_created", accountId: account.id, metadata: { slug: company.slug, ...(promo ? { promoCode: promo.code, trialDays: promo.trialDays } : {}) } });
       return publicMembership({ company, role: "owner", status: "active" });
     },
 

@@ -94,6 +94,26 @@ async function contract(store) {
   assert.equal(await store.findOffer("inconnue"), null);
   assert.ok((await store.listOffers()).some((entry) => entry.id === offerId));
 
+  // A code for a longer trial: made once, counted with the companies created
+  // with it, and its last use given once.
+  const promo = `ESSAI-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
+  const made = await store.createPromoCode({ code: promo, trialDays: 30, maxUses: 1, expiresAt: future, note: "essai" });
+  assert.deepEqual([made.code, made.trialDays, made.maxUses, made.active, made.note, made.uses, made.companies], [promo, 30, 1, true, "essai", 0, []]);
+  assert.equal(made.expiresAt, future);
+  assert.equal(await store.createPromoCode({ code: promo, trialDays: 60 }), null);
+  assert.equal(await store.findPromoCode(`${promo}-X`), null);
+  const withCode = await store.createCompany({ ...fields, slug: `${slug}-promo`, promoCode: promo, promoTrialDays: 30 });
+  assert.deepEqual([withCode.promoCode, withCode.promoTrialDays], [promo, 30]);
+  assert.deepEqual([created.promoCode, created.promoTrialDays], [null, null]);
+  await assert.rejects(store.createCompany({ ...fields, slug: `${slug}-promo-b`, promoCode: promo, promoTrialDays: 30 }), { code: "PROMO_EXHAUSTED" });
+  assert.equal(await store.findCompanyBySlug(`${slug}-promo-b`), null, "nothing is left of the company refused");
+  const used = await store.findPromoCode(promo);
+  assert.deepEqual([used.uses, used.companies], [1, [`${slug}-promo`]]);
+  assert.ok((await store.listPromoCodes()).some((entry) => entry.code === promo && entry.uses === 1));
+  assert.equal((await store.setPromoCodeActive(promo, false)).active, false);
+  assert.equal((await store.findPromoCode(promo)).active, false);
+  assert.equal(await store.setPromoCodeActive(`${promo}-X`, false), null);
+
   // A company and its job are written together; it has one at most waiting or
   // running, and a job is taken once even by two services at the same time.
   const queued = await store.createCompany({ ...fields, slug: `${slug}-file`, reserved: [`${slug}-file`], offerId, job: "create" });

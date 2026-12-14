@@ -213,7 +213,10 @@ create() {
   # The team the company starts with (src/agent/team-templates.js).
   template=$(option modele "$@")
   case "$template" in fabricant|commerce|restaurant|services|agence) ;; *) fail "--modele=fabricant, commerce, restaurant, services ou agence (l'équipe d'agents de départ)." ;; esac
-  main_domain=$(env_value "$MAIN_ENV" DOMAIN)
+  # The companies' addresses are <slug>.<TENANT_BASE_DOMAIN> when the platform
+  # has a domain name of its own (scripts/change-domain.sh), else under H-KIDS'.
+  main_domain=$(env_value "$MAIN_ENV" TENANT_BASE_DOMAIN)
+  main_domain=${main_domain:-$(env_value "$MAIN_ENV" DOMAIN)}
   domain=$(option domain "$@")
   domain=${domain:-$slug.$main_domain}
 

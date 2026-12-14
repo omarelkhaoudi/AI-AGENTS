@@ -115,6 +115,20 @@ export function publicMembership({ company, role, status }) {
   };
 }
 
+// A cockpit's address as the portal keeps it: its origin, in https.
+function cockpitAddress(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new AccountError("Adresse du cockpit invalide.", "URL_INVALID");
+  }
+  if (url.protocol !== "https:" && url.hostname !== "localhost") {
+    throw new AccountError("L'adresse du cockpit doit être en https.", "URL_INVALID");
+  }
+  return url.origin;
+}
+
 function companyFields(input) {
   const legalName = text(input.legalName, { label: "la raison sociale" });
   return {
@@ -174,26 +188,34 @@ export function createCompanyService({ store }) {
       if (!Object.hasOwn(COMPANY_STATUSES, status)) {
         throw new AccountError(`État inconnu : ${status}.`, "STATUS_INVALID");
       }
-      let url;
-      try {
-        url = new URL(cockpitUrl);
-      } catch {
-        throw new AccountError("Adresse du cockpit invalide.", "URL_INVALID");
-      }
-      if (url.protocol !== "https:" && url.hostname !== "localhost") {
-        throw new AccountError("L'adresse du cockpit doit être en https.", "URL_INVALID");
-      }
+      const url = cockpitAddress(cockpitUrl);
       const owner = await store.findAccountByEmail(normalizeEmail(ownerEmail));
       if (!owner) {
         throw new AccountError("Aucun compte du portail pour cet e-mail : la personne doit d'abord s'inscrire.", "OWNER_UNKNOWN", 404);
       }
       const fields = companyFields(input);
-      const company = await store.createCompany({ ...fields, slug, exact: true, status, cockpitUrl: url.origin, ownerAccountId: owner.id });
+      const company = await store.createCompany({ ...fields, slug, exact: true, status, cockpitUrl: url, ownerAccountId: owner.id });
       if (!company) {
         throw new AccountError(`L'identifiant ${slug} est déjà pris.`, "SLUG_TAKEN", 409);
       }
       await store.record({ type: "company_linked", accountId: owner.id, metadata: { slug } });
       return company;
+    },
+
+    // The cockpit of a company answers at another address (the platform took
+    // a domain name of its own: scripts/change-domain.sh). Nothing else changes.
+    async move({ slug, cockpitUrl }) {
+      const url = cockpitAddress(cockpitUrl);
+      const company = isSlug(slug) ? await store.findCompanyBySlug(slug) : null;
+      if (!company) {
+        throw new AccountError(`Aucune entreprise « ${slug} » dans le portail.`, "COMPANY_UNKNOWN", 404);
+      }
+      if (company.cockpitUrl === url) {
+        return company;
+      }
+      const moved = await store.updateCompany(company.id, { cockpitUrl: url });
+      await store.record({ type: "company_moved", accountId: null, metadata: { slug, from: company.cockpitUrl ?? null, to: url } });
+      return moved;
     },
 
     async setRole({ slug, email, role }) {

@@ -8,10 +8,12 @@ import { COMPANY_ROLES, COUNTRIES, SECTORS, createCompanyService } from "../src/
 //        --country=MA --sector=fabrication --contact=<e-mail de l'entreprise> \
 //        --url=https://hkids-cockpit.duckdns.org --owner=<e-mail du propriétaire> [--status=active]
 //   npm run platform:company -- role --company=hkids --email=<e-mail> --role=admin
+//   npm run platform:company -- move --slug=hkids --url=https://hkids.exemple.ma
 //
 // link attaches a company whose cockpit already exists (H-KIDS, the test
 // company); its owner must have signed up on the portal first. role gives a
-// person a role in a company; the last owner keeps theirs.
+// person a role in a company; the last owner keeps theirs. move gives a
+// company's cockpit another address (scripts/change-domain.sh does it for all).
 loadDotEnvIfPresent();
 
 const [command] = process.argv.slice(2);
@@ -25,11 +27,12 @@ const usage = () => {
   console.error("Usage :");
   console.error("  npm run platform:company -- link --slug=<id> --name=<raison sociale> [--trade=<nom commercial>] --country=<pays> --sector=<secteur> --contact=<e-mail> --url=<adresse du cockpit> --owner=<e-mail> [--status=active] [--language=fr]");
   console.error("  npm run platform:company -- role --company=<id> --email=<e-mail> --role=<rôle>");
+  console.error("  npm run platform:company -- move --slug=<id> --url=<nouvelle adresse du cockpit>");
   console.error(`Pays : ${Object.keys(COUNTRIES).join(", ")} · Secteurs : ${Object.keys(SECTORS).join(", ")} · Rôles : ${Object.keys(COMPANY_ROLES).join(", ")}`);
   process.exit(1);
 };
 
-if (!["link", "role"].includes(command)) {
+if (!["link", "role", "move"].includes(command)) {
   usage();
 }
 const databaseUrl = process.env.PLATFORM_DATABASE_URL?.trim();
@@ -55,6 +58,9 @@ try {
       language: option("language")
     });
     console.log(`Entreprise rattachée : ${company.tradeName} (${company.slug}), ${company.cockpitUrl}, état ${company.status}.`);
+  } else if (command === "move") {
+    const company = await companies.move({ slug: option("slug"), cockpitUrl: option("url") });
+    console.log(`${company.slug} : ${company.cockpitUrl}.`);
   } else {
     const membership = await companies.setRole({ slug: option("company"), email: option("email"), role: option("role") });
     console.log(`Rôle enregistré : ${COMPANY_ROLES[membership.role]} dans ${option("company")}.`);

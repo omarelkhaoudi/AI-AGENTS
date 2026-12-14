@@ -35,8 +35,6 @@ portal() {
 # No portal running (a deployment under way): nothing to read this minute.
 (cd "$ROOT/deploy" && docker compose ps --status running -q portal | grep -q .) || exit 0
 
-domain=$(grep -E '^DOMAIN=' "$ROOT/deploy/.env" | head -n 1 | cut -d= -f2- | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/")
-
 portal sweep | sed "s/^/$(stamp) /"
 
 count=0
@@ -61,7 +59,9 @@ while [ "$count" -lt 5 ]; do
   # through a shell: a company's name cannot become a command.
   if tail -z -n +2 "$job_file" | xargs -0 sh "$ROOT/scripts/tenant.sh" > "$log_file" 2>&1; then
     if [ "$kind" = create ]; then
-      portal done "$job" "--url=https://$slug.$domain"
+      # The address tenant.sh gave the company, read where it wrote it.
+      domain=$(grep -E '^DOMAIN=' "$ROOT/deploy/tenants/$slug/.env" | head -n 1 | cut -d= -f2- | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/")
+      portal done "$job" "--url=https://$domain"
     else
       portal done "$job"
     fi

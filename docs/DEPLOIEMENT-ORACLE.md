@@ -385,6 +385,39 @@ entreprise en marche, dans `backups/<date>/tenants/<entreprise>/`.
 - L'IA passe par la clé OpenAI du service. Son coût est plafonné par le budget
   de l'offre.
 
+## 11. Passer à un nom de domaine à soi
+
+La plateforme a démarré sur une adresse gratuite (`…duckdns.org`). Le jour où
+elle a son nom de domaine (par exemple `exemple.ma`), tout change d'adresse en
+une commande : le portail, le cockpit de H-KIDS et celui de chaque entreprise.
+
+1. **Chez le registraire**, dans la gestion DNS du domaine, deux
+   enregistrements **A** vers l'adresse IP du serveur : `@` (le domaine
+   lui-même) et `*` (toutes les adresses en `quelquechose.exemple.ma`).
+2. **Sur le serveur**, à jour (section 9), d'abord la vérification, qui n'écrit
+   rien et dit si le DNS est prêt :
+
+   ```sh
+   cd /opt/hkids
+   sh scripts/change-domain.sh --portal=exemple.ma --cockpit=hkids.exemple.ma --companies=exemple.ma --check
+   ```
+
+3. Puis la même commande sans `--check`. Elle garde une copie de chaque
+   réglage (`.env.avant-<date>`), écrit les nouvelles adresses, les donne au
+   portail et relance le tout. Elle refuse de commencer tant qu'un nouveau nom
+   ne mène pas au serveur.
+
+Ensuite :
+
+- chacun se reconnecte une fois, à la nouvelle adresse ;
+- les anciennes adresses renvoient vers les nouvelles, et reçoivent encore les
+  webhooks (WhatsApp, Meta, Stripe) : changez leur adresse chez ces
+  fournisseurs, là où une entreprise en a ;
+- les prochaines entreprises naissent en `<identifiant>.exemple.ma`
+  (`TENANT_BASE_DOMAIN` dans `deploy/.env`) ;
+- pour revenir en arrière, la commande donne à la fin celle qui remet les
+  anciens noms.
+
 ## Ce qui change pour Hiba
 
 - Elle ouvre le cockpit à son adresse (`https://…duckdns.org`) avec son email

@@ -7774,6 +7774,56 @@ globalThis.addEventListener?.("click", (event) => {
   }
 });
 
+// A long view names its parts at its head: a press goes to the part, and the
+// part being read stays marked while the page scrolls. Only the parts shown
+// to this person are named.
+const companyNav = document.querySelector("#company-nav");
+let sectionWatch = null;
+function renderSectionNav(nav) {
+  const parts = [...(nav?.parentElement?.querySelectorAll?.(":scope > [data-nav]") ?? [])].filter((part) => !part.hidden);
+  if (!nav) {
+    return;
+  }
+  nav.hidden = parts.length < 3;
+  nav.innerHTML = nav.hidden ? "" : parts.map((part, index) => `<button type="button" class="chip" data-part="${index}"${index === 0 ? " aria-current=\"true\"" : ""}>${escapeHtml(part.dataset.nav)}</button>`).join("");
+  const mark = (index) => nav.querySelectorAll("[data-part]").forEach((button) => {
+    if (Number(button.dataset.part) === index) {
+      button.setAttribute("aria-current", "true");
+      // Brought into the list's own width, without moving the page.
+      if (button.offsetLeft < nav.scrollLeft || button.offsetLeft + button.offsetWidth > nav.scrollLeft + nav.clientWidth) {
+        nav.scrollLeft = button.offsetLeft - 8;
+      }
+    } else {
+      button.removeAttribute("aria-current");
+    }
+  });
+  nav.onclick = (event) => {
+    const button = event.target.closest?.("[data-part]");
+    if (button) {
+      parts[Number(button.dataset.part)]?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    }
+  };
+  // The part being read is the last one whose head has passed under the list.
+  sectionWatch = () => {
+    if (nav.hidden || nav.parentElement?.hidden) {
+      return;
+    }
+    const line = (nav.getBoundingClientRect?.().bottom ?? 0) + 40;
+    mark(Math.max(0, parts.findLastIndex((part) => part.getBoundingClientRect().top <= line)));
+  };
+  sectionWatch();
+}
+// One listener for the page: it follows whichever list was drawn last.
+let sectionFrame = 0;
+globalThis.addEventListener?.("scroll", () => {
+  if (sectionWatch && sectionFrame === 0 && typeof globalThis.requestAnimationFrame === "function") {
+    sectionFrame = globalThis.requestAnimationFrame(() => {
+      sectionFrame = 0;
+      sectionWatch?.();
+    });
+  }
+}, { passive: true });
+
 function showView(name) {
   const view = Object.hasOwn(COCKPIT_VIEWS, name ?? "") ? name : "director";
   moreButton.dataset.active = String(SHEET_VIEWS.includes(view));
@@ -7807,9 +7857,9 @@ function showView(name) {
     refreshClients();
   }
   if (view === "company") {
-    refreshCompany();
-    refreshRights();
-    refreshOnboarding();
+    // The parts a person may see are known once these have answered.
+    Promise.allSettled([refreshCompany(), refreshRights(), refreshOnboarding()]).then(() => renderSectionNav(companyNav));
+    renderSectionNav(companyNav);
   }
   if (view === "stock") {
     refreshStock();

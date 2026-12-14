@@ -4500,18 +4500,20 @@
     @apply text-[11.5px];
   }
 
-  .avatar {
+  /* A person's initials: round, where an agent's are square, and in the
+     colour of what the file is. */
+  .person .avatar {
     --tint: var(--muted);
-    @apply grid size-8 shrink-0 place-items-center rounded-full text-[11px] font-semibold tracking-wide not-italic;
+    @apply grid size-8 place-items-center rounded-full tracking-wide not-italic shadow-none;
     color: var(--tint);
     background: color-mix(in srgb, var(--tint) 13%, transparent);
   }
 
-  .avatar[data-status="client"] {
+  .person .avatar[data-status="client"] {
     --tint: var(--good);
   }
 
-  .avatar[data-status="prospect"] {
+  .person .avatar[data-status="prospect"] {
     --tint: var(--info);
   }
 
@@ -4604,6 +4606,67 @@
 
   .register-actions {
     @apply flex flex-wrap items-center gap-2 sm:justify-end;
+  }
+
+  /* ---------- A long view: its parts, named at its head ---------- */
+
+  .section-nav {
+    @apply sticky top-[68px] z-10 -mx-1 flex gap-1.5 overflow-x-auto rounded-2xl border border-line bg-surface/85 p-1.5 backdrop-blur-md md:top-[72px];
+    /* The page's own colour above it: nothing shows between the bar and the list. */
+    box-shadow: 0 -12px 0 0 var(--bg), var(--shadow-card);
+    scrollbar-width: none;
+  }
+
+  .section-nav .chip {
+    @apply shrink-0 whitespace-nowrap bg-transparent;
+  }
+
+  .section-nav .chip[aria-current="true"] {
+    @apply bg-brand text-white shadow-xs hover:bg-brand hover:text-white;
+  }
+
+  /* A part reached from the list stops under the bar and the list. */
+  [data-nav] {
+    @apply scroll-mt-[140px];
+  }
+
+  /* ---------- The team: what an agent did, read down a line ---------- */
+
+  .team-card {
+    @apply transition-[border-color,box-shadow] duration-200 ease-out-soft;
+  }
+
+  .team-card:hover {
+    @apply border-line-strong;
+    box-shadow: var(--shadow-raised);
+  }
+
+  .team-card > div.team-block > ul {
+    @apply gap-0;
+  }
+
+  .team-card > div.team-block > ul > li {
+    @apply relative pb-3 pl-5 last:pb-0;
+  }
+
+  .team-card > div.team-block > ul > li::before {
+    content: "";
+    @apply absolute top-[7px] left-0 z-[1] size-[7px] rounded-full bg-line-strong;
+    box-shadow: 0 0 0 3px var(--surface);
+  }
+
+  .team-card > div.team-block > ul > li::after {
+    content: "";
+    @apply absolute top-[7px] bottom-[-7px] left-[3px] w-px bg-line;
+  }
+
+  .team-card > div.team-block > ul > li:last-child::after {
+    @apply hidden;
+  }
+
+  /* The latest line is the one that counts. */
+  .team-card > div.team-block > ul > li:first-child::before {
+    @apply bg-brand;
   }
 }
 

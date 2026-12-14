@@ -667,7 +667,8 @@
             <p>La fiche de l'entreprise : ce que chaque nouveau devis, bon de commande, facture et bon de livraison imprime, et ce que les agents savent d'elle. Les documents déjà émis ne changent pas. Seule la direction la modifie.</p>
             <button type="button" class="secondary" id="refresh-company"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Rafraîchir</button>
           </header>
-          <section class="panel onboarding-panel" id="onboarding-panel" aria-labelledby="onboarding-title" hidden>
+          <nav id="company-nav" class="section-nav" aria-label="Aller à une partie de la fiche" hidden></nav>
+          <section class="panel onboarding-panel" id="onboarding-panel" data-nav="Démarrage" aria-labelledby="onboarding-title" hidden>
             <div class="panel-heading">
               <div>
                 <h2 id="onboarding-title"><svg class="i" aria-hidden="true"><use href="#i-check-circle"/></svg>Démarrage de l'entreprise</h2>
@@ -686,7 +687,7 @@
             </div>
           </section>
           <div id="company-missing" aria-live="polite"></div>
-          <section class="panel company-logo-panel" aria-labelledby="company-logo-title">
+          <section class="panel company-logo-panel" data-nav="Logo" aria-labelledby="company-logo-title">
             <div class="panel-heading">
               <div>
                 <h2 id="company-logo-title"><svg class="i" aria-hidden="true"><use href="#i-image"/></svg>Logo</h2>
@@ -701,7 +702,7 @@
               </div>
             </div>
           </section>
-          <section class="panel company-logo-panel" aria-labelledby="company-seal-title">
+          <section class="panel company-logo-panel" data-nav="Cachet" aria-labelledby="company-seal-title">
             <div class="panel-heading">
               <div>
                 <h2 id="company-seal-title"><svg class="i" aria-hidden="true"><use href="#i-image"/></svg>Cachet et signature</h2>
@@ -723,7 +724,7 @@
               </div>
             </div>
           </section>
-          <form id="company-form" class="company-settings">
+          <form id="company-form" class="company-settings" data-nav="Fiche et règles de vente">
             <fieldset>
               <legend>Identité</legend>
               <label>Raison sociale<input name="name" required maxlength="160"></label>
@@ -796,7 +797,7 @@
             <p class="muted text-[12.5px]" id="company-updated"></p>
             <button type="submit" id="company-save">Enregistrer la fiche</button>
           </form>
-          <section class="panel" aria-labelledby="data-processing-title">
+          <section class="panel" data-nav="Données et IA" aria-labelledby="data-processing-title">
             <div class="panel-heading">
               <div>
                 <h2 id="data-processing-title">Vos données, l'IA et les prestataires</h2>
@@ -805,7 +806,7 @@
             </div>
             <div id="data-processing" class="text-[13.5px]"></div>
           </section>
-          <section class="panel" aria-labelledby="privacy-title">
+          <section class="panel" data-nav="Données personnelles" aria-labelledby="privacy-title">
             <div class="panel-heading">
               <div>
                 <h2 id="privacy-title">Données personnelles (loi 09-08)</h2>
@@ -814,7 +815,7 @@
             </div>
             <div id="privacy-panel" class="text-[13.5px]"></div>
           </section>
-          <section class="panel" aria-labelledby="audit-title" id="audit-section" hidden>
+          <section class="panel" data-nav="Journal" aria-labelledby="audit-title" id="audit-section" hidden>
             <div class="panel-heading">
               <div>
                 <h2 id="audit-title">Journal des actions</h2>
@@ -830,7 +831,7 @@
             </div>
             <div id="audit-panel" class="text-[13.5px]"></div>
           </section>
-          <section class="panel" aria-labelledby="brand-kit-title">
+          <section class="panel" data-nav="Kit de marque" aria-labelledby="brand-kit-title">
             <div class="panel-heading">
               <div>
                 <h2 id="brand-kit-title"><svg class="i" aria-hidden="true"><use href="#i-image"/></svg>Kit de marque</h2>
@@ -857,7 +858,7 @@
               <button type="submit" id="brand-kit-save">Enregistrer le kit de marque</button>
             </form>
           </section>
-          <section class="panel" id="rights-panel" aria-labelledby="rights-title" hidden>
+          <section class="panel" id="rights-panel" data-nav="Droits" aria-labelledby="rights-title" hidden>
             <div class="panel-heading">
               <div>
                 <h2 id="rights-title"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Droits des rôles</h2>

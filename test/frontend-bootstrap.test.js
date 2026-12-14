@@ -380,7 +380,9 @@ test("the datasheet panel reports the product, the price and the three provenanc
   for (const block of ["fromDatasheet", "fromPriceList", "fromRequest"]) {
     assert.match(html, new RegExp(block), block);
   }
-  assert.match(html, /pending/);
+  // The validation's state, in the cockpit's own words.
+  assert.match(html, /<span class="tag warning">en attente<\/span>/);
+  assert.doesNotMatch(html, />pending</);
   assert.match(html, /prepare_quote_from_datasheet/);
 
   // The approval card comes from the panel that already existed, refreshed

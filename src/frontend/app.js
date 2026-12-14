@@ -1313,6 +1313,19 @@ const dashboard = createDashboard({
   variation: (now, before) => salesVariation(now, before),
   onOpen: (view) => showView(view)
 });
+// The same drawings at the head of the view each belongs to: the month of the
+// day read in the cash book, the period chosen in the commercial report, the
+// workshop's orders.
+const viewChart = (root, name) => createDashboard({
+  root: document.querySelector(root),
+  only: [name],
+  money: (value) => formatShortDh(value),
+  signedMoney: (value) => `${value < 0 ? "−" : "+"}\u00a0${formatShortDh(Math.abs(value))}`,
+  variation: (now, before) => salesVariation(now, before)
+});
+const cashChart = viewChart("#cash-insights", "cash");
+const ordersChart = viewChart("#orders-insights", "workshop");
+const salesChart = viewChart("#sales-insights", "sales");
 // The period the briefing's sales are drawn for: the one the report opens on.
 let dashboardSalesPeriod = null;
 overviewGrid.addEventListener("click", (event) => {
@@ -1738,6 +1751,7 @@ async function refreshCash() {
   } catch (error) {
     cashBalanceGrid.innerHTML = card("Caisse indisponible", escapeHtml(error.message), "warning");
     dashboard.cash(null);
+    cashChart.cash(null);
   }
 }
 
@@ -1748,6 +1762,7 @@ function renderCash(data) {
     updateOverview({ cash: day, cashMonth: monthSeries(month, today) });
     dashboard.cash(data);
   }
+  cashChart.cash(data);
   cashDay.value ||= day.day;
   cashDate.value ||= today;
   cashDate.max = today;
@@ -1762,10 +1777,10 @@ function renderCash(data) {
   const live = day.entries.filter((entry) => !entry.cancelled);
   const count = (kind) => live.filter((entry) => entry.kind === kind && entry.category !== data.categories.opening).length;
   cashBalanceGrid.innerHTML = `
-    <div class="cash-tile"><span>Solde d'ouverture</span><strong>${formatDhNbsp(day.opening)}</strong><small>au début ${isToday ? "de la journée" : `du ${escapeHtml(formatIsoDay(day.day))}`}${day.carriedIn > 0 ? ` · + ${formatDhNbsp(day.carriedIn)} de solde de départ` : ""}</small></div>
-    <div class="cash-tile" data-tone="good"><span>Entrées</span><strong>+\u00a0${formatDhNbsp(day.totalIn)}</strong><small>${count("entree")} mouvement${count("entree") > 1 ? "s" : ""} ${when}</small></div>
-    <div class="cash-tile" data-tone="danger"><span>Sorties</span><strong>−\u00a0${formatDhNbsp(day.totalOut)}</strong><small>${count("sortie")} mouvement${count("sortie") > 1 ? "s" : ""} ${when}</small></div>
-    <div class="cash-tile is-closing" data-tone="${day.closing < 0 ? "danger" : "brand"}"><span>Solde de clôture</span><strong>${formatDhNbsp(day.closing)}</strong><small>dont espèces ${formatDhNbsp(day.closingCash)} · banque ${formatDhNbsp(day.closingBank)}</small></div>
+    <div class="cash-tile">${tileIcon("Solde d'ouverture")}<span>Solde d'ouverture</span><strong>${formatDhNbsp(day.opening)}</strong><small>au début ${isToday ? "de la journée" : `du ${escapeHtml(formatIsoDay(day.day))}`}${day.carriedIn > 0 ? ` · + ${formatDhNbsp(day.carriedIn)} de solde de départ` : ""}</small></div>
+    <div class="cash-tile" data-tone="good">${tileIcon("Entrées")}<span>Entrées</span><strong>+\u00a0${formatDhNbsp(day.totalIn)}</strong><small>${count("entree")} mouvement${count("entree") > 1 ? "s" : ""} ${when}</small></div>
+    <div class="cash-tile" data-tone="danger">${tileIcon("Sorties")}<span>Sorties</span><strong>−\u00a0${formatDhNbsp(day.totalOut)}</strong><small>${count("sortie")} mouvement${count("sortie") > 1 ? "s" : ""} ${when}</small></div>
+    <div class="cash-tile is-closing" data-tone="${day.closing < 0 ? "danger" : "brand"}">${tileIcon("Solde de clôture")}<span>Solde de clôture</span><strong>${formatDhNbsp(day.closing)}</strong><small>dont espèces ${formatDhNbsp(day.closingCash)} · banque ${formatDhNbsp(day.closingBank)}</small></div>
   `;
 
   if (data.pending) {
@@ -2030,7 +2045,7 @@ function renderStock({ overview, purchases = null, canDecide = false }) {
     ["Mouvements", overview.recent.length, "ces 30 derniers jours"]
   ];
   stockStats.innerHTML = tiles.map(([label, value, hint], index) => `
-    <div class="stat-tile ${index === 1 && value > 0 ? "is-alert" : ""}"><strong>${value}</strong><span>${escapeHtml(label)}</span><small>${escapeHtml(hint)}</small></div>
+    <div class="stat-tile ${index === 1 && value > 0 ? "is-alert" : ""}">${tileIcon(label)}<strong>${value}</strong><span>${escapeHtml(label)}</span><small>${escapeHtml(hint)}</small></div>
   `).join("");
   const table = (head, rows) => `<div class="answer-table"><table><thead><tr>${head.map((value) => `<th>${escapeHtml(value)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
   const sections = supplierOrderSections(purchases, canDecide);
@@ -2118,7 +2133,7 @@ function renderHr({ overview, payroll, canDecide }) {
     (overview.positions ?? []).length > 0 ? ["Postes ouverts", overview.positions.length, "au recrutement"] : ["Congés à venir", overview.upcomingLeaves.length, "dans les 30 jours"]
   ];
   hrStats.innerHTML = tiles.map(([label, value, hint], index) => `
-    <div class="stat-tile ${index === 2 && value > 0 ? "is-alert" : ""}"><strong>${value}</strong><span>${escapeHtml(label)}</span><small>${escapeHtml(hint)}</small></div>
+    <div class="stat-tile ${index === 2 && value > 0 ? "is-alert" : ""}">${tileIcon(label)}<strong>${value}</strong><span>${escapeHtml(label)}</span><small>${escapeHtml(hint)}</small></div>
   `).join("");
   const table = (head, rows) => `<div class="answer-table"><table><thead><tr>${head.map((value) => `<th>${escapeHtml(value)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
   const sections = [];
@@ -3086,7 +3101,8 @@ function renderClients({ clients, sources }, query) {
     ["Prospects", count("prospect"), "pas encore de commande"],
     ["Devis ouverts", clients.reduce((sum, client) => sum + client.totals.openQuotes, 0), "chez ces clients"],
     ["Commandé", formatDh(clients.reduce((sum, client) => sum + client.totals.ordered, 0)), "sur les bons de commande"]
-  ].map(([label, value, hint]) => `<div class="stat-tile"><strong>${escapeHtml(String(value))}</strong><span>${escapeHtml(label)}</span><small>${escapeHtml(hint)}</small></div>`).join("");
+  ].map(([label, value, hint]) => `<div class="stat-tile">${tileIcon(label)}<strong>${escapeHtml(String(value))}</strong><span>${escapeHtml(label)}</span><small>${escapeHtml(hint)}</small></div>`).join("");
+  renderClientInsights(clients, query);
   if (clients.length === 0) {
     clientsBody.innerHTML = query
       ? `<p class="muted">Aucune fiche ne correspond à « ${escapeHtml(query)} ».</p>`
@@ -3096,7 +3112,7 @@ function renderClients({ clients, sources }, query) {
   clientsBody.innerHTML = `<div class="answer-table"><table><thead><tr><th>Fiche</th><th>Nom</th><th>Statut</th><th>Téléphone</th><th>Ville</th><th>Source</th><th class="num">Commandé</th><th class="num">Documents</th></tr></thead><tbody>${clients.map((client) => `
     <tr data-client="${escapeHtml(client.reference)}" class="is-clickable">
       <td>${escapeHtml(client.reference)}</td>
-      <td><b>${escapeHtml(client.name)}</b>${client.seller ? `<br><small class="muted">suivi par ${escapeHtml(client.seller)}</small>` : ""}</td>
+      <td><span class="person"><i class="avatar" data-status="${escapeHtml(client.status)}" aria-hidden="true">${escapeHtml(initialsOf(client.name))}</i><span><b>${escapeHtml(client.name)}</b>${client.seller ? `<small class="muted">suivi par ${escapeHtml(client.seller)}</small>` : ""}</span></span></td>
       <td><span class="tag ${client.status === "client" ? "ok" : client.status === "inactif" ? "" : "info"}">${escapeHtml(client.statusLabel)}</span></td>
       <td>${escapeHtml(phoneText(client.phone))}</td>
       <td>${escapeHtml(client.city)}</td>
@@ -3104,6 +3120,53 @@ function renderClients({ clients, sources }, query) {
       <td class="num">${client.totals.ordered ? escapeHtml(formatDh(client.totals.ordered)) : ""}</td>
       <td class="num">${client.documents}</td>
     </tr>`).join("")}</tbody></table></div>`;
+}
+
+// « Mme Nadia Berrada » → NB; « Café Bab Al Bahr » → CB. A title is not a name.
+function initialsOf(name) {
+  const words = String(name ?? "").split(/[\s'’-]+/).filter((word) => word && !/^(m|mm|mme|mlle|mr|dr|sté|ste|société)\.?$/i.test(word));
+  return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? "?").slice(0, 2)).toUpperCase();
+}
+
+// A card of bars for what is counted by name: a bar each, the longest for the
+// largest count, each with its share of the total. Past the sixth line the
+// rest is counted together: a drawing is read, not a list.
+//   rows: [[label, count], …] already in the order to show.
+function countBars({ title, note, rows, total, noun, kept = 6 }) {
+  const shown = rows.slice(0, kept);
+  const rest = rows.slice(kept).reduce((sum, [, count]) => sum + count, 0);
+  const top = Math.max(...rows.map(([, count]) => count));
+  const some = (count) => `${count} ${noun}${count > 1 ? "s" : ""}`;
+  const row = ([label, count], index) => `<li class="bar-row" title="${escapeHtml(`${label} : ${some(count)} sur ${total}`)}">
+      <span class="bar-name">${escapeHtml(label)}</span><strong class="bar-value">${count} <small>· ${Math.round((count / total) * 100)} %</small></strong>
+      <span class="bar-track" aria-hidden="true"><i style="width:${Math.max((count / top) * 100, 2)}%;background:var(--viz-ramp-${Math.max(7 - index, 2)})"></i></span></li>`;
+  return `<figure class="chart-card"><header class="chart-head"><div><h3>${escapeHtml(title)}</h3><p class="chart-note">${escapeHtml(note)}</p></div></header>
+    <div class="chart-body"><ul class="bar-list">${shown.map(row).join("")}${rest > 0 ? `<li class="bar-rest">et ${some(rest)} dans ${rows.length - kept} autre${rows.length - kept > 1 ? "s" : ""}</li>` : ""}</ul></div></figure>`;
+}
+
+// Where the files of the list come from, and where they are: counted from the
+// list shown, a bar each, the longest for the most files. Nothing estimated.
+const clientsInsights = document.querySelector("#clients-insights");
+function renderClientInsights(clients, query) {
+  if (!clientsInsights) {
+    return;
+  }
+  const tally = (read) => {
+    const counts = new Map();
+    for (const client of clients) {
+      const key = String(read(client) ?? "").trim() || "Non renseignée";
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"));
+  };
+  clientsInsights.hidden = clients.length < 2;
+  if (clientsInsights.hidden) {
+    clientsInsights.innerHTML = "";
+    return;
+  }
+  const scope = query ? "dans cette recherche" : `sur ${clients.length} fiches`;
+  clientsInsights.innerHTML = countBars({ title: "D'où ils viennent", note: `La source notée à l'ouverture de la fiche, ${scope}`, rows: tally((client) => client.sourceLabel), total: clients.length, noun: "fiche" })
+    + countBars({ title: "Où ils sont", note: `La ville de la fiche, ${scope}`, rows: tally((client) => client.city), total: clients.length, noun: "fiche" });
 }
 
 async function openClient(reference) {
@@ -3185,7 +3248,7 @@ function renderAdmin({ overview, letterhead = [], canDecide }) {
     ["Contrats", overview.contracts.length, "en cours"]
   ];
   adminStats.innerHTML = tiles.map(([label, value, hint], index) => `
-    <div class="stat-tile ${index === 0 && value > 0 ? "is-alert" : ""}"><strong>${value}</strong><span>${escapeHtml(label)}</span><small>${escapeHtml(hint)}</small></div>
+    <div class="stat-tile ${index === 0 && value > 0 ? "is-alert" : ""}">${tileIcon(label)}<strong>${value}</strong><span>${escapeHtml(label)}</span><small>${escapeHtml(hint)}</small></div>
   `).join("");
   const table = (head, rows) => `<div class="answer-table"><table><thead><tr>${head.map((value) => `<th>${escapeHtml(value)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
   const sections = [];
@@ -3400,7 +3463,7 @@ function renderSaas(overview, { portalLinked = false, cardPayments = null } = {}
     ["En retard", formatDh(overview.lateTtc), "TTC, échéance passée"]
   ];
   saasStats.innerHTML = tiles.map(([label, value, hint], index) => `
-    <div class="stat-tile ${index === 3 && overview.lateTtc > 0 ? "is-alert" : ""}"><strong>${escapeHtml(String(value))}</strong><span>${escapeHtml(label)}</span><small>${escapeHtml(hint)}</small></div>
+    <div class="stat-tile ${index === 3 && overview.lateTtc > 0 ? "is-alert" : ""}">${tileIcon(label)}<strong>${escapeHtml(String(value))}</strong><span>${escapeHtml(label)}</span><small>${escapeHtml(hint)}</small></div>
   `).join("");
   const table = (head, rows) => `<div class="answer-table"><table><thead><tr>${head.map((value) => `<th>${escapeHtml(value)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
   const data = (entry) => `data-slug="${escapeHtml(entry.slug)}" data-period="${escapeHtml(entry.period)}"`;
@@ -3507,6 +3570,7 @@ const improvementList = document.querySelector("#improvement-list");
 const improvementCount = document.querySelector("#improvement-count");
 const improvementView = { data: null, filter: null, busy: new Set() };
 const pilotTiles = document.querySelector("#pilot-tiles");
+const pilotInsights = document.querySelector("#pilot-insights");
 const pilotPeriodForm = document.querySelector("#pilot-period");
 document.querySelector("#refresh-improvement").addEventListener("click", () => refreshImprovement());
 pilotPeriodForm.addEventListener("submit", (event) => {
@@ -3699,7 +3763,15 @@ function renderPilot(indicators) {
   if (toField && !toField.value) toField.value = period.to;
   const percent = (value) => (value === null ? "—" : `${String(value).replace(".", ",")} %`);
   const plural = (count, word) => `${count} ${word}${count > 1 ? "s" : ""}`;
-  const kinds = Object.entries(anomalies.byKind).map(([kind, count]) => `${kind} ${count}`).join(" · ");
+  // The kinds in the cockpit's words, the most frequent first: said in a
+  // line on the tile, drawn as bars under the tiles.
+  const named = (kind) => { const label = ANOMALY_KIND_LABELS[kind] ?? kind.replaceAll("_", " "); return label.charAt(0).toUpperCase() + label.slice(1); };
+  const kindRows = Object.entries(anomalies.byKind ?? {}).map(([kind, count]) => [named(kind), count]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"));
+  const kinds = kindRows.length > 0 ? `${kindRows.length} nature${kindRows.length > 1 ? "s" : ""} différente${kindRows.length > 1 ? "s" : ""}, la première : ${kindRows[0][0].toLowerCase()}` : "";
+  if (pilotInsights) {
+    pilotInsights.hidden = kindRows.length < 2;
+    pilotInsights.innerHTML = pilotInsights.hidden ? "" : countBars({ title: "Anomalies par nature", note: `Ce que les agents ont relevé sur la période, sur ${anomalies.detected} anomalie${anomalies.detected > 1 ? "s" : ""}`, rows: kindRows, total: anomalies.detected, noun: "anomalie", kept: 8 });
+  }
   const tiles = [
     ["Commandes en retard", percent(lateOrders.percent), `${lateOrders.late} sur ${plural(lateOrders.worked, "commande")} suivie${lateOrders.worked > 1 ? "s" : ""}${lateOrders.numbers.length > 0 ? ` : BC ${lateOrders.numbers.join(", ")}` : ""}`],
     ["Délai moyen de résolution", resolution.averageDays === null ? "—" : `${String(resolution.averageDays).replace(".", ",")} j`, `${plural(resolution.resolved, "anomalie")} levée${resolution.resolved > 1 ? "s" : ""} · ${resolution.stillOpen} encore ouverte${resolution.stillOpen > 1 ? "s" : ""}`],
@@ -3710,7 +3782,7 @@ function renderPilot(indicators) {
     ["Fausses alertes", percent(falseAlarms.percent), `${plural(falseAlarms.count, "alerte")} écartée${falseAlarms.count > 1 ? "s" : ""} par la direction`]
   ];
   pilotTiles.innerHTML = tiles.map(([label, value, hint]) => `
-    <div class="pilot-tile"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong><small>${escapeHtml(hint)}</small></div>
+    <div class="pilot-tile">${tileIcon(label)}<span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong><small>${escapeHtml(hint)}</small></div>
   `).join("") + `<p class="pilot-foot muted">Du ${escapeHtml(formatIsoDay(period.from))} au ${escapeHtml(formatIsoDay(period.to))} (${period.days} jours).</p>`;
 }
 improvementStats.addEventListener("click", (event) => {
@@ -3846,7 +3918,7 @@ function renderImprovement(data) {
   const counts = { decide: proposed.length, analyse: waiting.length, open: open.length, rules: inForce.length };
   improvementStats.innerHTML = IMPROVEMENT_FILTERS.map((entry) => `
     <button type="button" class="stat-tile ${entry.id === "decide" && counts.decide > 0 ? "is-alert" : ""}" data-filter="${entry.id}" aria-pressed="${improvementView.filter === entry.id}">
-      <strong>${counts[entry.id]}</strong><span>${escapeHtml(entry.label)}</span><small>${escapeHtml(entry.hint)}</small>
+      ${tileIcon(entry.label)}<strong>${counts[entry.id]}</strong><span>${escapeHtml(entry.label)}</span><small>${escapeHtml(entry.hint)}</small>
     </button>
   `).join("");
 
@@ -5262,6 +5334,7 @@ async function refreshOrders() {
   } catch (error) {
     ordersList.innerHTML = card("Carnet indisponible", escapeHtml(error.message), "warning");
     dashboard.orders(null);
+    ordersChart.orders(null);
   }
 }
 
@@ -5272,6 +5345,7 @@ function renderOrders(orders) {
   ordersCount.hidden = flagged === 0;
   updateOverview({ orders });
   dashboard.orders(orders);
+  ordersChart.orders(orders);
   if (orders.length === 0) {
     ordersFilters.innerHTML = "";
     ordersList.innerHTML = `
@@ -5288,7 +5362,7 @@ function renderOrders(orders) {
     const count = orders.filter(entry.test).length;
     return `
       <button type="button" class="stat-tile ${entry.id === "watch" && count > 0 ? "is-alert" : ""}" data-filter="${entry.id}" aria-pressed="${entry.id === filter.id}">
-        <strong>${count}</strong><span>${escapeHtml(entry.label)}</span><small>${escapeHtml(entry.hint)}</small>
+        ${tileIcon(entry.label)}<strong>${count}</strong><span>${escapeHtml(entry.label)}</span><small>${escapeHtml(entry.hint)}</small>
       </button>
     `;
   }).join("");
@@ -5643,16 +5717,24 @@ async function decideCncFile(number, id, decision, reason, workshopValidation = 
   await refreshOrders();
 }
 
+// The drawing beside a document, by what the document is.
+const DOCUMENT_ICONS = Object.freeze({ quote: "file-pen", purchase_order: "cart", invoice: "receipt", delivery_note: "truck", payment_receipt: "banknote", credit_note: "refresh" });
+// What a validation's state is called on its card.
+const APPROVAL_STATUS_LABELS = Object.freeze({ pending: "en attente", requested: "demandée", approved: "autorisée", rejected: "refusée", cancelled: "annulée", expired: "expirée" });
+
+// How heavy an action is, in the cockpit's words.
+const RISK_LABELS = Object.freeze({ low: "faible", medium: "moyen", high: "élevé", critical: "critique" });
+
 // A document of the register: one row, with its PDF to open.
 function registerRow(entry) {
   return `
     <li class="register-row">
       <span class="register-date">${escapeHtml(entry.date || entry.frenchDate || "")}</span>
-      <span class="register-what"><b>${escapeHtml(entry.typeLabel)} n° ${escapeHtml(entry.number)}</b> · ${escapeHtml(entry.client || "client non précisé")}${entry.object ? `<small>${escapeHtml(entry.object)}</small>` : ""}</span>
+      <span class="register-what"><i class="doc-icon" data-type="${escapeHtml(entry.type ?? "")}" aria-hidden="true">${icon(DOCUMENT_ICONS[entry.type] ?? "file")}</i><span><b>${escapeHtml(entry.typeLabel)} n° ${escapeHtml(entry.number)}</b> · ${escapeHtml(entry.client || "client non précisé")}${entry.object ? `<small>${escapeHtml(entry.object)}</small>` : ""}</span></span>
       <span class="register-amount">${entry.totalTtc === null || entry.totalTtc === undefined ? "" : escapeHtml(formatDh(entry.totalTtc))}</span>
       <span class="tag ${["commandé", "accepté"].includes(entry.status) ? "ok" : ["refusé", "expiré"].includes(entry.status) ? "warning" : ""}">${escapeHtml(entry.status)}${entry.version > 1 ? ` · version ${escapeHtml(String(entry.version))}` : ""}</span>
-      ${entry.type === "quote" && entry.status === "approuvé" ? `<button type="button" class="secondary" data-quote-sent="${escapeHtml(entry.number)}">${icon("check")}Remis au client</button>` : ""}
-      <button type="button" class="secondary" data-open-pdf="${escapeHtml(entry.stem)}">${icon("file")}Ouvrir le PDF</button>
+      <span class="register-actions">${entry.type === "quote" && entry.status === "approuvé" ? `<button type="button" class="secondary" data-quote-sent="${escapeHtml(entry.number)}">${icon("check")}Remis au client</button>` : ""}
+      <button type="button" class="secondary" data-open-pdf="${escapeHtml(entry.stem)}">${icon("file")}Ouvrir le PDF</button></span>
       ${emailView.configured ? `<details class="mail-send register-mail">
         <summary>${icon("send")}Envoyer par e-mail</summary>
         <form data-email-form data-document="${escapeHtml(entry.stem)}" data-recipient="${escapeHtml(entry.client || "")}" data-kind="document">
@@ -6820,12 +6902,12 @@ function renderApprovals() {
           <h3>${escapeHtml(approval.action)}</h3>
           <p class="whitespace-pre-line">${escapeHtml(approval.reason ?? "Validation humaine requise.")}</p>
         </div>
-        <span class="tag warning">${escapeHtml(approval.status)}</span>
+        <span class="tag warning">${escapeHtml(APPROVAL_STATUS_LABELS[approval.status] ?? approval.status)}</span>
       </header>
       <div class="approval-meta">
         ${avatar(approval.agent)}
         <span>${escapeHtml(formatAgent(approval.agent))}</span>
-        <span class="tag ${["high", "critical"].includes(approval.risk) ? "danger" : "warning"}">Risque ${escapeHtml(approval.risk ?? "medium")}</span>
+        <span class="tag ${["high", "critical"].includes(approval.risk) ? "danger" : "warning"}">Risque ${escapeHtml(RISK_LABELS[approval.risk ?? "medium"] ?? approval.risk)}</span>
       </div>
       <p class="approval-status muted">Validation requise. Aucune exécution avant autorisation humaine.</p>
       <div class="approval-actions">
@@ -7118,6 +7200,24 @@ function setDocumentStep(step) {
   });
 }
 
+// The small drawing at the corner of a figure's tile, by what the tile counts.
+const TILE_ICONS = Object.freeze({
+  "Solde d'ouverture": "clock", "Entrées": "arrow-down-right", "Sorties": "arrow-up-right", "Solde de clôture": "wallet",
+  "Matières suivies": "boxes", "À commander": "cart", "Valeur du stock": "coins", "Mouvements": "activity",
+  "Effectif": "users", "Absents aujourd'hui": "calendar", "Congés à décider": "user-check", "Postes ouverts": "briefcase", "Congés à venir": "sun",
+  "Clients": "user-check", "Prospects": "users", "Devis ouverts": "file-pen", "Commandé": "receipt",
+  "Échéances en retard": "circle-alert", "Échéances": "calendar", "Courriers à traiter": "mail", "Contrats": "briefcase",
+  "Revenu mensuel": "trend", "Entreprises actives": "building", "À encaisser": "wallet", "En retard": "clock",
+  "Commandes en retard": "clock", "Délai moyen de résolution": "gauge", "Anomalies détectées": "alert", "Procédures approuvées": "check-circle",
+  "Incidents récurrents": "refresh", "Temps administratif économisé": "zap", "Fausses alertes": "shield",
+  "À valider": "shield", "À analyser": "search", "Anomalies ouvertes": "alert", "Règles en vigueur": "scale",
+  "Toutes": "layers", "À surveiller": "alert", "En atelier": "hammer", "À lancer": "clock", "Installées": "check-circle",
+  "Devis émis": "file-pen", "Transformation": "target", "CA commandé": "receipt", "CA facturé": "file", "CA encaissé": "wallet", "Publicité": "megaphone"
+});
+function tileIcon(label) {
+  return `<i class="tile-icon" aria-hidden="true">${icon(TILE_ICONS[label] ?? "chart")}</i>`;
+}
+
 function icon(name) {
   return `<svg class="i" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 }
@@ -7405,7 +7505,7 @@ function renderDatasheetRequest(payload) {
       <li>
         <strong>Approbation</strong>
         ${approval
-          ? `<span class="tag warning">${escapeHtml(approval.status)}</span><span class="muted">${escapeHtml(approval.requestedAction)}</span>`
+          ? `<span class="tag warning">${escapeHtml(APPROVAL_STATUS_LABELS[approval.status] ?? approval.status)}</span><span class="muted">${escapeHtml(approval.requestedAction)}</span>`
           : '<span class="muted">aucune approbation ouverte</span>'}
       </li>
     </ul>
@@ -8184,6 +8284,7 @@ async function refreshSales() {
     }
     salesView.data = payload;
     renderSales(payload);
+    salesChart.sales(payload.report);
     // The briefing draws the period the report opens on, not one chosen since.
     const period = `${payload.report?.from}/${payload.report?.to}`;
     dashboardSalesPeriod ??= period;
@@ -8192,6 +8293,7 @@ async function refreshSales() {
     }
   } catch (error) {
     salesTiles.innerHTML = `<p class="muted text-[13px]">${escapeHtml(error.message)}</p>`;
+    salesChart.sales(null);
     if (dashboardSalesPeriod === null) {
       dashboard.sales(null);
     }
@@ -8225,7 +8327,7 @@ function renderSales({ report, axes, targets, canDecide }) {
       ? [now.costPerLead === null ? "" : `${formatDh(now.costPerLead)} par prospect`, now.costPerSale === null ? "" : `${formatDh(now.costPerSale)} par commande`].filter(Boolean).join(" · ") || "rien à diviser sur la période"
       : "dépenses « Publicité et marketing » de la caisse"]
   ];
-  salesTiles.innerHTML = tiles.map(([label, value, hint]) => `<div class="pilot-tile"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong><small>${escapeHtml(hint)}</small></div>`).join("")
+  salesTiles.innerHTML = tiles.map(([label, value, hint]) => `<div class="pilot-tile">${tileIcon(label)}<span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong><small>${escapeHtml(hint)}</small></div>`).join("")
     + `<p class="pilot-foot muted">Du ${escapeHtml(formatIsoDay(report.from))} au ${escapeHtml(formatIsoDay(report.to))}, comparé au ${escapeHtml(formatIsoDay(report.previous.from))} – ${escapeHtml(formatIsoDay(report.previous.to))}.</p>`;
 
   salesObjective.hidden = !report.objective;
@@ -8270,6 +8372,12 @@ async function loadPanels() {
   refreshReports();
   refreshSales();
   renderHistory();
+  // The view the page was opened on, when it is one the lines above do not
+  // load: it asked for its lines before the session was known.
+  const open = globalThis.location?.hash?.slice(1);
+  if (["clients", "team", "company", "saas"].includes(open)) {
+    showView(open);
+  }
   await refreshApprovals();
 }
 // Without a session the page finishes loading behind the sign-in, and the

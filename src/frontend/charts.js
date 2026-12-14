@@ -183,17 +183,23 @@ function emptyPlot(text) {
   return h("p", { class: "chart-empty", text });
 }
 
-export function createDashboard({ root, money, signedMoney = money, variation, onOpen = () => {} } = {}) {
+// only: the cards wanted (cash, sales, workshop), for a view that shows one
+// of them at the head of its own page; such a card does not open the view it
+// is already in.
+export function createDashboard({ root, money, signedMoney = money, variation, onOpen = () => {}, only = null } = {}) {
   // Not a page (a test that loads the cockpit's script with a stand-in document).
   if (!root || typeof document === "undefined" || typeof globalThis.HTMLElement !== "function" || !(root instanceof globalThis.HTMLElement)) {
     return { cash() {}, sales() {}, orders() {} };
   }
   const reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-  const cards = {
-    cash: card("chart-cash", { title: "Trésorerie", note: "Solde en fin de journée", view: "cash", viewLabel: "Ouvrir la caisse", onOpen }),
-    sales: card("chart-sales", { title: "Ventes", note: "Du devis à l'encaissement", view: "quotes", viewLabel: "Ouvrir le bilan commercial", onOpen }),
-    workshop: card("chart-workshop", { title: "Atelier", note: "Commandes en cours, par étape", view: "orders", viewLabel: "Ouvrir les commandes", onOpen })
+  const id = (name) => (only ? `${root.id}-${name}` : `chart-${name}`);
+  const view = (name) => (only ? null : name);
+  const all = {
+    cash: card(id("cash"), { title: only ? "Le mois" : "Trésorerie", note: "Solde en fin de journée", view: view("cash"), viewLabel: "Ouvrir la caisse", onOpen }),
+    sales: card(id("sales"), { title: only ? "Du devis à l'encaissement" : "Ventes", note: "Du devis à l'encaissement", view: view("quotes"), viewLabel: "Ouvrir le bilan commercial", onOpen }),
+    workshop: card(id("workshop"), { title: only ? "Où en sont les commandes" : "Atelier", note: "Commandes en cours, par étape", view: view("orders"), viewLabel: "Ouvrir les commandes", onOpen })
   };
+  const cards = Object.fromEntries(Object.entries(all).filter(([name]) => !only || only.includes(name)));
   for (const entry of Object.values(cards)) {
     entry.body.append(h("div", { class: "chart-skeleton", "aria-hidden": "true" }));
     root.append(entry.node);
@@ -362,6 +368,9 @@ export function createDashboard({ root, money, signedMoney = money, variation, o
   let showTable = false;
   function cash(data) {
     const entry = cards.cash;
+    if (!entry) {
+      return;
+    }
     if (!data?.month) {
       settle(entry, false);
       return;
@@ -407,6 +416,9 @@ export function createDashboard({ root, money, signedMoney = money, variation, o
   // --- the sales of the period -------------------------------------------------
   function sales(report) {
     const entry = cards.sales;
+    if (!entry) {
+      return;
+    }
     if (!report?.totals) {
       settle(entry, false);
       return;
@@ -448,6 +460,9 @@ export function createDashboard({ root, money, signedMoney = money, variation, o
   // --- the workshop, by step -----------------------------------------------------
   function orders(list) {
     const entry = cards.workshop;
+    if (!entry) {
+      return;
+    }
     if (!Array.isArray(list)) {
       settle(entry, false);
       return;

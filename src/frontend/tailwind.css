@@ -4326,6 +4326,285 @@
   .wa-reply textarea {
     @apply min-h-[44px] flex-1 resize-y;
   }
+
+  /* ---------- Figures: one look for every tile, and the drawings of a view ---------- */
+
+  /* A tile says one figure: what it counts, the figure, what it means. The
+     small drawing at its corner wears the colour of what the tile says. */
+  .stat-tile,
+  .cash-tile,
+  .pilot-tile {
+    @apply relative transition-[border-color,box-shadow,translate] duration-200 ease-out-soft;
+  }
+
+  .stat-tile {
+    @apply bg-surface px-4 py-3.5 shadow-card;
+  }
+
+  .pilot-tile {
+    @apply bg-surface px-4 py-3.5 shadow-xs;
+  }
+
+  button.stat-tile:hover,
+  .cash-tile:hover,
+  .pilot-tile:hover {
+    @apply -translate-y-px border-line-strong;
+    box-shadow: var(--shadow-raised);
+  }
+
+  .tile-icon {
+    --chip: var(--brand);
+    @apply pointer-events-none absolute top-3 right-3 grid size-8 place-items-center rounded-xl not-italic max-sm:top-2.5 max-sm:right-2.5 max-sm:size-7;
+    color: var(--chip);
+    background: color-mix(in srgb, var(--chip) 11%, transparent);
+  }
+
+  .tile-icon .i {
+    @apply size-4;
+  }
+
+  /* The words of a tile leave the corner to its drawing. */
+  .stat-tile > strong,
+  .cash-tile > span,
+  .pilot-tile > span {
+    @apply pr-10;
+  }
+
+  /* On a phone the label of a cash tile runs on two lines: it gives the
+     drawing its whole column. */
+  .cash-tile > span {
+    @apply max-sm:min-h-8 max-sm:pr-9 max-sm:tracking-[0.04em];
+  }
+
+  .stat-tile.is-alert .tile-icon {
+    --chip: var(--danger);
+  }
+
+  .stat-tile[aria-pressed="true"] .tile-icon {
+    color: var(--brand-ink);
+    background: var(--brand);
+  }
+
+  .cash-tile .tile-icon {
+    --chip: var(--tone);
+  }
+
+  .cash-tile:not([data-tone]) .tile-icon {
+    --chip: var(--muted);
+  }
+
+  /* The day's closing balance is the figure the view is read for: it wears
+     the cockpit's pine, as the cash tile of the briefing does. */
+  .cash-tile.is-closing[data-tone="brand"] {
+    @apply border-transparent text-white;
+    background:
+      radial-gradient(120% 140% at 100% 0%, rgb(255 255 255 / 0.14), transparent 55%),
+      linear-gradient(145deg, #12775e, #0a4a3a);
+    box-shadow: var(--shadow-brand);
+  }
+
+  .cash-tile.is-closing[data-tone="brand"] span {
+    @apply text-white/70;
+  }
+
+  .cash-tile.is-closing[data-tone="brand"] strong {
+    @apply text-white;
+  }
+
+  .cash-tile.is-closing[data-tone="brand"] small {
+    @apply text-white/80;
+  }
+
+  .cash-tile.is-closing[data-tone="brand"] .tile-icon {
+    color: #ffffff;
+    background: rgb(255 255 255 / 0.16);
+  }
+
+  /* A view's own drawing, at the head of its page: the card of the briefing,
+     with the room a whole page gives it. */
+  .view-insights {
+    @apply grid gap-4;
+  }
+
+  .view-insights .chart-card {
+    @apply gap-4 rounded-3xl p-5 md:p-6;
+  }
+
+  .view-insights .chart-head h3 {
+    @apply text-[15px];
+  }
+
+  .view-insights .chart-plot.is-cash {
+    @apply h-[260px] lg:h-[300px];
+  }
+
+  .view-insights .chart-figure strong {
+    @apply text-[18px];
+  }
+
+  .view-insights .segment-bar {
+    @apply h-3;
+  }
+
+  .view-insights .segment-list {
+    @apply grid grid-cols-2 gap-x-6 gap-y-2 md:grid-cols-3 xl:grid-cols-4;
+  }
+
+  .view-insights .bar-list {
+    @apply gap-4;
+  }
+
+  .view-insights .bar-track {
+    @apply h-2.5;
+  }
+
+  /* Inside a panel the drawing sits on the panel's own surface. */
+  .panel .view-insights .chart-card {
+    @apply border-line bg-surface-2 shadow-none;
+  }
+
+  /* Two drawings side by side where the page has the room. */
+  .view-insights-2 {
+    @apply lg:grid-cols-2;
+  }
+
+  .bar-value small {
+    @apply text-[11.5px] font-normal text-muted;
+  }
+
+  .bar-rest {
+    @apply text-[12px] text-muted;
+  }
+
+  /* The figures of the commercial report are amounts: a size they fit at,
+     beside the drawing at the corner. */
+  .sales-tiles {
+    @apply grid-cols-[repeat(auto-fill,minmax(200px,1fr))];
+  }
+
+  .sales-tiles .pilot-tile strong {
+    @apply text-[20px] whitespace-nowrap;
+  }
+
+  /* ---------- People: a name with its initials ---------- */
+
+  .person {
+    @apply flex min-w-0 items-center gap-3;
+  }
+
+  .person > span {
+    @apply flex min-w-0 flex-col;
+  }
+
+  .person small {
+    @apply text-[11.5px];
+  }
+
+  .avatar {
+    --tint: var(--muted);
+    @apply grid size-8 shrink-0 place-items-center rounded-full text-[11px] font-semibold tracking-wide not-italic;
+    color: var(--tint);
+    background: color-mix(in srgb, var(--tint) 13%, transparent);
+  }
+
+  .avatar[data-status="client"] {
+    --tint: var(--good);
+  }
+
+  .avatar[data-status="prospect"] {
+    --tint: var(--info);
+  }
+
+  /* ---------- Tables: rows that are read across ---------- */
+
+  .answer-table {
+    @apply rounded-2xl shadow-xs;
+  }
+
+  .answer-table thead th {
+    @apply sticky top-0 z-[1] bg-surface-2;
+  }
+
+  .answer-table tbody tr.is-clickable {
+    @apply cursor-pointer transition-colors duration-150;
+  }
+
+  .answer-table tbody tr.is-clickable td {
+    @apply align-middle;
+  }
+
+  .answer-table tbody tr.is-clickable:hover td {
+    @apply bg-brand-soft/60;
+  }
+
+  .answer-table tbody tr.is-clickable:hover td:first-child {
+    box-shadow: inset 3px 0 0 var(--brand);
+  }
+
+  /* ---------- Nothing yet: a view that waits for its first line ---------- */
+
+  /* A quiet stage for the drawing: a soft light behind it, a fine grid that
+     fades at the edges, and the words that say how the view fills. */
+  .all-clear,
+  .empty-state:not(.summary-panel .empty-state) {
+    @apply relative isolate gap-2.5 overflow-hidden border-solid border-line bg-surface py-14 shadow-card;
+  }
+
+  .all-clear::before,
+  .empty-state:not(.summary-panel .empty-state)::before {
+    content: "";
+    @apply pointer-events-none absolute inset-0 -z-10;
+    background:
+      radial-gradient(42% 60% at 50% 0%, color-mix(in srgb, var(--brand) 9%, transparent), transparent 70%),
+      linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 28px 28px,
+      linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0 / 28px 28px;
+    mask-image: radial-gradient(60% 85% at 50% 0%, #000 20%, transparent 78%);
+  }
+
+  .all-clear .badge {
+    @apply mb-1 size-14 rounded-2xl bg-surface text-brand;
+    box-shadow: 0 0 0 1px var(--line), 0 0 0 6px color-mix(in srgb, var(--brand) 7%, transparent), var(--shadow-raised);
+  }
+
+  .all-clear p,
+  .empty-state p {
+    @apply text-[13.5px] leading-relaxed;
+  }
+
+  /* ---------- The register: a document is known by its drawing ---------- */
+
+  .register-row {
+    @apply -mx-2 rounded-xl px-2 transition-colors duration-150 hover:bg-surface-2;
+  }
+
+  .register-what {
+    @apply flex min-w-0 items-center gap-3;
+  }
+
+  .register-what > span {
+    @apply min-w-0;
+  }
+
+  .doc-icon {
+    --tint: var(--muted);
+    @apply grid size-8 shrink-0 place-items-center rounded-xl not-italic;
+    color: var(--tint);
+    background: color-mix(in srgb, var(--tint) 12%, transparent);
+  }
+
+  .doc-icon .i {
+    @apply size-4;
+  }
+
+  .doc-icon[data-type="quote"] { --tint: var(--info); }
+  .doc-icon[data-type="purchase_order"] { --tint: var(--warn); }
+  .doc-icon[data-type="invoice"] { --tint: var(--brand); }
+  .doc-icon[data-type="payment_receipt"] { --tint: var(--good); }
+  .doc-icon[data-type="credit_note"] { --tint: var(--danger); }
+
+  .register-actions {
+    @apply flex flex-wrap items-center gap-2 sm:justify-end;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

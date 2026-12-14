@@ -428,6 +428,7 @@
             <p>Chaque bon de commande validé, de l'étude technique à l'installation. L'avancement compte les étapes terminées : changez-les ici, ou dites simplement au Director ce qui a avancé.</p>
             <button type="button" class="secondary" id="refresh-orders"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Rafraîchir</button>
           </header>
+          <div id="orders-insights" class="view-insights" hidden></div>
           <section id="capacity-panel" class="panel budgets-panel" aria-labelledby="capacity-title">
             <div class="panel-heading">
               <div>
@@ -488,6 +489,7 @@
             </div>
           </header>
           <div id="cash-balance" class="cash-balance" aria-live="polite"></div>
+          <div id="cash-insights" class="view-insights" hidden></div>
           <section id="budgets-panel" class="panel budgets-panel" aria-labelledby="budgets-title">
             <div class="panel-heading">
               <div>
@@ -641,6 +643,7 @@
               </form>
             </header>
             <div id="pilot-tiles" class="pilot-tiles"></div>
+            <div id="pilot-insights" class="view-insights mt-4" hidden></div>
           </section>
           <details id="commercial-rules" class="panel commercial-rules">
             <summary><strong>Règles commerciales</strong><small id="commercial-rules-summary" class="muted"></small></summary>
@@ -890,6 +893,7 @@
             <button type="submit" class="secondary">Chercher</button>
           </form>
           <div id="clients-stats" class="stat-tiles stat-tiles-4" aria-live="polite"></div>
+          <div id="clients-insights" class="view-insights view-insights-2" hidden></div>
           <div id="clients-detail"></div>
           <div id="clients-body" class="plans-list"></div>
           <details class="mail-send">
@@ -1103,6 +1107,7 @@
               </form>
             </header>
             <div id="sales-tiles" class="pilot-tiles sales-tiles" aria-live="polite"></div>
+            <div id="sales-insights" class="view-insights" hidden></div>
             <p id="sales-objective" class="sales-objective" hidden></p>
             <form id="sales-target-form" class="sales-target" hidden>
               <label>Objectif de CA commandé<input name="month" type="month" required></label>

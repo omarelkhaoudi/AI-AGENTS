@@ -4,9 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
-    <meta name="theme-color" content="#f4f6f3" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#0a0e0d" media="(prefers-color-scheme: dark)">
-    <title>Portail</title>
+    <meta name="theme-color" content="#0a1230" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#070b18" media="(prefers-color-scheme: dark)">
+    <title>Le Gérant — ERP intelligent</title>
+    <meta name="description" content="Le Gérant, l'ERP intelligent : pilotez votre entreprise avec une équipe d'agents IA qui organise vos opérations, surveille vos finances et vous aide à décider.">
+    <link rel="icon" href="/logo.svg?v=2" type="image/svg+xml">
     <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/portail.css">
     <script src="/portail.js" defer></script>
@@ -39,11 +41,11 @@
       <!-- Beside the sign-in pages on a wide screen: what the portal is for. -->
       <aside class="hero" aria-label="Présentation">
         <a class="hero-brand" href="#/bienvenue">
-          <span class="brand-mark" aria-hidden="true">E</span>
-          <span data-platform-name>ERP intelligent</span>
+          <img class="brand-mark" src="/logo.svg?v=2" alt="" width="32" height="32">
+          <span data-platform-name>Le Gérant</span>
         </a>
         <div>
-          <p class="hero-title">Toutes vos entreprises, un seul accès.</p>
+          <p class="hero-title">Votre entreprise. Votre équipe IA. Votre liberté.</p>
           <ul class="hero-points">
             <li><span aria-hidden="true"><svg class="i"><use href="#p-building"/></svg></span>Un cockpit par entreprise, ouvert d'ici en un clic</li>
             <li><span aria-hidden="true"><svg class="i"><use href="#p-users"/></svg></span>Votre équipe invitée par e-mail, chacun avec son rôle</li>
@@ -56,10 +58,11 @@
       <!-- Above the public page: the platform, its sections, the way in. -->
       <header class="pubbar">
         <a class="brand" href="#/bienvenue">
-          <span class="brand-mark" aria-hidden="true">E</span>
-          <span class="brand-name" data-platform-name>ERP intelligent</span>
+          <img class="brand-mark" src="/logo.svg?v=2" alt="" width="32" height="32">
+          <span class="brand-name" data-platform-name>Le Gérant</span>
         </a>
         <nav class="pubnav" aria-label="Sections de la page">
+          <a href="#/bienvenue?voir=equipe">Équipe IA</a>
           <a href="#/bienvenue?voir=fonctions">Fonctionnalités</a>
           <a href="#/bienvenue?voir=offres" data-offers-link>Offres</a>
           <a href="#/bienvenue?voir=contact">Contact</a>
@@ -74,8 +77,8 @@
       <!-- Above the signed-in pages: the platform, the person, the way out. -->
       <header class="topbar">
         <a class="brand" href="#/accueil">
-          <span class="brand-mark" aria-hidden="true">E</span>
-          <span class="brand-name" data-platform-name>ERP intelligent</span>
+          <img class="brand-mark" src="/logo.svg?v=2" alt="" width="32" height="32">
+          <span class="brand-name" data-platform-name>Le Gérant</span>
         </a>
         <div class="account">
           <span class="account-avatar" data-account-initials aria-hidden="true"></span>
@@ -89,97 +92,259 @@
 
       <main class="shell">
         <a class="brand brand-solo" href="#/bienvenue">
-          <span class="brand-mark" aria-hidden="true">E</span>
-          <span class="brand-name" data-platform-name>ERP intelligent</span>
+          <img class="brand-mark" src="/logo.svg?v=2" alt="" width="32" height="32">
+          <span class="brand-name" data-platform-name>Le Gérant</span>
         </a>
 
         <!-- The public page: what the platform does, its offers, and a question
              form, for someone who has no account yet. -->
         <section class="landing" data-kind="public" data-view="bienvenue" hidden>
+          <!-- 1. What Le Gérant is, in one screen. -->
           <div class="land-hero">
             <div class="wrap land-hero-grid">
               <div>
-                <p class="eyebrow">ERP et agents IA pour les petites et moyennes entreprises</p>
-                <h1>Pilotez votre entreprise avec une équipe d'agents IA.</h1>
-                <p class="land-lead">Devis, commandes, stock, caisse et équipe dans un seul cockpit. Les agents préparent le travail ; rien de sensible ne part sans votre accord.</p>
+                <p class="eyebrow">Le Gérant · ERP intelligent</p>
+                <h1>Votre entreprise. Votre équipe IA. Votre liberté.</h1>
+                <p class="land-lead">Pilotez votre entreprise avec une équipe intelligente qui travaille à vos côtés, organise vos opérations, surveille vos finances et vous aide à prendre les bonnes décisions.</p>
                 <div class="land-actions">
-                  <a class="button big" href="#/inscription" data-guest>Créer mon entreprise<svg class="i" aria-hidden="true"><use href="#p-forward"/></svg></a>
+                  <a class="button big" href="#/inscription" data-guest>Rencontrer mon Gérant<svg class="i" aria-hidden="true"><use href="#p-forward"/></svg></a>
                   <a class="button big" href="#/accueil" data-member hidden>Ouvrir mes entreprises<svg class="i" aria-hidden="true"><use href="#p-forward"/></svg></a>
-                  <a class="button big quiet" href="#/bienvenue?voir=offres" data-offers-link>Voir les offres</a>
+                  <a class="button big quiet" href="#/bienvenue?voir=copilote">Voir la démonstration</a>
                 </div>
                 <p class="land-note" data-trial-note hidden></p>
               </div>
               <figure class="preview">
-                <div class="preview-agents" aria-hidden="true">
-                  <span class="on">Director</span><span>Commercial</span><span>Finance</span><span>Production</span><span>Achats</span>
+                <div class="preview-head">
+                  <img class="preview-face" src="/logo.svg?v=2" alt="" width="44" height="44">
+                  <div><strong>Le Gérant</strong><span>Avatar IA · votre copilote</span></div>
                 </div>
-                <p class="bubble me">Prépare un devis pour trois bureaux en chêne.</p>
-                <p class="bubble">Le devis est prêt. Il attend votre accord avant de partir chez le client.</p>
-                <p class="preview-check"><svg class="i" aria-hidden="true"><use href="#p-shield"/></svg>À valider par vous</p>
-                <figcaption>Exemple d'échange avec le Director</figcaption>
+                <p class="bubble me">Quelles sont mes priorités aujourd'hui ?</p>
+                <p class="bubble">Trois points : deux devis à relancer, une commande en retard à l'atelier, et un paiement fournisseur à valider avant vendredi.</p>
+                <ul class="preview-tiles" aria-hidden="true">
+                  <li><span>Commandes en cours</span><b>12</b></li>
+                  <li><span>À valider par vous</span><b>3</b></li>
+                  <li><span>Retards</span><b>1</b></li>
+                </ul>
+                <figcaption>Exemple d'échange, avec des données fictives</figcaption>
               </figure>
             </div>
           </div>
 
-          <div class="wrap land-section" data-section="fonctions" tabindex="-1">
-            <h2 class="land-title">Ce que fait la plateforme</h2>
-            <p class="land-sub">Un cockpit pour la direction, et une équipe d'agents choisie selon votre métier.</p>
-            <ul class="features">
-              <li>
-                <span class="feature-icon" aria-hidden="true"><svg class="i"><use href="#p-bot"/></svg></span>
-                <h3>Un Director qui orchestre</h3>
-                <p>Vous écrivez ou dictez votre demande. Il la confie aux agents du métier et vous rend le point du jour.</p>
-              </li>
-              <li>
-                <span class="feature-icon" aria-hidden="true"><svg class="i"><use href="#p-file"/></svg></span>
-                <h3>Commercial</h3>
-                <p>Clients, devis, bons de commande et factures, suivis jusqu'à l'encaissement.</p>
-              </li>
-              <li>
-                <span class="feature-icon" aria-hidden="true"><svg class="i"><use href="#p-factory"/></svg></span>
-                <h3>Production et stock</h3>
-                <p>Les commandes en atelier, leurs retards, les matières et leur valeur.</p>
-              </li>
-              <li>
-                <span class="feature-icon" aria-hidden="true"><svg class="i"><use href="#p-wallet"/></svg></span>
-                <h3>Finance</h3>
-                <p>La caisse du jour, la trésorerie du mois et les budgets.</p>
-              </li>
-              <li>
-                <span class="feature-icon" aria-hidden="true"><svg class="i"><use href="#p-users"/></svg></span>
-                <h3>Votre équipe</h3>
-                <p>Chaque personne invitée par e-mail, avec son rôle et ses accès.</p>
-              </li>
-              <li>
-                <span class="feature-icon" aria-hidden="true"><svg class="i"><use href="#p-shield"/></svg></span>
-                <h3>Vous gardez la main</h3>
-                <p>Aucune action sensible sans votre accord. Les données de chaque entreprise restent dans son espace.</p>
-              </li>
-            </ul>
+          <!-- 2. The entrepreneur's problem. -->
+          <div class="wrap land-section narrow">
+            <h2 class="land-title">Et si vous n'aviez plus à tout gérer seul ?</h2>
+            <p class="land-text">Gérer une entreprise, c'est jongler chaque jour entre les clients, les équipes, les commandes, la production, les dépenses, les fournisseurs et les imprévus.</p>
+            <p class="land-text">Les informations sont dispersées, les décisions prennent du temps et les dirigeants se retrouvent souvent submergés par les tâches opérationnelles.</p>
+            <p class="land-text strong">Le Gérant a été conçu pour simplifier cette réalité.</p>
           </div>
 
+          <!-- 3. The team. -->
           <div class="land-band">
-            <div class="wrap land-section">
-              <h2 class="land-title">Commencer en trois étapes</h2>
-              <ol class="steps">
-                <li><span class="step-number" aria-hidden="true">1</span><h3>Créez votre compte</h3><p>Votre nom, votre e-mail et un mot de passe. Un lien confirme votre adresse.</p></li>
-                <li><span class="step-number" aria-hidden="true">2</span><h3>Créez votre entreprise</h3><p>Sa raison sociale, son secteur et son offre. Son espace se prépare en une minute environ.</p></li>
-                <li><span class="step-number" aria-hidden="true">3</span><h3>Invitez votre équipe</h3><p>Chacun reçoit un e-mail et entre avec le rôle que vous lui donnez.</p></li>
-              </ol>
+            <div class="wrap land-section" data-section="equipe" tabindex="-1">
+              <h2 class="land-title">Une entreprise organisée. Une équipe intelligente. Un seul espace.</h2>
+              <p class="land-sub">Vous restez le décisionnaire. Vos agents vous assistent, analysent, organisent, recommandent et exécutent les actions que vous autorisez.</p>
+              <ul class="agents">
+                <li class="lead">
+                  <span class="agent-face" aria-hidden="true"><img src="/logo.svg?v=2" alt="" width="56" height="56"></span>
+                  <h3>Le Gérant</h3>
+                  <p class="agent-role">Votre copilote stratégique</p>
+                  <p>Il centralise les informations, coordonne les agents, identifie les priorités et vous accompagne dans vos décisions.</p>
+                </li>
+                <li>
+                  <span class="agent-face" aria-hidden="true"><svg class="i"><use href="#p-file"/></svg></span>
+                  <h3>Agent commercial</h3>
+                  <p>Il accompagne la gestion des prospects, des clients, des devis, des commandes et des relances commerciales.</p>
+                </li>
+                <li>
+                  <span class="agent-face" aria-hidden="true"><svg class="i"><use href="#p-wallet"/></svg></span>
+                  <h3>Agent financier</h3>
+                  <p>Il suit les encaissements, les dépenses, la trésorerie, les échéances et les indicateurs financiers.</p>
+                </li>
+                <li>
+                  <span class="agent-face" aria-hidden="true"><svg class="i"><use href="#p-factory"/></svg></span>
+                  <h3>Agent de production</h3>
+                  <p>Il organise les commandes, les étapes de fabrication, les délais, les ressources et les priorités opérationnelles.</p>
+                </li>
+                <li>
+                  <span class="agent-face" aria-hidden="true"><svg class="i"><use href="#p-building"/></svg></span>
+                  <h3>Agent administratif</h3>
+                  <p>Il centralise les documents, facilite le suivi administratif et contribue au respect des procédures internes.</p>
+                </li>
+                <li>
+                  <span class="agent-face" aria-hidden="true"><svg class="i"><use href="#p-message"/></svg></span>
+                  <h3>Agent marketing</h3>
+                  <p>Il accompagne la stratégie de communication, la création de contenu, les campagnes et le suivi des actions marketing.</p>
+                </li>
+                <li>
+                  <span class="agent-face" aria-hidden="true"><svg class="i"><use href="#p-card"/></svg></span>
+                  <h3>Agent achats et stock</h3>
+                  <p>Il accompagne le suivi des matières premières, des fournisseurs, des besoins d'approvisionnement et des stocks.</p>
+                </li>
+              </ul>
             </div>
           </div>
 
+          <!-- 4. How it starts. -->
+          <div class="wrap land-section">
+            <h2 class="land-title">Votre entreprise intelligente en quatre étapes</h2>
+            <p class="land-sub">La prise en main est simple, même si vous n'êtes pas à l'aise avec les outils informatiques.</p>
+            <ol class="steps">
+              <li><span class="step-number" aria-hidden="true">1</span><h3>Créez votre espace entreprise</h3><p>Votre compte, puis votre entreprise : son espace se prépare en une minute environ.</p></li>
+              <li><span class="step-number" aria-hidden="true">2</span><h3>Présentez votre activité</h3><p>Votre métier, votre organisation et vos collaborateurs.</p></li>
+              <li><span class="step-number" aria-hidden="true">3</span><h3>Configurez votre équipe d'agents IA</h3><p>Les agents utiles à votre métier, avec les autorisations que vous leur donnez.</p></li>
+              <li><span class="step-number" aria-hidden="true">4</span><h3>Commencez à piloter</h3><p>Chaque matin, le point du jour et les décisions qui vous attendent.</p></li>
+            </ol>
+          </div>
+
+          <!-- 5. What one asks, what one gets. -->
+          <div class="land-night">
+            <div class="wrap land-section" data-section="copilote" tabindex="-1">
+              <h2 class="land-title">Plus qu'un logiciel. Un véritable copilote.</h2>
+              <p class="land-sub">Vous écrivez ou dictez votre demande. Le Gérant répond, propose une action et attend votre accord quand elle est sensible.</p>
+              <div class="talks">
+                <figure class="talk">
+                  <p class="bubble me">Quels clients doivent être relancés aujourd'hui ?</p>
+                  <div class="bubble">
+                    <p>Trois clients attendent une relance :</p>
+                    <ul><li>Atelier Exemple — devis envoyé il y a 9 jours</li><li>Maison Modèle — facture échue depuis 5 jours</li><li>Studio Démo — devis à confirmer</li></ul>
+                  </div>
+                  <p class="talk-action"><svg class="i" aria-hidden="true"><use href="#p-mail"/></svg>Action proposée : préparer les trois relances</p>
+                </figure>
+                <figure class="talk">
+                  <p class="bubble me">Quelles commandes risquent d'être livrées en retard ?</p>
+                  <div class="bubble">
+                    <p>Une commande est en retard sur son étape de fabrication, deux autres sont à surveiller cette semaine.</p>
+                  </div>
+                  <p class="talk-action"><svg class="i" aria-hidden="true"><use href="#p-clock"/></svg>Action proposée : prévenir le client concerné</p>
+                </figure>
+                <figure class="talk">
+                  <p class="bubble me">Prépare-moi un devis pour ce client.</p>
+                  <div class="bubble">
+                    <p>Le devis est prêt, avec les prix de votre catalogue. Il attend votre accord avant de partir chez le client.</p>
+                  </div>
+                  <p class="talk-action"><svg class="i" aria-hidden="true"><use href="#p-shield"/></svg>À valider par vous</p>
+                </figure>
+              </div>
+              <ul class="asks" aria-label="D'autres demandes">
+                <li>Quelle est ma situation de trésorerie ?</li>
+                <li>Quelle est la rentabilité de ce projet ?</li>
+                <li>Quelles sont mes priorités aujourd'hui ?</li>
+                <li>Fais-moi un bilan de la semaine.</li>
+                <li>Quels achats dois-je prévoir ?</li>
+              </ul>
+              <p class="land-fine">Exemples d'échanges, avec des données fictives.</p>
+            </div>
+          </div>
+
+          <!-- 6. The modules: what the agents work on. -->
+          <div class="wrap land-section" data-section="fonctions" tabindex="-1">
+            <h2 class="land-title">Toutes vos opérations dans un seul espace</h2>
+            <p class="land-sub">L'ERP est l'infrastructure sur laquelle vos agents travaillent : ils lisent les mêmes chiffres que vous, au même endroit.</p>
+            <ul class="modules">
+              <li><svg class="i" aria-hidden="true"><use href="#p-file"/></svg>Gestion commerciale</li>
+              <li><svg class="i" aria-hidden="true"><use href="#p-users"/></svg>CRM et suivi client</li>
+              <li><svg class="i" aria-hidden="true"><use href="#p-file"/></svg>Devis, commandes et facturation</li>
+              <li><svg class="i" aria-hidden="true"><use href="#p-factory"/></svg>Production</li>
+              <li><svg class="i" aria-hidden="true"><use href="#p-building"/></svg>Gestion des stocks</li>
+              <li><svg class="i" aria-hidden="true"><use href="#p-card"/></svg>Achats et fournisseurs</li>
+              <li><svg class="i" aria-hidden="true"><use href="#p-wallet"/></svg>Trésorerie et finances</li>
+              <li><svg class="i" aria-hidden="true"><use href="#p-file"/></svg>Gestion documentaire</li>
+              <li><svg class="i" aria-hidden="true"><use href="#p-open"/></svg>Tableaux de bord</li>
+              <li><svg class="i" aria-hidden="true"><use href="#p-clock"/></svg>Alertes intelligentes</li>
+              <li><svg class="i" aria-hidden="true"><use href="#p-lock"/></svg>Équipes et autorisations</li>
+            </ul>
+          </div>
+
+          <!-- 7. Who it is for. -->
+          <div class="land-band">
+            <div class="wrap land-section">
+              <h2 class="land-title">À qui s'adresse Le Gérant ?</h2>
+              <p class="land-sub">Chaque entreprise adapte son espace et ses agents à son activité.</p>
+              <ul class="sectors">
+                <li>TPE et PME</li>
+                <li>Entreprises industrielles</li>
+                <li>Ateliers de fabrication</li>
+                <li>Commerces</li>
+                <li>Entreprises de services</li>
+                <li>Agences</li>
+                <li>Bâtiment et aménagement</li>
+                <li>Startups</li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- 8. Where it comes from. -->
+          <div class="wrap land-section case">
+            <div>
+              <p class="eyebrow dark">Cas pratique · H-KIDS</p>
+              <h2 class="land-title">Une solution née des besoins réels d'une entreprise</h2>
+              <p class="land-text">Le Gérant est né d'une expérience entrepreneuriale concrète, face aux difficultés quotidiennes de gestion, de coordination des équipes, de suivi des commandes et de maîtrise des coûts.</p>
+              <p class="land-text">H-KIDS est notre premier cas d'application : l'entreprise y suit ses commandes, de la demande du client à la livraison.</p>
+            </div>
+            <ul class="case-points">
+              <li><svg class="i" aria-hidden="true"><use href="#p-check"/></svg>Le parcours d'une commande</li>
+              <li><svg class="i" aria-hidden="true"><use href="#p-check"/></svg>La génération d'un devis</li>
+              <li><svg class="i" aria-hidden="true"><use href="#p-check"/></svg>Le suivi de la production</li>
+              <li><svg class="i" aria-hidden="true"><use href="#p-check"/></svg>Le suivi des dépenses</li>
+              <li><svg class="i" aria-hidden="true"><use href="#p-check"/></svg>Les alertes de retard</li>
+              <li><svg class="i" aria-hidden="true"><use href="#p-check"/></svg>Les échanges avec les agents IA</li>
+            </ul>
+          </div>
+
+          <!-- 9. Who keeps the hand. -->
+          <div class="land-band">
+            <div class="wrap land-section" data-section="securite" tabindex="-1">
+              <h2 class="land-title">L'intelligence artificielle vous accompagne. Vous gardez le contrôle.</h2>
+              <ul class="features">
+                <li>
+                  <span class="feature-icon" aria-hidden="true"><svg class="i"><use href="#p-building"/></svg></span>
+                  <h3>Un espace par entreprise</h3>
+                  <p>Les données de chaque entreprise restent dans son propre espace, séparé de celui des autres.</p>
+                </li>
+                <li>
+                  <span class="feature-icon" aria-hidden="true"><svg class="i"><use href="#p-users"/></svg></span>
+                  <h3>Des droits d'accès par personne</h3>
+                  <p>Chaque collaborateur est invité par e-mail, avec son rôle et ce qu'il peut voir.</p>
+                </li>
+                <li>
+                  <span class="feature-icon" aria-hidden="true"><svg class="i"><use href="#p-shield"/></svg></span>
+                  <h3>Votre accord avant toute action sensible</h3>
+                  <p>Un agent prépare ; un envoi, un paiement ou une modification importante attend votre validation.</p>
+                </li>
+                <li>
+                  <span class="feature-icon" aria-hidden="true"><svg class="i"><use href="#p-clock"/></svg></span>
+                  <h3>Un historique des actions</h3>
+                  <p>Ce que les agents ont fait et ce que vous avez validé reste consultable.</p>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- 10. The offers, as the platform's administrators set them. -->
           <div class="wrap land-section" data-section="offres" data-offers-section tabindex="-1" hidden>
             <h2 class="land-title">Les offres</h2>
             <p class="land-sub">Prix par mois, hors taxes. Vous pouvez changer d'offre ensuite.</p>
             <ul class="plans" data-public-offers></ul>
           </div>
 
+          <!-- 11. The last call, and the question form. -->
+          <div class="land-night">
+            <div class="wrap land-section final">
+              <h2 class="land-title">Et si vous retrouviez enfin le temps de développer votre entreprise ?</h2>
+              <p class="land-sub">Concentrez-vous sur votre vision. Le Gérant vous accompagne dans le reste.</p>
+              <div class="land-actions">
+                <a class="button big" href="#/inscription" data-guest>Créer mon espace entreprise<svg class="i" aria-hidden="true"><use href="#p-forward"/></svg></a>
+                <a class="button big" href="#/accueil" data-member hidden>Ouvrir mes entreprises<svg class="i" aria-hidden="true"><use href="#p-forward"/></svg></a>
+                <a class="button big quiet" href="#/bienvenue?voir=contact">Réserver une démonstration</a>
+              </div>
+            </div>
+          </div>
+
           <div class="land-band">
             <div class="wrap land-section contact" data-section="contact" tabindex="-1">
               <div>
-                <h2 class="land-title">Une question ?</h2>
-                <p class="land-sub">Écrivez-nous avant de vous inscrire : une personne de l'équipe vous répond par e-mail.</p>
+                <h2 class="land-title">Une question, une démonstration ?</h2>
+                <p class="land-sub">Écrivez-nous avant de vous inscrire : une personne de l'équipe vous répond par e-mail et convient d'un moment avec vous.</p>
                 <p class="contact-point"><svg class="i" aria-hidden="true"><use href="#p-message"/></svg>Aucun compte n'est nécessaire pour poser une question.</p>
               </div>
               <form class="contact-form" data-form="contact" novalidate>
@@ -204,7 +369,8 @@
 
           <footer class="land-foot">
             <div class="wrap">
-              <span class="brand"><span class="brand-mark" aria-hidden="true">E</span><span data-platform-name>ERP intelligent</span></span>
+              <span class="brand"><img class="brand-mark" src="/logo.svg?v=2" alt="" width="32" height="32"><span data-platform-name>Le Gérant</span></span>
+              <p class="land-foot-line">Vous dirigez. Votre équipe IA vous accompagne.</p>
               <nav class="links" aria-label="Accès">
                 <a href="#/connexion">Se connecter</a>
                 <a href="#/inscription">Créer un compte</a>

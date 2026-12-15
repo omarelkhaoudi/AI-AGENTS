@@ -1,5 +1,6 @@
-/* The portal, in the cockpit's look (src/frontend/tailwind.css): the same
-   colours, the same deep pine for what frames the page, and Inter served by
+/* The portal, in Le Gérant's colours: night blue for what frames the page
+   (the --pine-* names are kept from the cockpit's look it started from),
+   electric blue for what one presses, white and light grey, and Inter served by
    the portal itself (/fonts/…), so no page of the portal calls another site.
    Plain CSS, no build step.
 
@@ -39,18 +40,18 @@
 
 :root {
   color-scheme: light;
-  --bg: #f4f6f3;
+  --bg: #f5f7fb;
   --surface: #ffffff;
-  --surface-2: #f9faf8;
-  --surface-3: #eef1ed;
-  --ink: #0e1a16;
-  --ink-2: #2a3732;
-  --muted: #62706a;
-  --line: #e5e9e4;
-  --line-strong: #d3d9d3;
-  --brand: #0e6a54;
-  --brand-2: #0a5946;
-  --brand-soft: #e2f1eb;
+  --surface-2: #f8fafd;
+  --surface-3: #edf1f7;
+  --ink: #0b1430;
+  --ink-2: #26304d;
+  --muted: #5c6782;
+  --line: #e3e8f1;
+  --line-strong: #cfd7e5;
+  --brand: #1f4fff;
+  --brand-2: #163fd6;
+  --brand-soft: #e6ecff;
   --brand-ink: #ffffff;
   --good: #0f7b58;
   --good-soft: #def3ea;
@@ -60,32 +61,32 @@
   --danger-soft: #fce7e3;
   --info: #1d5fa3;
   --info-soft: #e2eefa;
-  --pine: #0c1f1a;
-  --pine-2: #08160f;
-  --pine-ink: #f0f6f3;
-  --pine-muted: #8ba59b;
+  --pine: #0a1230;
+  --pine-2: #060b20;
+  --pine-ink: #f1f4fb;
+  --pine-muted: #8d99bb;
   --pine-line: rgb(255 255 255 / 0.1);
-  --pine-accent: #5fd9ae;
-  --ring: rgba(14, 106, 84, 0.2);
-  --shadow-rgb: 15 26 22;
+  --pine-accent: #7d9dff;
+  --ring: rgba(31, 79, 255, 0.22);
+  --shadow-rgb: 11 20 48;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --bg: #0a0e0d;
-    --surface: #111615;
-    --surface-2: #151b19;
-    --surface-3: #1d2522;
-    --ink: #ecf2ef;
-    --ink-2: #c7d2cd;
-    --muted: #8e9d97;
-    --line: #222b28;
-    --line-strong: #313c38;
-    --brand: #3ccb9b;
-    --brand-2: #63dcb3;
-    --brand-soft: #0f2a21;
-    --brand-ink: #04140e;
+    --bg: #070b18;
+    --surface: #0e1426;
+    --surface-2: #121a30;
+    --surface-3: #1a2340;
+    --ink: #edf1fb;
+    --ink-2: #c5cde0;
+    --muted: #8a95b2;
+    --line: #1e2742;
+    --line-strong: #2c3759;
+    --brand: #7b9cff;
+    --brand-2: #9db5ff;
+    --brand-soft: #131f47;
+    --brand-ink: #050b1f;
     --good: #5ad49b;
     --good-soft: #10281d;
     --warn: #ecb656;
@@ -94,12 +95,12 @@
     --danger-soft: #321813;
     --info: #82b9ee;
     --info-soft: #13222f;
-    --pine: #0d1312;
-    --pine-2: #090d0c;
-    --pine-ink: #e9f0ed;
-    --pine-muted: #7c8c86;
-    --pine-accent: #3ccb9b;
-    --ring: rgba(60, 203, 155, 0.26);
+    --pine: #0a1024;
+    --pine-2: #060a18;
+    --pine-ink: #e9eefb;
+    --pine-muted: #7c88a8;
+    --pine-accent: #7b9cff;
+    --ring: rgba(123, 156, 255, 0.28);
     --shadow-rgb: 0 0 0;
   }
 }
@@ -166,17 +167,11 @@ a { color: var(--brand); text-underline-offset: 3px; }
 }
 
 .brand-mark {
-  display: grid;
-  place-items: center;
+  display: block;
   flex: none;
   width: 32px;
   height: 32px;
-  border-radius: 10px;
-  background: linear-gradient(145deg, #25b089, #0e6a54);
-  color: #ffffff;
-  font-weight: 700;
-  font-size: 15px;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16), 0 6px 14px -6px rgb(14 106 84 / 0.6);
+  border-radius: 999px;
 }
 
 /* The sign-in pages. */
@@ -192,8 +187,8 @@ body[data-layout="auth"] .brand-solo { display: flex; margin-bottom: 22px; }
   padding: 40px 48px;
   color: var(--pine-ink);
   background:
-    radial-gradient(620px 440px at 10% -10%, rgb(95 217 174 / 0.2), transparent 62%),
-    radial-gradient(520px 440px at 110% 106%, rgb(232 112 58 / 0.13), transparent 60%),
+    radial-gradient(620px 440px at 10% -10%, rgb(61 107 255 / 0.28), transparent 62%),
+    radial-gradient(520px 440px at 110% 106%, rgb(125 157 255 / 0.14), transparent 60%),
     linear-gradient(165deg, var(--pine), var(--pine-2));
 }
 
@@ -743,8 +738,8 @@ body[data-layout="public"] .pubbar {
 .pubbar .brand, .pubbar-actions a { white-space: nowrap; }
 .pubbar a:focus-visible { outline-color: var(--pine-accent); }
 
-/* On the pine: the button takes the accent, dark words on it. */
-.pubbar a.button, .land-hero a.button { background: var(--pine-accent); color: #06231a; box-shadow: none; }
+/* On the night blue: the button takes the accent, dark words on it. */
+.pubbar a.button, .land-hero a.button { background: var(--pine-accent); color: #050b1f; box-shadow: none; }
 .pubbar a.button:hover, .land-hero a.button:hover { background: color-mix(in srgb, var(--pine-accent) 86%, #ffffff); }
 .pubbar a.button { min-height: 38px; padding: 7px 14px; font-size: 14px; }
 
@@ -758,8 +753,8 @@ body[data-layout="public"] .shell { width: 100%; padding: 0; }
   padding: 72px 0 80px;
   color: var(--pine-ink);
   background:
-    radial-gradient(720px 480px at 8% -12%, rgb(95 217 174 / 0.2), transparent 62%),
-    radial-gradient(560px 460px at 104% 108%, rgb(232 112 58 / 0.13), transparent 60%),
+    radial-gradient(720px 480px at 8% -12%, rgb(61 107 255 / 0.28), transparent 62%),
+    radial-gradient(560px 460px at 104% 108%, rgb(125 157 255 / 0.14), transparent 60%),
     linear-gradient(165deg, var(--pine), var(--pine-2));
 }
 
@@ -797,10 +792,10 @@ a.button.big { min-height: 48px; padding: 12px 20px; font-size: 15.5px; }
 
 .preview-agents { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .preview-agents span { padding: 4px 10px; border: 1px solid var(--pine-line); border-radius: 999px; color: var(--pine-muted); font-size: 12px; }
-.preview-agents .on { border-color: transparent; background: var(--pine-accent); color: #06231a; font-weight: 600; }
+.preview-agents .on { border-color: transparent; background: var(--pine-accent); color: #050b1f; font-weight: 600; }
 .bubble { max-width: 34ch; margin: 0; padding: 10px 14px; border-radius: 14px 14px 14px 4px; background: rgb(255 255 255 / 0.09); font-size: 14.5px; }
-.bubble.me { justify-self: end; border-radius: 14px 14px 4px 14px; background: #0e6a54; color: #ffffff; }
-.preview-check { display: inline-flex; align-items: center; justify-self: start; gap: 8px; margin: 0; padding: 6px 12px; border-radius: 999px; background: rgb(95 217 174 / 0.14); color: var(--pine-accent); font-size: 12.5px; font-weight: 600; }
+.bubble.me { justify-self: end; border-radius: 14px 14px 4px 14px; background: #1f4fff; color: #ffffff; }
+.preview-check { display: inline-flex; align-items: center; justify-self: start; gap: 8px; margin: 0; padding: 6px 12px; border-radius: 999px; background: rgb(111 147 255 / 0.16); color: var(--pine-accent); font-size: 12.5px; font-weight: 600; }
 .preview figcaption { color: var(--pine-muted); font-size: 12px; }
 
 .land-section { padding-block: 64px; }
@@ -855,6 +850,88 @@ a.button.big { min-height: 48px; padding: 12px 20px; font-size: 15.5px; }
 .land-foot .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
 .land-foot .brand { display: flex; }
 .land-foot .links { margin: 0; }
+
+/* --- The public page, section by section --------------------------------- */
+
+/* The head of the example: who answers. */
+.preview-head { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+.preview-head div { display: grid; line-height: 1.3; }
+.preview-head span { color: var(--pine-muted); font-size: 12.5px; }
+.preview-face { width: 44px; height: 44px; border-radius: 999px; }
+.preview-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 0; padding: 0; list-style: none; }
+.preview-tiles li { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--pine-line); border-radius: 12px; background: rgb(255 255 255 / 0.04); }
+.preview-tiles span { color: var(--pine-muted); font-size: 11.5px; line-height: 1.3; }
+.preview-tiles b { font-size: 20px; font-weight: 650; letter-spacing: -0.02em; }
+
+.land-section.narrow { max-width: 780px; }
+.land-text { margin: 16px 0 0; color: var(--ink-2); font-size: 17px; line-height: 1.6; }
+.land-text.strong { color: var(--ink); font-weight: 600; }
+.land-fine { margin: 20px 0 0; color: var(--pine-muted); font-size: 12.5px; }
+.eyebrow.dark { color: var(--brand); }
+
+/* The team: one card an agent, the Gérant first and wider. */
+.agents { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin: 32px 0 0; padding: 0; list-style: none; }
+.agents li { padding: 24px; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }
+.agents li:hover { transform: translateY(-2px); border-color: var(--line-strong); box-shadow: 0 18px 36px -26px rgb(var(--shadow-rgb) / 0.5); }
+.agents li.lead { background: linear-gradient(160deg, var(--pine), var(--pine-2)); border-color: transparent; color: var(--pine-ink); }
+.agents p { margin: 8px 0 0; color: var(--muted); font-size: 14.5px; }
+.agents .lead p { color: color-mix(in srgb, var(--pine-ink) 78%, transparent); }
+.agents .agent-role { margin-top: 2px; color: var(--pine-accent); font-size: 13px; font-weight: 600; }
+.agent-face { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 16px; overflow: hidden; border-radius: 999px; background: var(--brand-soft); color: var(--brand); font-size: 22px; }
+.agent-face img { width: 100%; height: 100%; object-fit: cover; }
+
+/* The night band: the conversations, and the last call. */
+.land-night { color: var(--pine-ink); background: radial-gradient(700px 420px at 90% -10%, rgb(61 107 255 / 0.22), transparent 62%), linear-gradient(165deg, var(--pine), var(--pine-2)); }
+.land-night .land-sub { color: color-mix(in srgb, var(--pine-ink) 76%, transparent); }
+.land-night a.button { background: var(--pine-accent); color: #050b1f; box-shadow: none; }
+.land-night a.button:hover { background: color-mix(in srgb, var(--pine-accent) 86%, #ffffff); }
+.land-night a.button.quiet { border-color: rgb(255 255 255 / 0.22); background: transparent; color: var(--pine-ink); }
+.land-night a.button.quiet:hover { background: rgb(255 255 255 / 0.08); }
+.land-night a:focus-visible { outline-color: var(--pine-accent); }
+.land-section.final { text-align: center; }
+.land-section.final .land-title, .land-section.final .land-sub { margin-inline: auto; max-width: 26ch; }
+.land-section.final .land-sub { max-width: 50ch; }
+.land-section.final .land-actions { justify-content: center; }
+
+.talks { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; margin-top: 32px; }
+.talk { display: grid; align-content: start; gap: 10px; margin: 0; padding: 20px; border: 1px solid var(--pine-line); border-radius: 18px; background: rgb(255 255 255 / 0.05); }
+.talk .bubble { max-width: none; }
+.talk .bubble.me { max-width: 30ch; }
+.talk .bubble p { margin: 0; }
+.talk .bubble ul { display: grid; gap: 4px; margin: 8px 0 0; padding-left: 18px; font-size: 14px; }
+.talk-action { display: inline-flex; align-items: center; justify-self: start; gap: 8px; margin: 2px 0 0; padding: 6px 12px; border-radius: 999px; background: rgb(111 147 255 / 0.16); color: var(--pine-accent); font-size: 12.5px; font-weight: 600; }
+.asks { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 0; padding: 0; list-style: none; }
+.asks li { padding: 8px 14px; border: 1px solid var(--pine-line); border-radius: 999px; color: color-mix(in srgb, var(--pine-ink) 86%, transparent); font-size: 13.5px; }
+
+.modules { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin: 32px 0 0; padding: 0; list-style: none; }
+.modules li { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); font-size: 15px; font-weight: 550; }
+.modules .i { flex: none; color: var(--brand); font-size: 17px; }
+
+.sectors { display: flex; flex-wrap: wrap; gap: 10px; margin: 28px 0 0; padding: 0; list-style: none; }
+.sectors li { padding: 10px 18px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); font-size: 15px; font-weight: 550; }
+
+.case { display: grid; gap: 32px; align-items: center; }
+.case-points { display: grid; gap: 12px; margin: 0; padding: 24px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); list-style: none; }
+.case-points li { display: flex; align-items: center; gap: 12px; font-size: 15px; }
+.case-points .i { flex: none; color: var(--brand); }
+
+.land-foot-line { margin: 0; color: var(--muted); font-size: 14px; }
+
+@media (min-width: 900px) {
+  .agents li.lead { grid-column: span 2; }
+  .case { grid-template-columns: 1.1fr 0.9fr; gap: 56px; }
+}
+
+@media (min-width: 760px) {
+  .land-section { padding-block: 88px; }
+}
+
+/* The page comes in quietly. */
+@media (prefers-reduced-motion: no-preference) {
+  .land-hero-grid > * { animation: land-rise 0.6s ease both; }
+  .land-hero-grid > :nth-child(2) { animation-delay: 0.12s; }
+  @keyframes land-rise { from { opacity: 0; transform: translateY(12px); } }
+}
 
 @media (min-width: 760px) {
   .pubnav { display: flex; }

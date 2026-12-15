@@ -9,11 +9,11 @@
 // shows its dark disc and the name beside it. Without a public address to
 // load it from, the mark is the name's letter.
 
-const INK = "#16211d";
-const MUTED = "#5d6b66";
-const LINE = "#e2e8e4";
-const PAGE = "#f3f6f4";
-const BRAND = "#0e6a54";
+const INK = "#0b1430";
+const MUTED = "#5c6782";
+const LINE = "#e3e8f1";
+const PAGE = "#f5f7fb";
+const BRAND = "#1f4fff";
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
 // What the button says, by what the e-mail is for. A kind that is not here
@@ -80,10 +80,10 @@ export function portalEmailHtml({ text, subject = "", kind = "", brand = "", sit
   const origin = String(site ?? "").trim().replace(/^(https?:\/\/[^/]+).*$/, "$1");
   const host = origin.replace(/^https?:\/\//, "");
   const logo = /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(origin)
-    ? `<img src="${escapeHtml(origin)}/logo.png" width="40" height="40" alt="" style="display:block;width:40px;height:40px;border:0;border-radius:20px">`
+    ? `<img src="${escapeHtml(origin)}/logo.png?v=2" width="40" height="40" alt="" style="display:block;width:40px;height:40px;border:0;border-radius:20px">`
     : escapeHtml(brandInitial(name));
   const mark = `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>`
-    + `<td width="40" height="40" align="center" valign="middle" bgcolor="${INK}" style="width:40px;height:40px;border-radius:20px;font-family:${FONT};font-size:20px;font-weight:700;line-height:40px;color:#ffffff">${logo}</td>`
+    + `<td width="40" height="40" align="center" valign="middle" bgcolor="${BRAND}" style="width:40px;height:40px;border-radius:20px;font-family:${FONT};font-size:20px;font-weight:700;line-height:40px;color:#ffffff">${logo}</td>`
     + `<td style="padding-left:12px;font-family:${FONT};font-size:17px;font-weight:700;line-height:22px;color:${INK}">${escapeHtml(name)}</td>`
     + `</tr></table>`;
   return `<!DOCTYPE html>

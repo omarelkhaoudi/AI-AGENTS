@@ -12,7 +12,7 @@ const text = ["Bonjour Salma,", "", "Pour choisir un nouveau mot de passe, ouvre
 test("the page carries the mark, the title, the text and a button on the link", () => {
   const html = portalEmailHtml({ text, subject: "Choisir un nouveau mot de passe", kind: "reset_password", brand: "Le Gérant", site: "https://portail.exemple.ma" });
   assert.match(html, /^<!DOCTYPE html>/);
-  assert.match(html, /<img src="https:\/\/portail\.exemple\.ma\/logo\.png" width="40" height="40" alt=""/, "the logo, from the portal");
+  assert.match(html, /<img src="https:\/\/portail\.exemple\.ma\/logo\.png\?v=2" width="40" height="40" alt=""/, "the logo, from the portal");
   assert.equal(html.match(/<img/g).length, 1, "one picture, the logo");
   assert.match(html, />Le Gérant<\/td>/);
   assert.match(html, /<h1[^>]*>Choisir un nouveau mot de passe<\/h1>/);
@@ -44,7 +44,7 @@ test("the logo is only loaded from an https address", () => {
   for (const site of ["http://localhost:3100", "", "javascript:alert(1)", "https://portail.exemple.ma\" onerror=\"x"]) {
     assert.doesNotMatch(portalEmailHtml({ text, brand: "Le Gérant", site }), /<img/, site);
   }
-  assert.match(portalEmailHtml({ text, brand: "Le Gérant", site: "https://portail.exemple.ma/chemin" }), /src="https:\/\/portail\.exemple\.ma\/logo\.png"/);
+  assert.match(portalEmailHtml({ text, brand: "Le Gérant", site: "https://portail.exemple.ma/chemin" }), /src="https:\/\/portail\.exemple\.ma\/logo\.png\?v=2"/);
 });
 
 test("the letter of the mark is the name's, past its article", () => {

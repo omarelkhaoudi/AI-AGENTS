@@ -25,7 +25,7 @@ async function buildDocx(paragraphs) {
   return Buffer.concat(chunks);
 }
 
-const isDirector = (payload) => payload.instructions.startsWith("Tu es le Director IA");
+const isDirector = (payload) => payload.instructions.startsWith("Tu es Le Gérant");
 const say = (text) => ({ output_text: text, output: [] });
 
 function scripted(answers) {

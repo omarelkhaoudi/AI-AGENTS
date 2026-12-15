@@ -498,11 +498,14 @@ function validateSettlement(document, errors) {
   }
 }
 
-export const SUBSCRIPTION_INVOICE_OBJECT = "Abonnement au cockpit Director IA";
+export const SUBSCRIPTION_INVOICE_OBJECT = "Abonnement au cockpit Le Gérant";
+// What the cockpit was called before: the invoices already issued under that
+// name stay valid, read again or corrected.
+const FORMER_SUBSCRIPTION_INVOICE_OBJECTS = Object.freeze(["Abonnement au cockpit Director IA"]);
 
 function validateDocumentObject(document, errors) {
   if (isSubscriptionInvoice(document)) {
-    if (document.object !== SUBSCRIPTION_INVOICE_OBJECT) {
+    if (document.object !== SUBSCRIPTION_INVOICE_OBJECT && !FORMER_SUBSCRIPTION_INVOICE_OBJECTS.includes(document.object)) {
       errors.push(error("object", "INVALID_DOCUMENT_OBJECT", `a subscription invoice's object must be ${SUBSCRIPTION_INVOICE_OBJECT}.`));
     }
     return;

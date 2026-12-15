@@ -17,7 +17,7 @@ function scriptedClient(turns, agentTurns = []) {
     responses: {
       async create(payload) {
         calls.push(JSON.parse(JSON.stringify(payload)));
-        const turn = payload.instructions.startsWith("Tu es le Director IA") ? turns.shift() : agentTurns.shift();
+        const turn = payload.instructions.startsWith("Tu es Le Gérant") ? turns.shift() : agentTurns.shift();
         if (turn instanceof Error) {
           throw turn;
         }
@@ -88,6 +88,14 @@ test("the Director does not write the quote: it hands it to the Commercial, who 
   const directorTools = client.calls[0].tools.map((tool) => tool.name);
   assert.ok(!directorTools.includes("preparer_document"), "the Director executes nothing itself");
   assert.ok(directorTools.includes("mesurer_objectif"));
+  // Its name in the cockpit is « Le Gérant »: an AI agent, told so, and not the
+  // company's legal manager; the agents are told who gives them the mission.
+  assert.match(client.calls[0].instructions, /^Tu es Le Gérant, le copilote IA de la direction de H KIDS/);
+  assert.match(client.calls[0].instructions, /tu es un agent IA, pas le gérant légal de l'entreprise/);
+  assert.doesNotMatch(client.calls[0].instructions, /Director/);
+  const commercial = client.calls.find((call) => !call.instructions.startsWith("Tu es Le Gérant"));
+  assert.match(commercial.instructions, /Le Gérant, l'agent IA qui coordonne l'équipe, te confie une mission/);
+  assert.doesNotMatch(commercial.instructions, /Director/);
 
   assert.equal(body.documents.length, 1);
   const [{ input, preview, preparedBy }] = body.documents;
@@ -140,7 +148,7 @@ test("the conversation is kept, so a missing address can be given in a second me
   })).body);
   assert.equal(second.conversationId, first.conversationId);
   assert.equal(second.documents.length, 1);
-  const directorCalls = client.calls.filter((payload) => payload.instructions.startsWith("Tu es le Director IA"));
+  const directorCalls = client.calls.filter((payload) => payload.instructions.startsWith("Tu es Le Gérant"));
   assert.equal(directorCalls[2].input[0].content, "un devis pour meriem, lit nuage 3000", "the second turn still sees the first");
 });
 
@@ -272,7 +280,7 @@ test("a message written directly to an agent reaches it without the Director, an
   assert.equal(first.statusCode, 200, first.body);
   const body = JSON.parse(first.body);
   assert.deepEqual([body.agent.id, body.reply], ["production", "Trois commandes attendent le bois."]);
-  assert.ok(client.calls.every((call) => !call.instructions.startsWith("Tu es le Director IA")), "the Director stays out of it");
+  assert.ok(client.calls.every((call) => !call.instructions.startsWith("Tu es Le Gérant")), "the Director stays out of it");
   assert.match(JSON.stringify(client.calls[0]), /directement/);
 
   const second = await send({ message: "La plus ancienne ?", agent: "production", conversationId: body.conversationId });

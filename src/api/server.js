@@ -407,7 +407,7 @@ export function buildApi({
       },
       async mission({ agent: agentId, text, rule }) {
         if (typeof agent.runMission !== "function") {
-          throw new Error("Le Director de ce serveur ne prend pas de mission automatique.");
+          throw new Error("Le Gérant de ce serveur ne prend pas de mission automatique.");
         }
         return agent.runMission(agentId, text, { rule: `règle n° ${rule.number}, ${rule.name}` });
       },
@@ -1595,15 +1595,15 @@ export function buildApi({
     // cockpit is never served from a stale copy, and nothing private is kept
     // on the device.
     app.get("/manifest.webmanifest", async (_request, reply) => reply.type("application/manifest+json; charset=utf-8").header("Cache-Control", "no-cache").send({
-      name: `Director IA · ${COMPANY.shortName}`,
+      name: `Le Gérant · ${COMPANY.shortName}`,
       short_name: COMPANY.shortName.slice(0, 12),
-      description: `Le cockpit de ${COMPANY.name} : le Director IA et son équipe.`,
+      description: `Le cockpit de ${COMPANY.name} : Le Gérant et son équipe d'agents IA.`,
       lang: "fr",
       start_url: "/app/",
       scope: "/",
       display: "standalone",
-      background_color: "#f2eee6",
-      theme_color: "#f2eee6",
+      background_color: "#f5f7fb",
+      theme_color: "#f5f7fb",
       icons: [
         { src: "/app/icons/icone-192.png", sizes: "192x192", type: "image/png" },
         { src: "/app/icons/icone-512.png", sizes: "512x512", type: "image/png" },
@@ -1811,7 +1811,7 @@ export function buildApi({
         const directory = await createBusinessDirectory(directoryMemory);
         return reply.code(201).send(createDirectorDemoResponse(orchestratedRequest, directory));
       } catch (error) {
-        return sendDomainError(reply, "Director request failed.", error);
+        return sendDomainError(reply, "Le Gérant n'a pas pu traiter la demande.", error);
       }
     });
 
@@ -4660,7 +4660,7 @@ export function buildApi({
           const statusCode = error.code === "AGENT_FORBIDDEN" ? 403 : ["AGENT_MESSAGE_EMPTY", "AGENT_PHOTO_INVALID", "AGENT_FILE_INVALID", "AGENT_UNKNOWN"].includes(error.code) ? 400 : 503;
           return reply.code(statusCode).send({ error: error.message, details: { code: error.code, ...error.details } });
         }
-        return sendDomainError(reply, "Director agent failed.", error);
+        return sendDomainError(reply, "Le Gérant n'a pas pu répondre.", error);
       }
     });
 

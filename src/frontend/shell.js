@@ -175,11 +175,11 @@ function commandEntries(toggleSidebar) {
   // The frequent requests of the briefing: chosen here, written in the composer.
   for (const chip of document.querySelectorAll(".chip[data-scenario]")) {
     const label = chip.textContent.trim();
-    entries.push({ group: "Demander au Director", label, icon: "sparkles", keywords: chip.dataset.scenario, hint: "Director", run: () => askDirector(chip.dataset.scenario) });
+    entries.push({ group: "Demander au Gérant", label, icon: "sparkles", keywords: chip.dataset.scenario, hint: "Le Gérant", run: () => askDirector(chip.dataset.scenario) });
   }
   const click = (selector) => () => document.querySelector(selector)?.click();
   entries.push(
-    { group: "Actions", label: "Écrire au Director", icon: "send", keywords: "message demande question agent", hint: "/", run: () => askDirector("") },
+    { group: "Actions", label: "Écrire au Gérant", icon: "send", keywords: "message demande question agent", hint: "/", run: () => askDirector("") },
     { group: "Actions", label: "Changer de thème", icon: "sun", keywords: "sombre clair nuit jour dark light apparence", run: click("#theme-toggle") },
     { group: "Actions", label: "Réduire ou déplier le menu", icon: "sidebar", keywords: "menu barre laterale navigation", run: toggleSidebar },
     { group: "Actions", label: "Sécurité du compte", icon: "shield", keywords: "mot de passe double authentification code", run: click("#security-button") },
@@ -210,7 +210,7 @@ function initPalette(toggleSidebar) {
   dialog.className = "command-palette";
   dialog.setAttribute("aria-label", "Rechercher une vue ou une action");
   dialog.innerHTML = `
-    <div class="command-field">${iconMarkup("search")}<input type="text" placeholder="Une vue, une action… ou une question pour le Director" aria-label="Rechercher" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="command-list"></div>
+    <div class="command-field">${iconMarkup("search")}<input type="text" placeholder="Une vue, une action… ou une question pour Le Gérant" aria-label="Rechercher" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="command-list"></div>
     <div class="command-list" id="command-list" role="listbox"></div>
     <div class="command-foot"><span><kbd>↑</kbd><kbd>↓</kbd> choisir</span><span><kbd>Entrée</kbd> ouvrir</span><span><kbd>Échap</kbd> fermer</span></div>`;
   document.body.append(dialog);
@@ -236,11 +236,11 @@ function initPalette(toggleSidebar) {
       .map((item) => item.entry);
     // What was typed can always be asked of the Director.
     if (query.trim().length > 2) {
-      shown.push({ group: "Demander au Director", label: `Demander : « ${query.trim()} »`, icon: "sparkles", hint: "Director", run: () => askDirector(query.trim()) });
+      shown.push({ group: "Demander au Gérant", label: `Demander : « ${query.trim()} »`, icon: "sparkles", hint: "Le Gérant", run: () => askDirector(query.trim()) });
     }
     selected = 0;
     if (shown.length === 0) {
-      list.innerHTML = `<p class="command-empty">Rien ne correspond. Écrivez une question : le Director la reçoit.</p>`;
+      list.innerHTML = `<p class="command-empty">Rien ne correspond. Écrivez une question : Le Gérant la reçoit.</p>`;
       return;
     }
     let group = "";
@@ -326,7 +326,7 @@ function initShortcuts(mac) {
   dialog.setAttribute("aria-labelledby", "shortcuts-title");
   const rows = [
     [[ctrl, "K"], "Rechercher une vue ou une action"],
-    [["/"], "Écrire au Director"],
+    [["/"], "Écrire au Gérant"],
     [[ctrl, "Entrée"], "Envoyer le message"],
     [["Échap"], "Fermer ce qui est ouvert"]
   ];

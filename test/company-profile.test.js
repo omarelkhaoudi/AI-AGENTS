@@ -21,7 +21,7 @@ test("without settings the cockpit is H-KIDS, exactly as before", () => {
   assert.match(HKIDS_FIXED_IDENTITY.legalLine, /ICE:002635757000066/);
   assert.equal(companyLogoPath({}), HKIDS_LOGO_PATH);
   assert.equal(companyLogoPath({ HKIDS_LOGO_PATH: " /app/data/logo.jpg " }), "/app/data/logo.jpg");
-  const payload = { instructions: "Tu es le Director IA de H KIDS.", tools: [] };
+  const payload = { instructions: "Tu es Le Gérant, le copilote IA de la direction de H KIDS.", tools: [] };
   assert.equal(brandPayload(payload, PILOT_COMPANY), payload);
   assert.equal(brandPage("H-KIDS · Marrakech", PILOT_COMPANY), "H-KIDS · Marrakech");
 });
@@ -32,12 +32,12 @@ test("another company keeps nothing of H-KIDS: not its address, legal numbers or
   assert.deepEqual(OTHER.leaders, ["Sara", "Karim"]);
   assert.match(OTHER.footerMention, /Atelier Exemple/);
   const told = brandText([
-    "Tu es le Director IA de H KIDS, fabricant marocain de mobilier et d'aménagement sur mesure pour enfants (Marrakech).",
+    "Tu es Le Gérant, le copilote IA de la direction de H KIDS, fabricant marocain de mobilier et d'aménagement sur mesure pour enfants (Marrakech).",
     "Tu parles à la direction (Hiba, Omar).",
     PILOT_COMPANY.commercialRules,
     "Un message est un brouillon que Hiba enverra elle-même. Documents H-KIDS."
   ].join("\n"), OTHER);
-  assert.match(told, /Director IA de Atelier Exemple, menuiserie sur mesure \(Fès\)/);
+  assert.match(told, /copilote IA de la direction de Atelier Exemple, menuiserie sur mesure \(Fès\)/);
   assert.match(told, /la direction \(Sara, Karim\)/);
   assert.match(told, /brouillon que Sara enverra/);
   assert.match(told, /Documents Atelier-Ex/);

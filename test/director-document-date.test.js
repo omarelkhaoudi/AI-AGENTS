@@ -9,7 +9,7 @@ import { createDirectorAgent } from "../src/agent/director-agent.js";
 // Hiba sometimes dates a purchase order on the day the order was taken, not on
 // the day she types it. The date she gives is the one printed; without one the
 // document carries today's date.
-const isDirector = (payload) => payload.instructions.startsWith("Tu es le Director IA");
+const isDirector = (payload) => payload.instructions.startsWith("Tu es Le Gérant");
 const call = (name, args, id) => ({ output: [{ type: "function_call", name, call_id: id, arguments: JSON.stringify(args) }] });
 const say = (text) => ({ output_text: text, output: [] });
 

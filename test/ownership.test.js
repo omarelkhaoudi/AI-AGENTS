@@ -108,7 +108,7 @@ test("an agent asked by a salesperson reads their own records only, however it a
   const calls = [];
   const fn = (name, args, id) => ({ type: "function_call", name, call_id: id, arguments: JSON.stringify(args) });
   const scripts = {
-    "Tu es le Director IA": [
+    "Tu es Le Gérant": [
       { output: [
         fn("clients", { recherche: "", fiche: "" }, "c1"),
         fn("clients", { recherche: "", fiche: "C-002" }, "c2"),

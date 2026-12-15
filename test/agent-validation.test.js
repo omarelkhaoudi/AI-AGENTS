@@ -73,7 +73,7 @@ test("the direction validates or refuses an agent's held action in the cockpit, 
   // records it, which is held; in a test, Finance tries to record again.
   const client = { responses: { async create(payload) {
     const outputs = payload.input.filter((item) => item.type === "function_call_output");
-    if (payload.instructions.startsWith("Tu es le Director IA")) {
+    if (payload.instructions.startsWith("Tu es Le Gérant")) {
       return outputs.length === 0 ? call("deleguer_a_un_agent", { agent: "finance", mission: "Noter l'acompte de 2 700 DH." }, "d1") : { output_text: "L'acompte attend votre validation.", output: [] };
     }
     return outputs.length === 0 ? call("enregistrer_mouvement_caisse", DEPOSIT, "f1") : { output_text: "Acompte de 2 700 DH : en attente de la validation de la direction.", output: [] };

@@ -23,7 +23,7 @@ function modelPlaying(rules) {
   };
 }
 
-const isDirector = (payload) => payload.instructions.startsWith("Tu es le Director IA");
+const isDirector = (payload) => payload.instructions.startsWith("Tu es Le Gérant");
 const isAgent = (name) => (payload) => payload.instructions.includes(`Tu es l'agent ${name}`);
 const hasToolOutput = (payload) => payload.input.some((item) => item.type === "function_call_output");
 const call = (name, args, id) => ({ output: [{ type: "function_call", name, call_id: id, arguments: JSON.stringify(args) }] });

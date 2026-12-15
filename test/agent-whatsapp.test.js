@@ -30,7 +30,7 @@ test("a draft without a number is kept, and says the number is missing", () => {
 });
 
 test("an agent's follow-up comes back as a WhatsApp message to send, not as text to copy", async (t) => {
-  const isDirector = (p) => p.instructions.startsWith("Tu es le Director IA");
+  const isDirector = (p) => p.instructions.startsWith("Tu es Le Gérant");
   const hasOutput = (p) => p.input.some((item) => item.type === "function_call_output");
   const call = (name, args, id) => ({ output: [{ type: "function_call", name, call_id: id, arguments: JSON.stringify(args) }] });
   const rules = [
@@ -57,7 +57,7 @@ test("an agent's follow-up comes back as a WhatsApp message to send, not as text
 });
 
 test("the same message prepared twice for one recipient is kept once, in its latest version", async (t) => {
-  const isDirector = (p) => p.instructions.startsWith("Tu es le Director IA");
+  const isDirector = (p) => p.instructions.startsWith("Tu es Le Gérant");
   const draft = (text, id) => ({ output: [{ type: "function_call", name: "preparer_message_whatsapp", call_id: id, arguments: JSON.stringify({ destinataire: "Client Exemple", telephone: "", type: "relance_paiement", message: text }) }] });
   let financeTurns = 0;
   let directorTurns = 0;

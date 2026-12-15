@@ -840,7 +840,7 @@ export async function directorBriefing({ books, workshop = null, documentService
 }
 
 function newsLine(entry) {
-  const label = entry.agent === "director" ? "Director" : SPECIALISTS[entry.agent]?.label ?? entry.agent;
+  const label = entry.agent === "director" ? "Le Gérant" : SPECIALISTS[entry.agent]?.label ?? entry.agent;
   return `- ${frenchStamp(entry.at)} ${label} : ${entry.text}${entry.detail ? ` → ${entry.detail.slice(0, 220)}` : ""}`;
 }
 

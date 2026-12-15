@@ -191,7 +191,7 @@ test("asked for the report, the Director reads it from the documents; told of a 
   const documents = await documentsWith(t);
   const calls = [];
   const scripts = {
-    "Tu es le Director IA": [
+    "Tu es Le Gérant": [
       { output: [{ type: "function_call", name: "bilan_commercial", call_id: "b1", arguments: JSON.stringify({ du: "", au: "" }) }] },
       { output: [{ type: "function_call", name: "enregistrer_relance", call_id: "r1", arguments: JSON.stringify({ devis: "171", canal: "telephone", date: "", note: "Il signe lundi", perdu: false, motif: "" }) }] },
       { output_text: "Bilan fait.", output: [] }

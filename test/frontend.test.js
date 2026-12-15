@@ -19,7 +19,8 @@ test("Director frontend is served by the existing API server", async (t) => {
 
   assert.equal(response.statusCode, 200);
   assert.match(response.headers["content-type"], /text\/html/);
-  assert.match(response.body, /Director IA/);
+  assert.match(response.body, /<title>Le Gérant<\/title>/);
+  assert.doesNotMatch(response.body, /Director IA|au Director|le Director/, "the cockpit is called Le Gérant");
   assert.match(response.body, /Demande dirigeant/);
   assert.match(response.body, /Plan généré/);
   assert.match(response.body, /Actions nécessitant votre validation/);

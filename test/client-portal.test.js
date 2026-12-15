@@ -247,7 +247,7 @@ test("asked to send the link, the Director makes it and the Commercial writes it
   const documents = await documentsWith(t, quote, order);
   const workshopStore = createMemoryWorkshopStore({ clock });
   const { agent, calls } = agentWith(documents, workshopStore, {
-    "Tu es le Director IA": [
+    "Tu es Le Gérant": [
       call("lien_suivi_client", { numero: "171", action: "creer" }, "l1"),
       call("deleguer_a_un_agent", { agent: "commercial", mission: "Message WhatsApp à Client Exemple avec son lien de suivi du BC 171." }, "d1"),
       say("Le message avec le lien de suivi est prêt.")
@@ -261,7 +261,7 @@ test("asked to send the link, the Director makes it and the Commercial writes it
 
   await agent.chat({ message: "Envoie le lien de suivi au client du BC 171" });
 
-  const director = calls.filter((payload) => payload.instructions.startsWith("Tu es le Director IA"));
+  const director = calls.filter((payload) => payload.instructions.startsWith("Tu es Le Gérant"));
   const made = outputOf(director[1]);
   assert.equal(made.ok, true);
   assert.match(made.lien, /^https:\/\/cockpit\.example\.ma\/suivi\/[A-Za-z0-9_-]{32}$/);
@@ -279,7 +279,7 @@ test("a photo of the conversation is published on the link only through the Dire
   const documents = await documentsWith(t, quote, order);
   const workshopStore = createMemoryWorkshopStore({ clock });
   const { agent, calls } = agentWith(documents, workshopStore, {
-    "Tu es le Director IA": [
+    "Tu es Le Gérant": [
       call("publier_photo_suivi", { numero: "171", photo: 2, legende: "Assemblage" }, "p1"),
       call("publier_photo_suivi", { numero: "171", photo: 1, legende: "Assemblage terminé" }, "p2"),
       call("lien_suivi_client", { numero: "171", action: "desactiver" }, "l1"),
@@ -289,7 +289,7 @@ test("a photo of the conversation is published on the link only through the Dire
 
   await agent.chat({ message: "Mets cette photo sur le suivi du BC 171", photos: [PIXEL] });
 
-  const director = calls.filter((payload) => payload.instructions.startsWith("Tu es le Director IA"));
+  const director = calls.filter((payload) => payload.instructions.startsWith("Tu es Le Gérant"));
   assert.match(outputOf(director[1]).erreur, /pas de photo n° 2/);
   const published = outputOf(director[2]);
   assert.equal(published.ok, true);
@@ -304,7 +304,7 @@ test("a photo of the conversation is published on the link only through the Dire
 test("only the Commercial, among the agents, is given the client link", async (t) => {
   const documents = await documentsWith(t, quote, order);
   const { agent, calls } = agentWith(documents, createMemoryWorkshopStore({ clock }), {
-    "Tu es le Director IA": [
+    "Tu es Le Gérant": [
       call("deleguer_a_un_agent", { agent: "production", mission: "Où en est le BC 171 ?" }, "d1"),
       say("Rien de nouveau.")
     ],
@@ -316,7 +316,7 @@ test("only the Commercial, among the agents, is given the client link", async (t
 
   await agent.chat({ message: "Où en est le 171 ?" });
 
-  const director = calls.find((payload) => payload.instructions.startsWith("Tu es le Director IA"));
+  const director = calls.find((payload) => payload.instructions.startsWith("Tu es Le Gérant"));
   assert.ok(director.tools.some((tool) => tool.name === "publier_photo_suivi"));
   const production = calls.filter((payload) => payload.instructions.includes("Tu es l'agent Production"));
   assert.ok(!production[0].tools.some((tool) => tool.name === "lien_suivi_client"));

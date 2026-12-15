@@ -63,7 +63,7 @@ function modelPlaying() {
         calls.push(JSON.parse(JSON.stringify(payload)));
         const outputs = payload.input.filter((item) => item.type === "function_call_output");
         const call = (agent, id) => ({ output: [{ type: "function_call", name: "deleguer_a_un_agent", call_id: id, arguments: JSON.stringify({ agent, mission: "Point sur la semaine." }) }] });
-        if (payload.instructions.startsWith("Tu es le Director IA")) {
+        if (payload.instructions.startsWith("Tu es Le Gérant")) {
           return outputs.length === 0 ? call("production", "d1") : outputs.length === 1 ? call("finance", "d2") : { output_text: "Voici le point.", output: [] };
         }
         return { output_text: "Caisse du jour équilibrée.", output: [] };
@@ -80,7 +80,7 @@ test("an agent outside the team gets no mission, and the Director knows its team
 
   const answer = await inject({ method: "POST", url: "/api/agent/chat", payload: { message: "Point sur la semaine." } });
   assert.equal(answer.statusCode, 200, answer.body);
-  const director = client.calls.find((payload) => payload.instructions.startsWith("Tu es le Director IA"));
+  const director = client.calls.find((payload) => payload.instructions.startsWith("Tu es Le Gérant"));
   assert.match(director.instructions, /Ton équipe dans cette entreprise : finance/);
   assert.match(director.instructions, /restaurant/);
   assert.equal(client.calls.some((payload) => payload.instructions.includes("Tu es l'agent Production")), false, "Production is never called");

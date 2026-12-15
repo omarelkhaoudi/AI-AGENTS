@@ -171,7 +171,7 @@ test("told how the control went, the Director records it against the grid, and a
   const { points } = await qualityGridBook.set(SMALL_GRID);
   const calls = [];
   const scripts = {
-    "Tu es le Director IA": [
+    "Tu es Le Gérant": [
       { output: [{ type: "function_call", name: "controle_qualite", call_id: "q0", arguments: JSON.stringify({ numero: "171", action: "grille", controleur: "", resultats: [] }) }] },
       { output: [{ type: "function_call", name: "controle_qualite", call_id: "q1", arguments: JSON.stringify({ numero: "171", action: "enregistrer", controleur: "Karim", resultats: [{ point: "Dimensions conformes", resultat: "conforme", note: "" }] }) }] },
       { output: [{ type: "function_call", name: "controle_qualite", call_id: "q2", arguments: JSON.stringify({ numero: "171", action: "enregistrer", controleur: "Karim", resultats: points.map((point) => ({ point: point.label, resultat: "conforme", note: "" })) }) }] },

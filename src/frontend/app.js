@@ -62,7 +62,7 @@ const FIGURE_ICONS = Object.freeze({
 // The team, in the order of CDC section 15. Each agent has initials and a hue
 // of its own, so it is recognised in every list without reading its name.
 const AGENT_ROSTER = Object.freeze([
-  { id: "director", initials: "Di", color: "#24584a", role: "Orchestre l'équipe et consolide le point du jour." },
+  { id: "director", initials: "Gé", color: "#1f4fff", role: "Orchestre l'équipe et consolide le point du jour." },
   { id: "commercial", initials: "Co", color: "#2c6e9b", role: "Devis, relances clients et pipeline commercial." },
   { id: "finance", initials: "Fi", color: "#3f7d4e", role: "Encaissements, créances, factures et échéances." },
   { id: "production", initials: "Pr", color: "#b8641e", role: "Planning atelier, avancement et retards." },
@@ -1020,8 +1020,8 @@ const agentState = { enabled: false, conversationId: null, busy: false };
 const agentPicker = document.querySelector("#director-agent");
 agentPicker?.addEventListener("change", () => {
   agentState.conversationId = null;
-  const label = agentPicker.selectedOptions[0]?.textContent ?? "Director";
-  sendButton.querySelector(".max-sm\\:hidden").textContent = `Envoyer ${agentPicker.value ? "à" : "au"} ${label}`;
+  const label = agentPicker.selectedOptions[0]?.textContent ?? "Le Gérant";
+  sendButton.querySelector(".max-sm\\:hidden").textContent = agentPicker.value ? `Envoyer à ${label}` : "Envoyer au Gérant";
   renderConversationHead();
 });
 
@@ -1050,7 +1050,7 @@ function fillAgentPicker(agents) {
     return;
   }
   const chosen = agentPicker.value;
-  agentPicker.innerHTML = `<option value="">Director</option>${agents.map((agent) => `<option value="${escapeHtml(agent.id)}">${escapeHtml(agent.label)}</option>`).join("")}`;
+  agentPicker.innerHTML = `<option value="">Le Gérant</option>${agents.map((agent) => `<option value="${escapeHtml(agent.id)}">${escapeHtml(agent.label)}</option>`).join("")}`;
   agentPicker.value = agents.some((agent) => agent.id === chosen) ? chosen : "";
   renderAgentContacts(agents);
   renderConversationHead();
@@ -1064,7 +1064,7 @@ function renderAgentContacts(agents) {
   if (!agentContacts) {
     return;
   }
-  const contacts = [{ id: "", label: "Director" }, ...agents.map((agent) => ({ id: agent.id, label: agent.label }))];
+  const contacts = [{ id: "", label: "Le Gérant" }, ...agents.map((agent) => ({ id: agent.id, label: agent.label }))];
   agentContacts.innerHTML = contacts.map((contact) => `
     <button type="button" class="agent-contact" data-agent="${escapeHtml(contact.id)}" aria-pressed="${contact.id === agentPicker.value}">${avatar(contact.id || "director")}<span>${escapeHtml(contact.label)}</span></button>
   `).join("");
@@ -1090,7 +1090,7 @@ function renderConversationHead() {
   }
   const name = document.querySelector("#conversation-name");
   if (name) {
-    name.textContent = agentPicker?.selectedOptions?.[0]?.textContent ?? "Director";
+    name.textContent = agentPicker?.selectedOptions?.[0]?.textContent ?? "Le Gérant";
   }
   const role = document.querySelector("#conversation-role");
   if (role) {
@@ -1136,7 +1136,7 @@ async function checkAgentStatus() {
   if (agentState.enabled) {
     messageInput.value = "";
     messageInput.placeholder = "Ex. : Je veux 100 000 DH de chiffre d'affaires ce mois";
-    uiState.textContent = "Director IA connecté. Donnez-lui un objectif : il bâtit la stratégie et fait travailler les responsables.";
+    uiState.textContent = "Le Gérant est connecté. Donnez-lui un objectif : il bâtit la stratégie et fait travailler les responsables.";
   }
 }
 
@@ -1157,7 +1157,7 @@ async function sendToAgent(message) {
   const pending = appendBubble("agent pending", '<span class="typing"><i></i><i></i><i></i></span>');
   sendButton.disabled = true;
   sendButton.className = "primary send-button is-loading";
-  const recipient = agentPicker?.value ? agentPicker.selectedOptions[0].textContent : "Le Director";
+  const recipient = agentPicker?.value ? agentPicker.selectedOptions[0].textContent : "Le Gérant";
   uiState.textContent = `${recipient} réfléchit…`;
   try {
     const response = await postJson("/api/agent/chat", { message: text, photos, files, conversationId: agentState.conversationId, agent: agentPicker?.value || null });
@@ -1375,7 +1375,7 @@ function updateOverview(part) {
     {
       view: "plans", icon: "route", label: "Plans en cours", value: plans ? activePlans.length : null,
       tone: overdue > 0 ? "danger" : "info",
-      hint: plans === null ? "chargement…" : overdue > 0 ? `${plural(overdue, "étape")} en retard` : activePlans.length > 0 ? "dans les temps" : "donnez un objectif au Director"
+      hint: plans === null ? "chargement…" : overdue > 0 ? `${plural(overdue, "étape")} en retard` : activePlans.length > 0 ? "dans les temps" : "donnez un objectif au Gérant"
     },
     {
       view: "improvement", icon: "bulb", label: "Amélioration", value: improvement ? toDecide : null,
@@ -1428,7 +1428,7 @@ function renderPlans(plans) {
       <div class="all-clear">
         <span class="badge">${icon("route")}</span>
         <h3>Aucun plan pour le moment</h3>
-        <p>Donnez un objectif au Director, par exemple « Je veux 100 000 DH de chiffre d'affaires ce mois » : il établit la stratégie, répartit le travail entre les responsables et la suit ici.</p>
+        <p>Donnez un objectif au Gérant, par exemple « Je veux 100 000 DH de chiffre d'affaires ce mois » : il établit la stratégie, répartit le travail entre les responsables et la suit ici.</p>
       </div>
     `;
     return;
@@ -1705,7 +1705,7 @@ function expenseControls(entry) {
 
 function renderCashPending(pending) {
   const groups = [
-    { title: "Sans justificatif", hint: "envoyez la photo du reçu au Director, ou joignez-la ici", entries: pending.missingReceipt },
+    { title: "Sans justificatif", hint: "envoyez la photo du reçu au Gérant, ou joignez-la ici", entries: pending.missingReceipt },
     { title: "À approuver", hint: `au-dessus de ${formatDh(pending.threshold)}`, entries: pending.awaitingApproval },
     { title: "À rapprocher", hint: "à retrouver sur le relevé ou dans la caisse", entries: pending.toReconcile }
   ].filter((group) => group.entries.length > 0);
@@ -1789,7 +1789,7 @@ function renderCash(data) {
   cashEntriesLabel.textContent = isToday ? "Mouvements du jour" : `Mouvements du ${formatIsoDay(day.day)}`;
   cashEntries.innerHTML = day.entries.length > 0
     ? [...day.entries].reverse().map((entry) => cashEntryLine(entry)).join("")
-    : `<li class="cash-empty">Aucun mouvement ${escapeHtml(when)}. Annoncez-le au Director : « J'ai payé 1 200 DH de laque par chèque » ou « J'ai reçu l'acompte de Mme Alami, 2 700 DH en espèces ».</li>`;
+    : `<li class="cash-empty">Aucun mouvement ${escapeHtml(when)}. Annoncez-le au Gérant : « J'ai payé 1 200 DH de laque par chèque » ou « J'ai reçu l'acompte de Mme Alami, 2 700 DH en espèces ».</li>`;
 
   cashMonthLabel.textContent = `${new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" }).format(new Date(`${month.month}-15T12:00:00`))}`;
   const largest = Math.max(1, ...month.byCategory.map((entry) => entry.amount));
@@ -2010,7 +2010,7 @@ function supplierOrderSections(purchases, canDecide) {
   }
   const running = purchases.orders.filter((order) => order.open && order.status !== "a_valider");
   if (running.length > 0) {
-    sections.push(improvementSection("Commandes fournisseur en cours", "Validées, en attente de livraison. Une livraison se dit au Director ou à Achats : « reçu la commande fournisseur 3 ».", running.map((order) => supplierOrderCard(order, false)).join("")));
+    sections.push(improvementSection("Commandes fournisseur en cours", "Validées, en attente de livraison. Une livraison se dit au Gérant ou à Achats : « reçu la commande fournisseur 3 ».", running.map((order) => supplierOrderCard(order, false)).join("")));
   }
   const closed = purchases.orders.filter((order) => !order.open).slice(0, 20);
   if (closed.length > 0) {
@@ -2033,7 +2033,7 @@ function renderStock({ overview, purchases = null, canDecide = false }) {
       <div class="all-clear">
         <span class="badge">${icon("package")}</span>
         <h3>Aucune matière suivie</h3>
-        <p>Dites au Director quelles matières vous gardez en stock, avec leur unité et, si vous voulez une alerte, le minimum : « on suit le MDF 18 mm, en panneaux, minimum 10, livré en 5 jours ». Puis donnez le stock réel : « on a compté 14 panneaux ».</p>
+        <p>Dites au Gérant quelles matières vous gardez en stock, avec leur unité et, si vous voulez une alerte, le minimum : « on suit le MDF 18 mm, en panneaux, minimum 10, livré en 5 jours ». Puis donnez le stock réel : « on a compté 14 panneaux ».</p>
       </div>
     `;
     return;
@@ -2121,7 +2121,7 @@ function renderHr({ overview, payroll, canDecide }) {
       <div class="all-clear">
         <span class="badge">${icon("user-check")}</span>
         <h3>Aucun salarié enregistré</h3>
-        <p>Dites au Director qui travaille dans l'entreprise, avec le poste et la date d'entrée : « Samir, menuisier, a commencé le 03/03/2025 ». Les congés payés sont ensuite calculés seuls.</p>
+        <p>Dites au Gérant qui travaille dans l'entreprise, avec le poste et la date d'entrée : « Samir, menuisier, a commencé le 03/03/2025 ». Les congés payés sont ensuite calculés seuls.</p>
       </div>
     `;
     return;
@@ -3106,7 +3106,7 @@ function renderClients({ clients, sources }, query) {
   if (clients.length === 0) {
     clientsBody.innerHTML = query
       ? `<p class="muted">Aucune fiche ne correspond à « ${escapeHtml(query)} ».</p>`
-      : `<div class="all-clear"><span class="badge">${icon("users")}</span><h3>Fichier clients vide</h3><p>Ouvrez une fiche ci-dessous, ou dites-le au Director : « nouvelle cliente Mme Alami, 0661…, Marrakech, venue par Instagram ».</p></div>`;
+      : `<div class="all-clear"><span class="badge">${icon("users")}</span><h3>Fichier clients vide</h3><p>Ouvrez une fiche ci-dessous, ou dites-le au Gérant : « nouvelle cliente Mme Alami, 0661…, Marrakech, venue par Instagram ».</p></div>`;
     return;
   }
   clientsBody.innerHTML = `<div class="answer-table"><table><thead><tr><th>Fiche</th><th>Nom</th><th>Statut</th><th>Téléphone</th><th>Ville</th><th>Source</th><th class="num">Commandé</th><th class="num">Documents</th></tr></thead><tbody>${clients.map((client) => `
@@ -3236,7 +3236,7 @@ function renderAdmin({ overview, letterhead = [], canDecide }) {
       <div class="all-clear">
         <span class="badge">${icon("folder")}</span>
         <h3>Registre administratif vide</h3>
-        <p>Dites au Director vos fournisseurs, vos contrats (bail, assurance, leasing…) et vos échéances régulières : « la TVA chaque mois avant le 20 », « l'assurance de l'atelier se renouvelle le 01/01, préavis de 2 mois ».</p>
+        <p>Dites au Gérant vos fournisseurs, vos contrats (bail, assurance, leasing…) et vos échéances régulières : « la TVA chaque mois avant le 20 », « l'assurance de l'atelier se renouvelle le 01/01, préavis de 2 mois ».</p>
       </div>
     `;
     return;
@@ -3638,7 +3638,7 @@ function renderBudgets({ status, categories, canDecide }) {
   const parts = [];
   parts.push(status.categories.length > 0
     ? `<h3>Mois de ${escapeHtml(month)}</h3><ul>${status.categories.map((line) => budgetRow(escapeHtml(line.label), line.spent, line.budget, line.percent, line.over, line.masked)).join("")}</ul>`
-    : `<p class="muted">Aucun budget mensuel fixé${canDecide ? " : ouvrez « Fixer les budgets » ou dites-le au Director (« budget transport 3 000 DH par mois »)" : ""}.</p>`);
+    : `<p class="muted">Aucun budget mensuel fixé${canDecide ? " : ouvrez « Fixer les budgets » ou dites-le au Gérant (« budget transport 3 000 DH par mois »)" : ""}.</p>`);
   if (status.orders.length > 0) {
     parts.push(`<h3>Bons de commande</h3><ul>${status.orders.map((line) => budgetRow(`BC n° ${escapeHtml(line.number)}${line.client ? ` · ${escapeHtml(line.client)}` : ""}`, line.spent, line.budget, line.percent, line.over)).join("")}</ul>`);
   }
@@ -3910,7 +3910,7 @@ function renderImprovement(data) {
       <div class="all-clear">
         <span class="badge">${icon("bulb")}</span>
         <h3>Aucune anomalie pour le moment</h3>
-        <p>Dès qu'une étape d'atelier est bloquée ou dépasse sa date prévue, elle apparaît ici et son agent en cherche la cause. Vous pouvez aussi signaler un problème au Director : « le client du BC 166 s'est plaint d'une rayure à la livraison ».</p>
+        <p>Dès qu'une étape d'atelier est bloquée ou dépasse sa date prévue, elle apparaît ici et son agent en cherche la cause. Vous pouvez aussi signaler un problème au Gérant : « le client du BC 166 s'est plaint d'une rayure à la livraison ».</p>
       </div>
     `;
     return;
@@ -3930,10 +3930,10 @@ function renderImprovement(data) {
   }
   const listed = improvementView.filter === "analyse" ? waiting : open;
   if ((show("open") || show("analyse")) && listed.length > 0) {
-    sections.push(improvementSection(improvementView.filter === "analyse" ? "À analyser" : "Anomalies ouvertes", "Un retard ou un blocage du carnet d'atelier, une alerte commerciale, de stock, budgétaire ou de planning, ou un problème signalé au Director.", listed.map((anomaly) => anomalyCard(anomaly, data.analysis)).join("")));
+    sections.push(improvementSection(improvementView.filter === "analyse" ? "À analyser" : "Anomalies ouvertes", "Un retard ou un blocage du carnet d'atelier, une alerte commerciale, de stock, budgétaire ou de planning, ou un problème signalé au Gérant.", listed.map((anomaly) => anomalyCard(anomaly, data.analysis)).join("")));
   }
   if (show("rules") && inForce.length > 0) {
-    sections.push(improvementSection("Règles en vigueur", "Données à leur agent, et au Director, à chaque mission.", inForce.map((rule) => ruleCard(rule, anomalyOf)).join("")));
+    sections.push(improvementSection("Règles en vigueur", "Données à leur agent, et au Gérant, à chaque mission.", inForce.map((rule) => ruleCard(rule, anomalyOf)).join("")));
   }
   const past = [...anomalies.filter((anomaly) => !isOpenAnomaly(anomaly)), ...rules.filter((rule) => ["refusee", "retiree"].includes(rule.status))];
   if (improvementView.filter === null && past.length > 0) {
@@ -4096,7 +4096,7 @@ agentRoster.addEventListener("click", async (event) => {
   if (toggle) {
     const on = toggle.dataset.agentActive === "on";
     toggle.disabled = true;
-    await agentRequest(`/api/agents/${encodeURIComponent(toggle.dataset.agent)}/active`, { body: { active: on } }, on ? `${formatAgent(toggle.dataset.agent)} rejoint l'équipe : le Director peut lui confier des missions.` : `${formatAgent(toggle.dataset.agent)} est retiré de l'équipe : le Director ne lui confie plus rien.`);
+    await agentRequest(`/api/agents/${encodeURIComponent(toggle.dataset.agent)}/active`, { body: { active: on } }, on ? `${formatAgent(toggle.dataset.agent)} rejoint l'équipe : Le Gérant peut lui confier des missions.` : `${formatAgent(toggle.dataset.agent)} est retiré de l'équipe : Le Gérant ne lui confie plus rien.`);
     return;
   }
   const status = event.target.closest?.("[data-document-status]");
@@ -4375,7 +4375,7 @@ function renderAutomations() {
   }
   const waiting = (ruleId) => data.queue.filter((entry) => entry.ruleId === ruleId).length;
   const rules = data.rules.length === 0
-    ? '<p class="muted text-[13px]">Aucune automatisation. Créez-en une ci-dessous, ou dites-la au Director : « quand un devis est accepté, préviens la production ».</p>'
+    ? '<p class="muted text-[13px]">Aucune automatisation. Créez-en une ci-dessous, ou dites-la au Gérant : « quand un devis est accepté, préviens la production ».</p>'
     : `<ul class="automation-rules">${data.rules.map((rule) => `
       <li class="${rule.active ? "" : "is-paused"}">
         <div class="automation-rule-head">
@@ -4710,9 +4710,9 @@ function renderAiUsage(usage) {
   const dollars = (value) => `${Number(value).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
   // In dirhams first, at the cockpit's rate (a setting of the server, indicative 10 DH).
   const money = (usd, mad) => (mad === null || mad === undefined ? dollars(usd) : formatDh(mad));
-  const agentName = (id) => (id === "transcription" ? "Vocaux WhatsApp" : id === "director" ? "Director" : formatAgent(id));
+  const agentName = (id) => (id === "transcription" ? "Vocaux WhatsApp" : id === "director" ? "Le Gérant" : formatAgent(id));
   if (usage.calls === 0) {
-    aiUsagePanel.innerHTML = '<p class="muted text-[13px]">Aucun appel au modèle ce mois-ci. Chaque question posée au Director sera comptée ici.</p>';
+    aiUsagePanel.innerHTML = '<p class="muted text-[13px]">Aucun appel au modèle ce mois-ci. Chaque question posée au Gérant sera comptée ici.</p>';
     return;
   }
   const budget = usage.budget;
@@ -4722,7 +4722,7 @@ function renderAiUsage(usage) {
     <p class="progress-label">${escapeHtml(String(usage.calls))} appel${usage.calls > 1 ? "s" : ""} au modèle${usage.projectedUsd === null ? "" : ` · au rythme actuel, ${escapeHtml(dollars(usage.projectedUsd))} en fin de mois`}</p>
     ${budget ? `
       <div class="progress" role="img" aria-label="Budget consommé à ${escapeHtml(String(budget.usedPercent))} %"><span style="width:${Math.min(100, Math.max(0, budget.usedPercent))}%"></span></div>
-      <p class="progress-label ${budget.reached ? "late" : ""}">${escapeHtml(String(budget.usedPercent))} % du crédit de ${escapeHtml(money(budget.usd, budget.mad))}${budget.reached ? (budget.stops ? " : atteint, le Director est à l'arrêt" : " : atteint") : ` · reste ${escapeHtml(money(budget.remainingUsd, budget.remainingMad))}`}</p>
+      <p class="progress-label ${budget.reached ? "late" : ""}">${escapeHtml(String(budget.usedPercent))} % du crédit de ${escapeHtml(money(budget.usd, budget.mad))}${budget.reached ? (budget.stops ? " : atteint, Le Gérant est à l'arrêt" : " : atteint") : ` · reste ${escapeHtml(money(budget.remainingUsd, budget.remainingMad))}`}</p>
       ${budget.packs?.length ? `<p class="progress-label">Packs ajoutés ce mois : ${budget.packs.map((pack) => escapeHtml(money(pack.usd, pack.mad))).join(", ")}, facturés avec l'abonnement du mois prochain.</p>` : ""}
       ${budget.pack && budget.usedPercent >= 80 ? `<p class="progress-label late">Le crédit du mois est presque épuisé.</p>` : ""}
       ${budget.pack ? `<div class="flex flex-wrap gap-2 mt-2"><button type="button" class="secondary" data-ai-pack data-price="${escapeHtml(money(budget.pack.usd, budget.pack.mad))}">${icon("plus")}Ajouter un pack de ${escapeHtml(money(budget.pack.usd, budget.pack.mad))}</button></div>` : ""}` : '<p class="progress-label">Aucun crédit IA mensuel fixé.</p>'}
@@ -4864,7 +4864,7 @@ function teamCard(agent) {
         <div class="min-w-0 flex-1">
           ${member
             ? `<strong>${escapeHtml(member.name)}</strong><small>${escapeHtml([member.role, member.phone ? `+${member.phone}` : "numéro à renseigner"].filter(Boolean).join(" · "))}</small>`
-            : "<strong>Aucun responsable relié</strong><small>Dites au Director : « Youssef, le chef d'atelier, s'occupe de la production »</small>"}
+            : "<strong>Aucun responsable relié</strong><small>Dites au Gérant : « Youssef, le chef d'atelier, s'occupe de la production »</small>"}
         </div>
         <details class="team-edit">
           <summary>${member ? "Modifier" : "Relier"}</summary>
@@ -4997,7 +4997,7 @@ function emailCard(entry) {
     <details><summary>Lire l'e-mail</summary><p class="whitespace-pre-wrap text-[13px]">${escapeHtml(entry.text || "(e-mail sans texte)")}${entry.truncated ? "\n…" : ""}</p></details>
     ${attachments ? `<div class="flex flex-wrap gap-2">${attachments}</div>` : ""}
     <div class="flex flex-wrap gap-2">
-      <button type="button" class="secondary" data-email-ask="${escapeHtml(String(entry.number))}">${icon("sparkles")}Demander au Director</button>
+      <button type="button" class="secondary" data-email-ask="${escapeHtml(String(entry.number))}">${icon("sparkles")}Demander au Gérant</button>
       <button type="button" class="secondary" data-email-status="${escapeHtml(String(entry.number))}" data-status="${entry.status === "nouveau" ? "traite" : "nouveau"}">${icon("check")}${entry.status === "nouveau" ? "Marquer traité" : "Remettre en nouveau"}</button>
     </div>
     ${emailView.configured && replyTo ? `<details class="mail-send">
@@ -5109,7 +5109,7 @@ function renderWhatsApp() {
   const data = whatsAppView.data;
   const callbackUrl = `${globalThis.location?.origin ?? ""}${data.callbackPath}`;
   whatsAppStatus.innerHTML = data.configured
-    ? `<div class="wa-banner is-on">${icon("check-circle")}<div><strong>Numéro H-KIDS connecté</strong><small>${data.owners > 0 ? `${data.owners} numéro(s) de la direction parlent au Director par WhatsApp.` : "Aucun numéro de la direction : ajoutez WHATSAPP_OWNER_NUMBERS dans .env pour parler au Director par WhatsApp."} URL de rappel à donner à Meta : <code>${escapeHtml(callbackUrl)}</code></small></div></div>`
+    ? `<div class="wa-banner is-on">${icon("check-circle")}<div><strong>Numéro H-KIDS connecté</strong><small>${data.owners > 0 ? `${data.owners} numéro(s) de la direction parlent au Gérant par WhatsApp.` : "Aucun numéro de la direction : ajoutez WHATSAPP_OWNER_NUMBERS dans .env pour parler au Gérant par WhatsApp."} URL de rappel à donner à Meta : <code>${escapeHtml(callbackUrl)}</code></small></div></div>`
     : `<div class="wa-banner">${icon("alert")}<div><strong>WhatsApp Business n'est pas encore branché</strong><small>Les messages partent pour l'instant en ouvrant WhatsApp sur votre téléphone. Pour envoyer et recevoir depuis le numéro H-KIDS, complétez .env : ${data.missing.map((name) => `<code>${escapeHtml(name)}</code>`).join(", ")}. La marche à suivre est dans le README.</small></div></div>`;
 
   // Newest first from the server: the first message of each number is its latest.
@@ -5144,7 +5144,7 @@ function whatsAppThread(number, messages) {
         ${messages.slice(0, 8).reverse().map((message) => `
           <li class="wa-msg ${message.direction === "in" ? "is-in" : "is-out"} ${message.status === "failed" ? "is-failed" : ""}">
             <p>${message.text ? escapeHtml(message.text) : `<em>(${escapeHtml(WHATSAPP_TYPES[message.type] ?? "message")} sans texte)</em>`}</p>
-            <small>${escapeHtml(formatStamp(message.at))}${message.transcribed ? " · vocal transcrit" : ""}${message.direction === "out" ? ` · ${escapeHtml(message.by === "director" ? "Director" : message.by ?? "")}` : ""}${message.status === "failed" ? ` · non parti : ${escapeHtml(message.error ?? "")}` : ""}${message.status === "waiting" ? " · en attente : part dès sa réponse au modèle WhatsApp" : ""}</small>
+            <small>${escapeHtml(formatStamp(message.at))}${message.transcribed ? " · vocal transcrit" : ""}${message.direction === "out" ? ` · ${escapeHtml(message.by === "director" ? "Le Gérant" : message.by ?? "")}` : ""}${message.status === "failed" ? ` · non parti : ${escapeHtml(message.error ?? "")}` : ""}${message.status === "waiting" ? " · en attente : part dès sa réponse au modèle WhatsApp" : ""}</small>
           </li>`).join("")}
       </ol>
       ${whatsAppView.configured ? `
@@ -5239,7 +5239,7 @@ const CAPACITY_VERDICTS = Object.freeze({ tenable: ["tenable", ""], intenable: [
 
 function renderCapacity({ settings, schedule, steps, canDecide }) {
   if (!schedule.configured) {
-    capacityLines.innerHTML = `<p class="muted">Aucune durée d'étape fixée : l'atelier ne peut pas encore être planifié.${canDecide ? " Ouvrez « Durée des étapes » ci-dessous, ou dites-le au Director (« l'assemblage prend 3 jours, deux commandes à la fois »)." : ""}</p>`;
+    capacityLines.innerHTML = `<p class="muted">Aucune durée d'étape fixée : l'atelier ne peut pas encore être planifié.${canDecide ? " Ouvrez « Durée des étapes » ci-dessous, ou dites-le au Gérant (« l'assemblage prend 3 jours, deux commandes à la fois »)." : ""}</p>`;
   } else if (schedule.orders.length === 0) {
     capacityLines.innerHTML = `<p class="muted">Aucune commande en cours.</p>`;
   } else {
@@ -5352,7 +5352,7 @@ function renderOrders(orders) {
       <div class="all-clear">
         <span class="badge">${icon("wrench")}</span>
         <h3>Aucune commande au carnet</h3>
-        <p>Un bon de commande entre au carnet dès que vous le validez. Demandez au Director « Le client a accepté le devis 170 » : le Commercial prépare le bon de commande.</p>
+        <p>Un bon de commande entre au carnet dès que vous le validez. Demandez au Gérant « Le client a accepté le devis 170 » : le Commercial prépare le bon de commande.</p>
       </div>
     `;
     return;
@@ -5663,7 +5663,7 @@ function manufacturingDossier(order) {
   const downloads = (item) => `<ul>${item.files.map((file) => `<li><button type="button" class="link-button" data-fabrication-download="${escapeHtml(file.id)}" data-file-name="${escapeHtml(file.name)}">${escapeHtml(file.name)}</button></li>`).join("")}</ul>`;
   return orderPanel(order, "fabrication", `${icon("file")}<span>Dossier de fabrication</span><small>${current ? `Fiche technique v${current.version}` : "Fiche technique à fournir"}</small>`, `
     <p>Production coordonne le dessinateur 2D/3D et le dessinateur méthodes. Chaque poste reçoit ses fiches d'opération, rattachées à cette commande et à la version de sa fiche technique.</p>
-    <p>Transmettez votre fiche au Director ou importez sa version structurée : <label class="link-button">Importer une fiche technique JSON<input class="visually-hidden" type="file" accept=".json,application/json" data-technical-upload></label></p>
+    <p>Transmettez votre fiche au Gérant ou importez sa version structurée : <label class="link-button">Importer une fiche technique JSON<input class="visually-hidden" type="file" accept=".json,application/json" data-technical-upload></label></p>
     ${sheets.map((sheet) => `<section><h4>Fiche technique v${sheet.version} · ${escapeHtml(sheet.data.title)} · ${escapeHtml(sheet.status)}${sheet.id !== current.id ? " · archive" : ""}</h4>${downloads(sheet)}${sheet.id === current.id && sheet.status === "a_valider" ? `<button type="button" class="secondary" data-technical-decide="valider" data-sheet-id="${escapeHtml(sheet.id)}">Valider la fiche technique</button> <button type="button" class="link-button" data-technical-decide="refuser" data-sheet-id="${escapeHtml(sheet.id)}">Demander une correction</button>` : ""}${sheet.reason ? `<p>${escapeHtml(sheet.reason)}</p>` : ""}</section>`).join("")}
     ${current?.status === "valide" ? `<button type="button" class="secondary" data-fabrication-prepare>Préparer le dossier de fabrication</button>` : ""}
     ${dossiers.map((dossier) => `<section><h4>Dossier v${dossier.version} · Fiche technique v${dossier.technicalSheetVersion}${dossier.technicalSheetId !== current?.id ? " · archive" : ""}</h4><p>${dossier.operations.length} fiche(s) d'opération</p><ul>${dossier.operations.map((op) => `<li><strong>${escapeHtml(op.id)}</strong> · ${escapeHtml(op.part)} × ${op.quantity} · ${escapeHtml(op.machine)} · ordre ${op.sequence}<p>${escapeHtml(op.instructions)}</p></li>`).join("")}</ul>${downloads(dossier)}</section>`).join("")}
@@ -6097,7 +6097,7 @@ function workshopTimePanel(order) {
       ${time.byStep.map((entry) => `<tr><td>${escapeHtml(entry.label)}</td><td class="num">${hoursLabel(entry.hours)}</td><td class="num">${planned[entry.id]?.days ? `${planned[entry.id].days} j` : "—"}</td></tr>`).join("")}
     </tbody></table></div>
     <p class="muted text-[12.5px]">Par personne : ${time.byPerson.map((entry) => `${escapeHtml(entry.who)} ${hoursLabel(entry.hours)}`).join(" · ")}</p>
-    <ul class="order-journal">${time.entries.map((entry) => `<li><small>${escapeHtml(formatIsoDay(entry.day))}</small> ${escapeHtml(entry.who)} · ${escapeHtml(entry.stepLabel)} · <b>${hoursLabel(entry.hours)}</b>${entry.note ? ` — ${escapeHtml(entry.note)}` : ""} <button type="button" class="link-button" data-time-remove="${escapeHtml(entry.id)}">Retirer</button></li>`).join("")}</ul>` : `<p class="muted text-[12.5px]">Aucun temps noté. Notez-le ici, ou dites-le au Director : « Youssef a passé 3 h sur la découpe du ${escapeHtml(order.number)} hier ».</p>`}
+    <ul class="order-journal">${time.entries.map((entry) => `<li><small>${escapeHtml(formatIsoDay(entry.day))}</small> ${escapeHtml(entry.who)} · ${escapeHtml(entry.stepLabel)} · <b>${hoursLabel(entry.hours)}</b>${entry.note ? ` — ${escapeHtml(entry.note)}` : ""} <button type="button" class="link-button" data-time-remove="${escapeHtml(entry.id)}">Retirer</button></li>`).join("")}</ul>` : `<p class="muted text-[12.5px]">Aucun temps noté. Notez-le ici, ou dites-le au Gérant : « Youssef a passé 3 h sur la découpe du ${escapeHtml(order.number)} hier ».</p>`}
     <form class="reserve-form time-form" data-time-form>
       <label>Étape
         <select name="step" required>${order.steps.map((step) => `<option value="${escapeHtml(step.id)}" ${step.status === "en_cours" ? "selected" : ""}>${escapeHtml(step.label)}</option>`).join("")}</select>
@@ -6608,7 +6608,7 @@ function documentCard(entry, index) {
         : preview.payment?.terms ? `<p class="muted">${escapeHtml(preview.payment.terms)}</p>` : ""}
       <div class="doc-actions">
         <button type="button" class="primary" data-validate="${index}">${icon("check")}Valider et générer</button>
-        <span class="muted">Pour corriger, dites-le simplement au Director.</span>
+        <span class="muted">Pour corriger, dites-le simplement au Gérant.</span>
       </div>
       <div class="doc-files"></div>
     </article>
@@ -7169,12 +7169,12 @@ function renderError(message) {
 // shown being consulted, so the wait reads as work in progress.
 function setLoading(isLoading) {
   sendButton.disabled = isLoading;
-  sendButton.textContent = isLoading ? "Analyse en cours..." : "Envoyer au Director";
+  sendButton.textContent = isLoading ? "Analyse en cours..." : "Envoyer au Gérant";
   sendButton.className = `primary send-button${isLoading ? " is-loading" : ""}`;
   if (!isLoading) {
     return;
   }
-  uiState.textContent = "Le Director consulte les agents…";
+  uiState.textContent = "Le Gérant consulte les agents…";
   summaryContent.className = "";
   summaryContent.innerHTML = `
     <div class="skeleton" aria-label="Chargement">
@@ -8402,7 +8402,7 @@ function renderSales({ report, axes, targets, canDecide }) {
       }).join("")}</tbody></table></div>`;
   const unknown = report.unattributed.quotes;
   salesHint.hidden = !["canal", "vendeur", "campagne"].includes(salesView.axis) || unknown.length === 0;
-  salesHint.textContent = `Canal non renseigné pour le devis n° ${unknown.slice(0, 8).join(", ")}${unknown.length > 8 ? "…" : ""}. Dites-le au Director : « le devis ${unknown[0] ?? "170"} vient d'Instagram, campagne de la rentrée, vendu par Nadia ».`;
+  salesHint.textContent = `Canal non renseigné pour le devis n° ${unknown.slice(0, 8).join(", ")}${unknown.length > 8 ? "…" : ""}. Dites-le au Gérant : « le devis ${unknown[0] ?? "170"} vient d'Instagram, campagne de la rentrée, vendu par Nadia ».`;
 }
 
 async function loadPanels() {

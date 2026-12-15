@@ -74,7 +74,7 @@ test("an expense sent with the photo of its receipt is recorded and justified by
   const books = { cashBook: createMemoryCashBook({ clock, expenseThreshold: 2000 }), improvementBook: createMemoryImprovementBook({ clock }), teamBook: createMemoryTeamBook({ clock, agents: SPECIALIST_IDS }) };
   const calls = [];
   const scripts = {
-    "Tu es le Director IA": [
+    "Tu es Le Gérant": [
       { output: [{ type: "function_call", name: "deleguer_a_un_agent", call_id: "d1", arguments: JSON.stringify({ agent: "finance", mission: "Hiba a payé 2 500 DH en espèces de MDF à Fournisseur Exemple pour le BC 171. Justificatif : photo n° 1." }) }] },
       { output_text: "Dépense n° 1 enregistrée et justifiée. Au-dessus du seuil : à approuver dans le cockpit.", output: [] },
       { output_text: "Il reste une dépense à approuver.", output: [] }
@@ -114,7 +114,7 @@ test("an expense sent with the photo of its receipt is recorded and justified by
   assert.ok(!calls.some((payload) => payload.tools?.some((tool) => /approuv|rapproch/.test(tool.name))), "no agent can approve or reconcile");
 
   await agent.chat({ message: "Où en sont les dépenses ?", conversationId: first.conversationId });
-  const director = calls.filter((payload) => payload.instructions.startsWith("Tu es le Director IA")).at(-1);
+  const director = calls.filter((payload) => payload.instructions.startsWith("Tu es Le Gérant")).at(-1);
   assert.match(director.instructions, /Dépenses à régulariser : 0 sans justificatif, 1 au-dessus du seuil de 2[  ]000 DH à approuver/);
 });
 

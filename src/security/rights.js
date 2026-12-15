@@ -107,7 +107,7 @@ const ALL_ACTIONS = Object.keys(ACTIONS);
 const READ = ["consulter"];
 
 export const AGENT_LABELS = Object.freeze({
-  director: "Director",
+  director: "Le Gérant",
   commercial: "Commercial",
   finance: "Finance",
   production: "Production",

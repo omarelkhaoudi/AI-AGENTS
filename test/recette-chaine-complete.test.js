@@ -26,7 +26,7 @@ import { buildAuthenticatedApi } from "../test-support/api-auth.js";
 const SECRET_APP = "test-secret";
 const OWNER = "212661000001";
 const START = new Date("2026-12-10T09:00:00.000Z");
-const DIRECTOR = "Tu es le Director IA";
+const DIRECTOR = "Tu es Le Gérant";
 const COMMERCIAL = "Tu es l'agent Commercial";
 const FINANCE = "Tu es l'agent Administration / Finance.";
 

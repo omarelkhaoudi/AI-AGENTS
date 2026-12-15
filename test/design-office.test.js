@@ -194,7 +194,7 @@ test("told who answers for an order, the Director records it; Production can too
   const documents = await documentsWith(t);
   const workshopStore = createMemoryWorkshopStore({ clock });
   const { agent, calls } = agentWith(documents, workshopStore, {
-    "Tu es le Director IA": [
+    "Tu es Le Gérant": [
       call("equipe_commande", roles({ chef_de_charge: "Samir", architecte: "Cabinet Exemple", lien_architecte: "Hiba" }), "e1"),
       call("deleguer_a_un_agent", { agent: "production", mission: "Karim fait le G-code du BC 171 ; Samir n'est plus chef de charge, c'est Youssef." }, "d1"),
       say("Équipe du BC 171 enregistrée.")
@@ -207,7 +207,7 @@ test("told who answers for an order, the Director records it; Production can too
 
   await agent.chat({ message: "Samir est chef de charge du BC 171, l'architecte c'est le Cabinet Exemple et c'est moi qui le suis. Dis à la production que Karim fait le G-code et que Youssef remplace Samir." });
 
-  const director = calls.filter((payload) => payload.instructions.startsWith("Tu es le Director IA"));
+  const director = calls.filter((payload) => payload.instructions.startsWith("Tu es Le Gérant"));
   const directorTools = director[0].tools.map((tool) => tool.name);
   assert.ok(directorTools.includes("equipe_commande"));
   assert.ok(director[0].instructions.includes("Bureau d'études"));
@@ -224,7 +224,7 @@ test("told who answers for an order, the Director records it; Production can too
 test("Commercial reads who answers for an order but cannot change it", async (t) => {
   const documents = await documentsWith(t);
   const { calls, agent } = agentWith(documents, createMemoryWorkshopStore({ clock }), {
-    "Tu es le Director IA": [call("deleguer_a_un_agent", { agent: "commercial", mission: "Qui est le chef de charge du BC 171 ?" }, "d1"), say("…")],
+    "Tu es Le Gérant": [call("deleguer_a_un_agent", { agent: "commercial", mission: "Qui est le chef de charge du BC 171 ?" }, "d1"), say("…")],
     "Tu es l'agent Commercial": [call("carnet_atelier", { numero: "171" }, "c1"), say("À désigner.")]
   });
   await agent.chat({ message: "Qui est chef de charge du 171 ?" });

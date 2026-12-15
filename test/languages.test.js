@@ -57,7 +57,7 @@ test("the Director and every specialist are told to read Arabic and Darija, and 
       async create(payload) {
         calls.push(payload);
         const delegated = payload.input.some((item) => item.type === "function_call_output");
-        if (payload.instructions.startsWith("Tu es le Director IA") && !delegated) {
+        if (payload.instructions.startsWith("Tu es Le Gérant") && !delegated) {
           return { output: [{ type: "function_call", name: "deleguer_a_un_agent", call_id: "d1", arguments: JSON.stringify({ agent: "finance", mission: "Entrée de caisse à confirmer" }) }] };
         }
         return { output_text: "Je comprends 10 000 DH, c'est bien ça ?", output: [] };
@@ -69,7 +69,7 @@ test("the Director and every specialist are told to read Arabic and Darija, and 
 
   const answer = await inject({ method: "POST", url: "/api/agent/chat", payload: { message: "Mme Alami khlsat mlyoun l acompte dyal devis 170" } });
   assert.equal(answer.statusCode, 200, answer.body);
-  const director = calls.find((payload) => payload.instructions.startsWith("Tu es le Director IA"));
+  const director = calls.find((payload) => payload.instructions.startsWith("Tu es Le Gérant"));
   assert.match(director.instructions, /Réponds à la direction dans sa langue/);
   assert.match(director.instructions, /Note du cockpit, montants en darija repérés dans ce message : « mlyoun » = 10 000 DH/);
   const finance = calls.find((payload) => payload.instructions.includes("Tu fais partie de l'équipe"));

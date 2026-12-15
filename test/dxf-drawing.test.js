@@ -32,7 +32,7 @@ async function fixture(t, designOffice = createDesignOffice({ clock })) {
   const payloads = [];
   const client = { responses: { create: async (payload) => {
     payloads.push(structuredClone(payload));
-    const who = payload.instructions.startsWith("Tu es le Director IA") ? "director" : payload.instructions.includes("Tu es l'agent Production.") ? "production" : "draft";
+    const who = payload.instructions.startsWith("Tu es Le Gérant") ? "director" : payload.instructions.includes("Tu es l'agent Production.") ? "production" : "draft";
     active.count[who] = (active.count[who] ?? 0) + 1;
     if (active.count[who] > 1) return { output_text: "Livrables et blocages transmis.", output: [] };
     const call = (name, args, i = 0) => ({ type: "function_call", call_id: `${who}-${payloads.length}-${i}`, name, arguments: JSON.stringify(args) });

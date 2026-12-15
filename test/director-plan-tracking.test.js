@@ -51,7 +51,7 @@ test("progress, overdue steps and the journal follow every change", async () => 
 
 test("days later, the Director picks the plan up, has the next step done, and reports progress", async (t) => {
   const planStore = createMemoryPlanStore();
-  const isDirector = (p) => p.instructions.startsWith("Tu es le Director IA");
+  const isDirector = (p) => p.instructions.startsWith("Tu es Le Gérant");
   const outputs = (p) => p.input.filter((item) => item.type === "function_call_output").map((item) => item.call_id);
   const call = (name, args, id) => ({ output: [{ type: "function_call", name, call_id: id, arguments: JSON.stringify(args) }] });
   let day = 1;

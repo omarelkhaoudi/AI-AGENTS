@@ -57,7 +57,7 @@ test("collections are measured on money received, and a reached target says so",
 });
 
 test("given a revenue objective, the Director measures, sets the strategy, gives each head their share, and the plan tracks the figure", async (t) => {
-  const isDirector = (p) => p.instructions.startsWith("Tu es le Director IA");
+  const isDirector = (p) => p.instructions.startsWith("Tu es Le Gérant");
   const answered = (p) => p.input.filter((item) => item.type === "function_call_output").map((item) => item.call_id);
   const call = (name, args, id) => ({ type: "function_call", name, call_id: id, arguments: JSON.stringify(args) });
   const missions = [];
@@ -111,7 +111,7 @@ test("given a revenue objective, the Director measures, sets the strategy, gives
 test("a plain quote touches no plan and brings no alerts, even with a plan waiting on the Commercial", async (t) => {
   const planStore = createMemoryPlanStore();
   const plan = await planStore.create({ objective: "100 000 DH en novembre", steps: [{ agent: "commercial", task: "Signer 60 000 DH" }] });
-  const isDirector = (p) => p.instructions.startsWith("Tu es le Director IA");
+  const isDirector = (p) => p.instructions.startsWith("Tu es Le Gérant");
   const client = { responses: { create: async (p) => {
     if (!isDirector(p)) {
       return { output_text: "Il manque l'adresse de la cliente.", output: [] };

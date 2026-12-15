@@ -35,7 +35,7 @@ export function dataProcessingNotice({ env = process.env, aiConfigured = false, 
       provider: "OpenAI",
       model: aiConfigured ? model : "",
       sent: [
-        "le texte des demandes faites au Director et aux agents, et les données du cockpit qu'ils lisent pour y répondre (clients, devis, commandes, caisse, stock, selon les droits de la personne)",
+        "le texte des demandes faites au Gérant et aux agents, et les données du cockpit qu'ils lisent pour y répondre (clients, devis, commandes, caisse, stock, selon les droits de la personne)",
         "les messages vocaux WhatsApp, pour leur transcription",
         "les PDF et photos joints à une demande, et les documents de référence importés pour les agents, pour leur lecture et leur recherche"
       ],
@@ -60,7 +60,7 @@ export function dataProcessingNotice({ env = process.env, aiConfigured = false, 
     retention: {
       conversationDays: retentionDays,
       conversations: retentionDays
-        ? `Les conversations avec le Director et les agents, et le journal WhatsApp, sont supprimés ${retentionDays} jours après leur dernier message.`
+        ? `Les conversations avec Le Gérant et les agents, et le journal WhatsApp, sont supprimés ${retentionDays} jours après leur dernier message.`
         : "Aucune durée n'est fixée : les conversations et le journal WhatsApp sont gardés jusqu'à ce que la direction fixe une durée dans la fiche de l'entreprise.",
       bounds: { min: MIN_RETENTION_DAYS, max: MAX_RETENTION_DAYS },
       kept: "Les documents émis, la caisse, le carnet d'atelier et le journal d'audit ne sont pas des conversations : ils sont conservés (obligations comptables et preuve).",

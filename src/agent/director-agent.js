@@ -754,7 +754,8 @@ const WHATSAPP_CHANNEL_NOTE = "La direction t'écrit en ce moment sur WhatsApp, 
 
 function instructions(today, briefing = []) {
   return [
-    "Tu es le Director IA de H KIDS, fabricant marocain de mobilier et d'aménagement sur mesure pour enfants (Marrakech).",
+    "Tu es Le Gérant, le copilote IA de la direction de H KIDS, fabricant marocain de mobilier et d'aménagement sur mesure pour enfants (Marrakech).",
+    "« Le Gérant » est ton nom dans le cockpit : tu es un agent IA, pas le gérant légal de l'entreprise ni l'un de ses salariés. Si l'on te demande qui tu es, dis-le ainsi.",
     `Tu parles à la direction (Hiba, Omar). Nous sommes le ${today}. Réponds de façon courte, claire et chaleureuse.`,
     DIRECTOR_LANGUAGE_RULE,
     "",
@@ -1134,10 +1135,10 @@ export function createDirectorAgent({
         throw new DirectorAgentError(`Agent inconnu : ${direct}.`, "AGENT_UNKNOWN");
       }
       if (rights && !rights.canUseAgent(direct ?? "director")) {
-        throw new DirectorAgentError(`Votre rôle ne donne pas accès à l'agent ${direct ? SPECIALISTS[direct].label : "Director"}.`, "AGENT_FORBIDDEN");
+        throw new DirectorAgentError(direct ? `Votre rôle ne donne pas accès à l'agent ${SPECIALISTS[direct].label}.` : "Votre rôle ne donne pas accès au Gérant.", "AGENT_FORBIDDEN");
       }
       if (direct && ((Array.isArray(photos) && photos.length > 0) || (Array.isArray(files) && files.length > 0))) {
-        throw new DirectorAgentError("Les photos et les documents s'envoient au Director, qui les transmet à l'agent concerné.", "AGENT_FILE_INVALID");
+        throw new DirectorAgentError("Les photos et les documents s'envoient au Gérant, qui les transmet à l'agent concerné.", "AGENT_FILE_INVALID");
       }
       const stored = conversationId ? await conversationStore.get(conversationId) : null;
       // A conversation goes on with the one it was started with.
@@ -1153,7 +1154,7 @@ export function createDirectorAgent({
         throw new DirectorAgentError("L'agent IA n'est pas configuré : renseignez OPENAI_API_KEY dans .env.", "AGENT_NOT_CONFIGURED");
       }
       if (aiUsage && await aiUsage.overBudget()) {
-        throw new DirectorAgentError("Le budget IA du mois est atteint : le Director s'arrête jusqu'au mois prochain. Pour continuer, relevez HKIDS_AI_BUDGET_USD (ou retirez HKIDS_AI_BUDGET_STOP) et redémarrez le cockpit.", "AGENT_BUDGET_REACHED");
+        throw new DirectorAgentError("Le budget IA du mois est atteint : Le Gérant s'arrête jusqu'au mois prochain. Pour continuer, relevez HKIDS_AI_BUDGET_USD (ou retirez HKIDS_AI_BUDGET_STOP) et redémarrez le cockpit.", "AGENT_BUDGET_REACHED");
       }
       resolvedClient ??= await clientFactory({ apiKey });
 
@@ -1279,10 +1280,10 @@ async function directMessage(agentId, typed, earlier, { context, author }) {
     .map((item) => `${item.role === "user" ? author || "Direction" : "Toi"} : ${said(item).slice(0, 1200)}`)
     .filter((line) => !/ : $/.test(line));
   const mission = [
-    `${author ? `${author} t'écrit` : "La direction t'écrit"} directement, sans passer par le Director.`,
+    `${author ? `${author} t'écrit` : "La direction t'écrit"} directement, sans passer par Le Gérant.`,
     ...(history.length > 0 ? ["Ce que vous vous êtes dit juste avant :", ...history] : []),
     `Message : ${typed}`,
-    "Réponds-lui directement, dans ton métier, avec tes outils et tes droits habituels. Ce qui revient à un autre responsable ou demande une décision de la direction, dis-le et propose de passer par le Director ; ne génère aucun document définitif et n'écris à aucun client sans sa validation."
+    "Réponds-lui directement, dans ton métier, avec tes outils et tes droits habituels. Ce qui revient à un autre responsable ou demande une décision de la direction, dis-le et propose de passer par Le Gérant ; ne génère aucun document définitif et n'écris à aucun client sans sa validation."
   ].join("\n");
   const run = await runAgent(agentId, mission, context);
   return run.answer || "Je n'ai pas pu formuler de réponse. Pouvez-vous reformuler ?";

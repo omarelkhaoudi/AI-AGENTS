@@ -79,7 +79,7 @@ test("asked for a quote without a price, the Commercial prices it from the catal
   const agent = createDirectorAgent({
     client: { responses: { create: async (payload) => {
       calls.push(JSON.parse(JSON.stringify(payload)));
-      return payload.instructions.startsWith("Tu es le Director IA") ? director.shift() : commercial.shift();
+      return payload.instructions.startsWith("Tu es Le Gérant") ? director.shift() : commercial.shift();
     } } },
     documentService: new HkidsDocumentService({ repository: new InMemoryRepository(), outputDir }),
     loadCatalogue: createCatalogueLoader({ path }),

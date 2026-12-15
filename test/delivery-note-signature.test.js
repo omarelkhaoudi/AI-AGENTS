@@ -257,7 +257,7 @@ test("the SAV agent notes a réserve the client said by phone and lifts it once 
   const results = [];
   const agentClient = { responses: { async create(payload) {
     const outputs = payload.input.filter((item) => item.type === "function_call_output");
-    if (payload.instructions.startsWith("Tu es le Director IA")) {
+    if (payload.instructions.startsWith("Tu es Le Gérant")) {
       return outputs.length === 0 ? call("deleguer_a_un_agent", { agent: "after_sales", mission: "Réserves du BC 171." }, "d1") : { output_text: "Fait.", output: [] };
     }
     if (outputs.length > 0) {

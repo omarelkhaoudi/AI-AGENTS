@@ -216,7 +216,7 @@ test("told that an order moved, the Director records it in the book and reports 
   const workshopStore = createMemoryWorkshopStore({ clock });
   await drawingValidated(workshopStore, "171", "director");
   const { agent, calls } = agentWith(documents, workshopStore, {
-    "Tu es le Director IA": [
+    "Tu es Le Gérant": [
       together(
         ["avancer_commande", step("etude_technique", "terminee"), "a1"],
         ["avancer_commande", step("approvisionnement", "terminee"), "a2"],
@@ -228,7 +228,7 @@ test("told that an order moved, the Director records it in the book and reports 
 
   await agent.chat({ message: "Le BC 171 est en découpe chez Youssef, prévue pour le 12/11" });
 
-  const director = calls.filter((payload) => payload.instructions.startsWith("Tu es le Director IA"));
+  const director = calls.filter((payload) => payload.instructions.startsWith("Tu es Le Gérant"));
   assert.ok(director[0].tools.some((tool) => tool.name === "carnet_atelier"));
   const outputs = director[1].input.filter((item) => item.type === "function_call_output").map((item) => JSON.parse(item.output));
   assert.ok(outputs.every((output) => output.ok));
@@ -243,7 +243,7 @@ test("Production reads the book and the orders and moves a step; Commercial only
   const documents = await documentsWith(t, quote, order("171"));
   const workshopStore = createMemoryWorkshopStore({ clock });
   const { agent, calls } = agentWith(documents, workshopStore, {
-    "Tu es le Director IA": [
+    "Tu es Le Gérant": [
       together(
         ["deleguer_a_un_agent", { agent: "production", mission: "L'atelier signale que l'assemblage du BC 171 est bloqué : charnières en rupture." }, "d1"],
         ["deleguer_a_un_agent", { agent: "commercial", mission: "Où en est la fabrication du BC 171 ?" }, "d2"]

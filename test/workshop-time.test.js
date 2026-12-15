@@ -158,7 +158,7 @@ test("told who worked how long, the Director notes it, and the profitability cou
   const calls = [];
   const fn = (name, args, id) => ({ output: [{ type: "function_call", name, call_id: id, arguments: JSON.stringify(args) }] });
   const scripts = {
-    "Tu es le Director IA": [
+    "Tu es Le Gérant": [
       fn("temps_atelier", { numero: "171", action: "noter", etape: "assemblage", qui: "Karim", heures: "4", jour: "19/11/2026", note: "", ligne: "" }, "t1"),
       fn("rentabilite", { du: "01/11/2026", au: "30/11/2026" }, "t2"),
       { output_text: "Noté : 4 h d'assemblage pour Karim sur le BC 171.", output: [] }

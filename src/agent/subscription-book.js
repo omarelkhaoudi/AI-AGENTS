@@ -464,13 +464,13 @@ export function invoiceDocument({ client, invoice, number, date, dueDays }) {
     documentType: "invoice",
     documentNumber: text(number),
     date: frenchDay(day),
-    object: "Abonnement au cockpit Director IA",
+    object: "Abonnement au cockpit Le Gérant",
     subscriptionReference: contractReference(client.slug),
     client: { name: client.name, address: client.address },
     items: [...(invoice.cycle === "complement" ? [] : [{
       designation: invoice.cycle === "annuel"
-        ? `Abonnement Director IA, offre ${plan?.label ?? invoice.plan}, douze mois de ${monthLabel(invoice.period)} à ${monthLabel(invoice.coversUntil)}`
-        : `Abonnement Director IA, offre ${plan?.label ?? invoice.plan}, ${monthLabel(invoice.period)}`,
+        ? `Abonnement Le Gérant, offre ${plan?.label ?? invoice.plan}, douze mois de ${monthLabel(invoice.period)} à ${monthLabel(invoice.coversUntil)}`
+        : `Abonnement Le Gérant, offre ${plan?.label ?? invoice.plan}, ${monthLabel(invoice.period)}`,
       unit: invoice.cycle === "annuel" ? "An" : "Mois",
       quantity: 1,
       unitPriceHt: invoice.subscriptionHt ?? invoice.totalHt,
@@ -553,7 +553,7 @@ export function subscriptionOverview(state, today, settings = DEFAULT_SUBSCRIPTI
     // own the month after its last one, and the company is told before.
     renewals: Object.freeze(active.filter((client) => client.cycle === "annuel").map((client) => ({ client, until: coveredUntil(state.invoices, client.slug) })).filter(({ until }) => until && until >= today.slice(0, 7) && until <= addMonths(today.slice(0, 7), 1)).map(({ client, until }) => Object.freeze({
       slug: client.slug, name: client.name, email: client.email, until, untilLabel: monthLabel(until), renewsOn: addMonths(until, 1), yearlyPriceHt: client.yearlyPriceHt,
-      text: `Bonjour, l'abonnement annuel Director IA de ${client.name} est payé jusqu'à fin ${monthLabel(until)}. Il se renouvelle pour douze mois en ${monthLabel(addMonths(until, 1))}, au prix de ${client.yearlyPriceHt} DH HT ; la facture vous sera envoyée à cette date. Pour passer en mensuel ou changer d'offre, dites-le-nous avant. Cordialement, H-KIDS.`
+      text: `Bonjour, l'abonnement annuel Le Gérant de ${client.name} est payé jusqu'à fin ${monthLabel(until)}. Il se renouvelle pour douze mois en ${monthLabel(addMonths(until, 1))}, au prix de ${client.yearlyPriceHt} DH HT ; la facture vous sera envoyée à cette date. Pour passer en mensuel ou changer d'offre, dites-le-nous avant. Cordialement, H-KIDS.`
     }))),
     toSuspend: Object.freeze(toSuspend),
     paidRecently: Object.freeze(state.invoices.filter((invoice) => invoice.status === "payee" && invoice.paidOn > addDays(today, -60)).sort((a, b) => b.paidOn.localeCompare(a.paidOn)).slice(0, 20).map((invoice) => Object.freeze({
@@ -569,6 +569,6 @@ export function reminderText({ client, invoice, late }) {
   // With its card payment page, when one was made.
   const card = invoice.paymentLink?.url ? ` Vous pouvez aussi la régler par carte : ${invoice.paymentLink.url}` : "";
   return late > 0
-    ? `Bonjour, sauf erreur de notre part, la facture n° ${invoice.number} du ${frenchDay(invoice.date)} (abonnement Director IA, ${monthLabel(invoice.period)}, ${amount}) reste impayée depuis le ${frenchDay(invoice.dueDate)}. Merci de procéder au virement ou de nous indiquer s'il a déjà été fait.${card} Cordialement, H-KIDS.`
-    : `Bonjour, la facture n° ${invoice.number} de ${name} (abonnement Director IA, ${monthLabel(invoice.period)}, ${amount}) est à régler au plus tard le ${frenchDay(invoice.dueDate)}.${card} Cordialement, H-KIDS.`;
+    ? `Bonjour, sauf erreur de notre part, la facture n° ${invoice.number} du ${frenchDay(invoice.date)} (abonnement Le Gérant, ${monthLabel(invoice.period)}, ${amount}) reste impayée depuis le ${frenchDay(invoice.dueDate)}. Merci de procéder au virement ou de nous indiquer s'il a déjà été fait.${card} Cordialement, H-KIDS.`
+    : `Bonjour, la facture n° ${invoice.number} de ${name} (abonnement Le Gérant, ${monthLabel(invoice.period)}, ${amount}) est à régler au plus tard le ${frenchDay(invoice.dueDate)}.${card} Cordialement, H-KIDS.`;
 }

@@ -46,7 +46,7 @@ test("each cross-check fires on its own case and stays silent otherwise", () => 
 });
 
 test("the Director shows its plan, has the agents work it, checks coherence, and reports", async (t) => {
-  const isDirector = (p) => p.instructions.startsWith("Tu es le Director IA");
+  const isDirector = (p) => p.instructions.startsWith("Tu es Le Gérant");
   const lastOutputFor = (p, name) => p.input.filter((item) => item.type === "function_call_output").map((item) => item.call_id).includes(name);
   const call = (name, args, id) => ({ output: [{ type: "function_call", name, call_id: id, arguments: JSON.stringify(args) }] });
   const client = { responses: { create: async (p) => {

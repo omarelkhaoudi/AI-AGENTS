@@ -23,7 +23,7 @@ const SECRET_APP = "test-secret";
 const LINKED = "212661000001";
 const UNLINKED = "212661000002";
 const NOW = new Date("2026-12-10T10:00:00.000Z");
-const DIRECTOR = "Tu es le Director IA";
+const DIRECTOR = "Tu es Le Gérant";
 const FINANCE = "Tu es l'agent Administration / Finance.";
 
 function signed(from, body, id) {

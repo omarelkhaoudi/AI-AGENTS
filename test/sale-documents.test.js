@@ -210,7 +210,7 @@ test("an agent asked for the order or the invoices of a quote types no line: the
     caracteristiques: [], reference_bl: "", reference_facture: "", mode_paiement: "", photo: 0, date: "11/12/2026", remplace: false
   };
   const ask = async (who, mission, args) => {
-    call("Tu es le Director IA", "deleguer_a_un_agent", mission);
+    call("Tu es Le Gérant", "deleguer_a_un_agent", mission);
     call(who, "preparer_document", { ...typed, ...args });
     const answer = await post("/api/agent/chat", { message: mission.mission });
     assert.equal(answer.statusCode, 200, answer.body);

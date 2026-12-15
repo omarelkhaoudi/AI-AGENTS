@@ -728,7 +728,7 @@ function offerLines(offer) {
   return [
     money(offer.priceMad),
     [limitText(offer.maxUsers, "utilisateur", "utilisateurs"), offer.agents, offer.maxAgents === null ? null : limitText(offer.maxAgents, "agent", "agents")].filter(Boolean).join(" · "),
-    offer.aiBudgetUsd === null || offer.aiBudgetUsd === undefined ? "Usage IA sans plafond mensuel" : `Usage IA inclus : ${offer.aiBudgetUsd} $ par mois ; le Director s'arrête une fois le budget atteint, sans dépassement facturé.`,
+    offer.aiBudgetUsd === null || offer.aiBudgetUsd === undefined ? "Usage IA sans plafond mensuel" : `Usage IA inclus : ${offer.aiBudgetUsd} $ par mois ; Le Gérant s'arrête une fois le budget atteint, sans dépassement facturé.`,
     [offer.modules ? `Modules : ${offer.modules.join(", ")}` : "Tous les modules", offer.storageMb === null || offer.storageMb === undefined ? "stockage sans limite" : `stockage ${offer.storageMb} Mo`].join(" · ")
   ];
 }

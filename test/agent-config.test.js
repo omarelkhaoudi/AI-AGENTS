@@ -79,7 +79,7 @@ function modelPlaying() {
         calls.push(JSON.parse(JSON.stringify(payload)));
         const outputs = payload.input.filter((item) => item.type === "function_call_output");
         const call = (name, args, id) => ({ output: [{ type: "function_call", name, call_id: id, arguments: JSON.stringify(args) }] });
-        if (payload.instructions.startsWith("Tu es le Director IA")) {
+        if (payload.instructions.startsWith("Tu es Le Gérant")) {
           return outputs.length === 0 ? call("deleguer_a_un_agent", { agent: "commercial", mission: "Prix du lit château ?" }, "d1") : { output_text: "Le lit château est à 32 000 DH TTC (grille 2026).", output: [] };
         }
         if (Array.isArray(payload.input[0]?.content) && payload.input[0].content.some((part) => part.type === "input_file")) {

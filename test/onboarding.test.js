@@ -101,11 +101,11 @@ test("what the company answered is told to its agents, the « non applicable » 
 
   t.after(() => setAgentBrief(""));
   setAgentBrief(brief);
-  const sent = brandPayload({ instructions: "Tu es le Director IA.", tools: [] });
-  assert.ok(sent.instructions.startsWith("Tu es le Director IA."));
+  const sent = brandPayload({ instructions: "Tu es Le Gérant.", tools: [] });
+  assert.ok(sent.instructions.startsWith("Tu es Le Gérant."));
   assert.ok(sent.instructions.endsWith(brief), "told after the agent's own instructions");
   setAgentBrief("");
-  assert.equal(brandPayload({ instructions: "Tu es le Director IA." }).instructions, "Tu es le Director IA.", "nothing added while nothing is answered");
+  assert.equal(brandPayload({ instructions: "Tu es Le Gérant." }).instructions, "Tu es Le Gérant.", "nothing added while nothing is answered");
 });
 
 test("the direction answers and validates in the cockpit; another role reads only", async (t) => {

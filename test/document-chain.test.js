@@ -209,7 +209,7 @@ test("asked for the order of an accepted quote, the Commercial reads the quote a
   const { documents } = await service(t);
   await issue(documents, quote());
   const { agent, calls } = agentWith(documents, {
-    "Tu es le Director IA": [
+    "Tu es Le Gérant": [
       call("deleguer_a_un_agent", { agent: "commercial", mission: "Le client a accepté le devis 170 : bon de commande en 50/50." }, "d1"),
       say("Le bon de commande est prêt.")
     ],
@@ -249,7 +249,7 @@ test("before an invoice, Finance follows the sale, and is stopped from billing m
     reference_facture: "", mode_paiement: "", numero: "", photo: 0, date: "", remplace: false
   });
   const { agent, calls } = agentWith(documents, {
-    "Tu es le Director IA": [
+    "Tu es Le Gérant": [
       call("deleguer_a_un_agent", { agent: "finance", mission: "Facture du solde du devis 170." }, "d1"),
       say("La facture de solde est prête.")
     ],
@@ -303,7 +303,7 @@ test("Finance prepares a receipt for a payment and a credit note on an invoice, 
     lignes: [{ designation: "Remise commerciale sur la facture n° 166", quantite: 1, prix_unitaire: amount, prix_ttc: true }]
   });
   const { agent, calls } = agentWith(documents, {
-    "Tu es le Director IA": [
+    "Tu es Le Gérant": [
       call("deleguer_a_un_agent", { agent: "finance", mission: "Reçu de l'acompte de 2 700 DH par chèque sur le devis 170, et avoir de 600 DH sur la facture 166." }, "d1"),
       say("Le reçu et l'avoir sont prêts.")
     ],

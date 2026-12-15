@@ -13,7 +13,7 @@ import { buildAuthenticatedApi } from "../test-support/api-auth.js";
 // purchase order as its visual.
 const PHOTO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-const isDirector = (payload) => payload.instructions.startsWith("Tu es le Director IA");
+const isDirector = (payload) => payload.instructions.startsWith("Tu es Le Gérant");
 const call = (name, args, id) => ({ output: [{ type: "function_call", name, call_id: id, arguments: JSON.stringify(args) }] });
 const say = (text) => ({ output_text: text, output: [] });
 

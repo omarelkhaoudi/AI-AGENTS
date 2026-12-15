@@ -43,12 +43,16 @@ const CLIENT = { slug: "atelier-exemple", name: "ATELIER EXEMPLE SARL", address:
 
 test("a subscription invoice names its contract, not a sale, and carries the contract's terms", () => {
   const base = {
-    documentType: "invoice", documentNumber: "900", date: "01/12/2026", object: "Abonnement au cockpit Director IA", client: { name: "X", address: "Y" },
+    documentType: "invoice", documentNumber: "900", date: "01/12/2026", object: "Abonnement au cockpit Le Gérant", client: { name: "X", address: "Y" },
     items: [{ designation: "Abonnement", unit: "Mois", quantity: 1, unitPriceHt: 1499, amountHt: 1499 }],
     totals: { totalHt: 1499, tva: 299.8, totalTtc: 1798.8 },
     payment: { method: "virement bancaire", terms: "Abonnement mensuel, payable à réception." }
   };
   assert.equal(validateAndPrepareDocument({ ...base, subscriptionReference: "ABO-atelier-exemple" }).subscriptionReference, "ABO-atelier-exemple");
+  // The cockpit was called « Director IA »: an invoice issued under that name
+  // stays valid; any other object is refused.
+  assert.equal(validateAndPrepareDocument({ ...base, object: "Abonnement au cockpit Director IA", subscriptionReference: "ABO-atelier-exemple" }).object, "Abonnement au cockpit Director IA");
+  assert.throws(() => validateAndPrepareDocument({ ...base, object: "Vente de mobilier", subscriptionReference: "ABO-atelier-exemple" }), (error) => error.errors.some((entry) => entry.code === "INVALID_DOCUMENT_OBJECT"));
   assert.throws(() => validateAndPrepareDocument(base), (error) => error.errors.some((entry) => entry.code === "UPSTREAM_REFERENCE_MISSING"), "an invoice still needs a reference");
   assert.throws(() => validateAndPrepareDocument({ ...base, subscriptionReference: "ABO-x", quoteReference: "170" }), (error) => error.errors.some((entry) => entry.code === "REFERENCE_NOT_ALLOWED"));
   assert.throws(() => validateAndPrepareDocument({ ...base, documentType: "quote", subscriptionReference: "ABO-atelier-exemple" }), (error) => error.errors.some((entry) => entry.code === "REFERENCE_NOT_ALLOWED"));

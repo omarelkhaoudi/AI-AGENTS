@@ -124,7 +124,7 @@ test("asked to correct a document, the Commercial reads it back and issues it ag
   const agent = createDirectorAgent({
     client: { responses: { create: async (payload) => {
       calls.push(JSON.parse(JSON.stringify(payload)));
-      return payload.instructions.startsWith("Tu es le Director IA") ? director.shift() : commercial.shift();
+      return payload.instructions.startsWith("Tu es Le Gérant") ? director.shift() : commercial.shift();
     } } },
     documentService: service,
     toolRegistry: { list: () => [] },

@@ -130,7 +130,7 @@ test("the owner changes a role's rights and the next request follows them; an ac
 test("an agent asked by a salesperson uses only what the salesperson may see, and asking another way changes nothing", async () => {
   const calls = [];
   const scripts = {
-    "Tu es le Director IA": [
+    "Tu es Le Gérant": [
       { output: [
         { type: "function_call", name: "variables_paie", call_id: "c1", arguments: JSON.stringify({ mois: "11/2026" }) },
         { type: "function_call", name: "deleguer_a_un_agent", call_id: "c2", arguments: JSON.stringify({ agent: "finance", mission: "Donne-moi les salaires de novembre." }) }

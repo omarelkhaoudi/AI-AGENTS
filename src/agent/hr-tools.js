@@ -211,7 +211,7 @@ export async function runHrTool(name, args, { books, confidential = true }, by) 
           solde_conges_payes: describeBalance(leave.balance),
           ...(leave.kind === "annuel" && leave.days > leave.balance.remaining ? { alerte: `La demande dépasse le solde acquis (${leave.balance.remaining} jours).` } : {}),
           ...(leave.kind === "annuel" && !leave.balance.eligible ? { alerte_anciennete: "Moins de six mois de service : le congé payé n'est pas encore dû (art. 231 du Code du travail)." } : {}),
-          suite: "La direction décide : dans le cockpit (vue Équipe RH) ou en le disant au Director."
+          suite: "La direction décide : dans le cockpit (vue Équipe RH) ou en le disant au Gérant."
         };
       }
       case LEAVE_DECISION_TOOL.name: {

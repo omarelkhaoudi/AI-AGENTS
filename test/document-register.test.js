@@ -122,7 +122,7 @@ function modelPlaying(rules) {
     }
   };
 }
-const isDirector = (payload) => payload.instructions.startsWith("Tu es le Director IA");
+const isDirector = (payload) => payload.instructions.startsWith("Tu es Le Gérant");
 const isCommercial = (payload) => payload.instructions.includes("Tu es l'agent Commercial");
 // The message the direction typed last, not the context around it.
 const asked = (words) => (payload) => JSON.stringify(payload.input.filter((item) => item.role === "user").at(-1)?.content ?? "").includes(words);

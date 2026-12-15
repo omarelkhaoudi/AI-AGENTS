@@ -274,7 +274,7 @@ export function createAiUsage({ book = createMemoryAiUsageBook(), clock = () => 
 function alertText({ level, spentUsd, budgetUsd, usdToMad = null }, stops) {
   const money = (usd) => (usdToMad ? formatMad(usd * usdToMad) : formatUsd(usd));
   return level >= 100
-    ? `Crédit IA du mois atteint : ${money(spentUsd)} utilisés sur ${money(budgetUsd)} (estimation).${stops ? " Le Director s'arrête jusqu'à la fin du mois, ou jusqu'à ce que la direction ajoute un pack (vue Équipe IA)." : " Le Director continue de répondre ; la direction peut ajouter un pack (vue Équipe IA)."}`
+    ? `Crédit IA du mois atteint : ${money(spentUsd)} utilisés sur ${money(budgetUsd)} (estimation).${stops ? " Le Gérant s'arrête jusqu'à la fin du mois, ou jusqu'à ce que la direction ajoute un pack (vue Équipe IA)." : " Le Gérant continue de répondre ; la direction peut ajouter un pack (vue Équipe IA)."}`
     : `Crédit IA du mois utilisé à ${level} % : ${money(spentUsd)} sur ${money(budgetUsd)} (estimation). Un pack peut être ajouté dans la vue Équipe IA.`;
 }
 

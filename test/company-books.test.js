@@ -172,7 +172,7 @@ test("money announced to the Director is recorded by Finance, with the day's bal
   const books = { cashBook: createMemoryCashBook({ clock }), improvementBook: createMemoryImprovementBook({ clock }), teamBook: createMemoryTeamBook({ clock, agents: SPECIALIST_IDS }) };
   await books.teamBook.link("finance", { name: "Samira", role: "comptable", phone: "0661000000" });
   const { agent, calls } = agentWith(documents, books, {
-    "Tu es le Director IA": [
+    "Tu es Le Gérant": [
       call("deleguer_a_un_agent", { agent: "finance", mission: "Hiba annonce : acompte de 2 700 DH reçu en espèces de Client Exemple pour le devis 170." }, "d1"),
       call("bilan_caisse", { date: "", mois: "" }, "b1"),
       say("Acompte enregistré : 2 700 DH. Solde du jour : 2 700 DH.")
@@ -198,7 +198,7 @@ test("money announced to the Director is recorded by Finance, with the day's bal
   assert.deepEqual([recorded.bilan_du_jour.entrees, recorded.bilan_du_jour.solde_cloture, recorded.bilan_du_jour.dont_especes], [2700, 2700, 2700]);
   assert.match(outputOf(finance[2]).erreur, /identique/, "told twice, recorded once");
 
-  const director = calls.filter((payload) => payload.instructions.startsWith("Tu es le Director IA"));
+  const director = calls.filter((payload) => payload.instructions.startsWith("Tu es Le Gérant"));
   assert.ok(!director[0].tools.some((tool) => tool.name === "enregistrer_mouvement_caisse"), "the Director has Finance record it");
   assert.equal(outputOf(director[2]).jour.solde_cloture, 2700);
 
@@ -220,7 +220,7 @@ test("a late step is analysed by Production on its own; validated, the rule goes
       say("Cause trouvée, règle proposée."),
       say("Rien à signaler.")
     ],
-    "Tu es le Director IA": [
+    "Tu es Le Gérant": [
       call("deleguer_a_un_agent", { agent: "production", mission: "Planning de la semaine." }, "d1"),
       say("Planning prêt.")
     ]
@@ -243,7 +243,7 @@ test("a late step is analysed by Production on its own; validated, the rule goes
   await agent.chat({ message: "Fais le planning de l'atelier" });
   const next = calls.filter((payload) => payload.instructions.includes("Tu es l'agent Production")).at(-1);
   assert.match(next.instructions, /Règle n° 1 « Deux monteurs sur les lits cabane » — quand : BC de lit cabane — action : Planifier deux monteurs dès l'étude/);
-  const director = calls.find((payload) => payload.instructions.startsWith("Tu es le Director IA"));
+  const director = calls.find((payload) => payload.instructions.startsWith("Tu es Le Gérant"));
   assert.match(director.instructions, /Règle n° 1 « Deux monteurs sur les lits cabane »/);
 });
 

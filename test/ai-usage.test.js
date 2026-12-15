@@ -46,7 +46,7 @@ test("a monthly budget alerts at 80 % and at 100 %, each once, and stops the Dir
   assert.match(alerts[0].text, /utilisé à 80 % : 56 DH sur 70 DH/, "in dirhams, at the indicative 10 DH when no rate is set");
   await usage.record({ agent: "director", model: "modele-maison", usage: { input_tokens: 2_000_000, output_tokens: 0 } });
   assert.deepEqual(alerts.map((alert) => alert.level), [80, 100], "a price given in .env is used");
-  assert.match(alerts[1].text, /Crédit IA du mois atteint : 76 DH utilisés sur 70 DH.*Le Director s'arrête.*ajoute un pack/);
+  assert.match(alerts[1].text, /Crédit IA du mois atteint : 76 DH utilisés sur 70 DH.*Le Gérant s'arrête.*ajoute un pack/);
   await usage.record({ agent: "director", model: "gpt-5", usage: USAGE });
   assert.equal(alerts.length, 2, "each level is told once a month");
   assert.equal(await usage.overBudget(), true);
@@ -63,7 +63,7 @@ test("the Director and its agents are counted, answer what the AI cost, and stop
   const usage = createAiUsage({ clock, budgetUsd: 5, stopAtBudget: true });
   const calls = [];
   const scripts = {
-    "Tu es le Director IA": [
+    "Tu es Le Gérant": [
       { usage: USAGE, output: [{ type: "function_call", name: "deleguer_a_un_agent", call_id: "d1", arguments: JSON.stringify({ agent: "commercial", mission: "Où en sont les devis ?" }) }] },
       { usage: { input_tokens: 2_000, output_tokens: 500 }, output: [{ type: "function_call", name: "couts_ia", call_id: "c1", arguments: JSON.stringify({ mois: "" }) }] },
       { usage: USAGE, output_text: "L'IA a coûté environ 3 $ ce mois.", output: [] }

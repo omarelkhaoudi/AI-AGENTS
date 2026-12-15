@@ -148,7 +148,7 @@ function tokens() {
   };
 }
 
-// "#117555" at 10 % → the wash under a curve.
+// "#1f4fff" at 10 % → the wash under a curve.
 function wash(hex, alpha) {
   const value = hex.replace("#", "");
   const [r, g, b] = [0, 2, 4].map((at) => Number.parseInt(value.slice(at, at + 2), 16));

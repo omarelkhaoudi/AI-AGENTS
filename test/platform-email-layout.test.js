@@ -12,7 +12,8 @@ const text = ["Bonjour Salma,", "", "Pour choisir un nouveau mot de passe, ouvre
 test("the page carries the mark, the title, the text and a button on the link", () => {
   const html = portalEmailHtml({ text, subject: "Choisir un nouveau mot de passe", kind: "reset_password", brand: "Le Gérant", site: "https://portail.exemple.ma" });
   assert.match(html, /^<!DOCTYPE html>/);
-  assert.match(html, />G<\/td>/, "the letter of the mark");
+  assert.match(html, /<img src="https:\/\/portail\.exemple\.ma\/logo\.png" width="40" height="40" alt=""/, "the logo, from the portal");
+  assert.equal(html.match(/<img/g).length, 1, "one picture, the logo");
   assert.match(html, />Le Gérant<\/td>/);
   assert.match(html, /<h1[^>]*>Choisir un nouveau mot de passe<\/h1>/);
   assert.match(html, /Bonjour Salma,/);
@@ -20,7 +21,7 @@ test("the page carries the mark, the title, the text and a button on the link", 
   assert.match(html, /Si le bouton ne s&#39;ouvre pas|Si le bouton ne s'ouvre pas/);
   assert.match(html, /valable 1 heure et ne sert qu&#39;une fois\.<br>Si vous/);
   assert.match(html, />portail\.exemple\.ma<\/a>/);
-  assert.doesNotMatch(html, /<img|<script|url\(/i, "nothing to load, nothing to run");
+  assert.doesNotMatch(html, /<script|url\(/i, "nothing to run");
 });
 
 test("what a person wrote is escaped, and its links are never dressed as a button", () => {
@@ -30,12 +31,20 @@ test("what a person wrote is escaped, and its links are never dressed as a butto
     kind: "contact_message",
     brand: "Le Gérant"
   });
-  assert.doesNotMatch(html, /<script>|<b>Karim/);
+  assert.doesNotMatch(html, /<script>|<b>Karim|<img/);
+  assert.match(html, />G<\/td>/, "without an address to load the logo from, the letter");
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.match(html, /Question reçue &lt;ici&gt;/);
   assert.doesNotMatch(html, /display:inline-block/, "no button for a visitor's link");
   assert.doesNotMatch(html, /"onmouseover="/);
   assert.match(html, /href="https:\/\/ailleurs\.exemple\/piege&quot;onmouseover=&quot;x"/);
+});
+
+test("the logo is only loaded from an https address", () => {
+  for (const site of ["http://localhost:3100", "", "javascript:alert(1)", "https://portail.exemple.ma\" onerror=\"x"]) {
+    assert.doesNotMatch(portalEmailHtml({ text, brand: "Le Gérant", site }), /<img/, site);
+  }
+  assert.match(portalEmailHtml({ text, brand: "Le Gérant", site: "https://portail.exemple.ma/chemin" }), /src="https:\/\/portail\.exemple\.ma\/logo\.png"/);
 });
 
 test("the letter of the mark is the name's, past its article", () => {

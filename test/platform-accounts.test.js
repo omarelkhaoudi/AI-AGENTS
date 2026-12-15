@@ -192,6 +192,13 @@ test("the portal serves its own fonts and icons: its pages name no other site an
   assert.match(policy, /font-src 'self'(;|$)/);
   assert.doesNotMatch(policy, /https?:/, "no outside host is allowed to give the page anything");
 
+  // The logo the portal's e-mails load.
+  const logo = await get("/logo.png");
+  assert.equal(logo.statusCode, 200);
+  assert.equal(logo.headers["content-type"], "image/png");
+  assert.equal(logo.rawPayload.subarray(1, 4).toString("latin1"), "PNG");
+  assert.equal((await get("/logo.svg")).headers["content-type"], "image/svg+xml");
+
   const font = await get("/fonts/inter-latin.woff2");
   assert.equal(font.statusCode, 200);
   assert.equal(font.headers["content-type"], "font/woff2");

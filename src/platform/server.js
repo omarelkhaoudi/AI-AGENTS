@@ -34,6 +34,9 @@ const PAGES = Object.freeze({
   "/": { file: "index.html", type: "text/html; charset=utf-8" },
   "/portail.css": { file: "portail.css", type: "text/css; charset=utf-8" },
   "/portail.js": { file: "portail.js", type: "text/javascript; charset=utf-8" },
+  // The platform's logo: the picture the portal's e-mails load (email-layout.js).
+  "/logo.png": { file: "logo.png", type: "image/png", cache: "public, max-age=86400" },
+  "/logo.svg": { file: "logo.svg", type: "image/svg+xml", cache: "public, max-age=86400" },
   "/fonts/inter-latin.woff2": font("inter-latin.woff2"),
   "/fonts/inter-latin-ext.woff2": font("inter-latin-ext.woff2"),
   "/fonts/noto-sans-arabic.woff2": font("noto-sans-arabic.woff2")

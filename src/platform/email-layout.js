@@ -4,8 +4,10 @@
 // reader without pictures gets, the page what the others see.
 //
 // Written for mail readers, not for browsers: tables and inline styles only,
-// no script, no picture to load (a reader that blocks pictures shows the same
-// thing), and every word of the text escaped.
+// no script, and every word of the text escaped. One picture, the platform's
+// logo, which the portal serves at /logo.png: a reader that blocks pictures
+// shows its dark disc and the name beside it. Without a public address to
+// load it from, the mark is the name's letter.
 
 const INK = "#16211d";
 const MUTED = "#5d6b66";
@@ -70,13 +72,18 @@ function body(text, kind) {
   return out.join("");
 }
 
-// brand: the platform's name, as the sender shows it. site: its address,
-// shown at the foot (« legerant.ma »), or nothing.
+// brand: the platform's name, as the sender shows it. site: the portal's
+// address (« https://legerant.ma »): shown at the foot and where the logo is
+// loaded from, or nothing.
 export function portalEmailHtml({ text, subject = "", kind = "", brand = "", site = "" }) {
   const name = String(brand ?? "").trim() || "Portail";
-  const host = String(site ?? "").replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  const origin = String(site ?? "").trim().replace(/^(https?:\/\/[^/]+).*$/, "$1");
+  const host = origin.replace(/^https?:\/\//, "");
+  const logo = /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(origin)
+    ? `<img src="${escapeHtml(origin)}/logo.png" width="40" height="40" alt="" style="display:block;width:40px;height:40px;border:0;border-radius:20px">`
+    : escapeHtml(brandInitial(name));
   const mark = `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>`
-    + `<td width="40" height="40" align="center" valign="middle" bgcolor="${BRAND}" style="width:40px;height:40px;border-radius:11px;font-family:${FONT};font-size:20px;font-weight:700;line-height:40px;color:#ffffff">${escapeHtml(brandInitial(name))}</td>`
+    + `<td width="40" height="40" align="center" valign="middle" bgcolor="${INK}" style="width:40px;height:40px;border-radius:20px;font-family:${FONT};font-size:20px;font-weight:700;line-height:40px;color:#ffffff">${logo}</td>`
     + `<td style="padding-left:12px;font-family:${FONT};font-size:17px;font-weight:700;line-height:22px;color:${INK}">${escapeHtml(name)}</td>`
     + `</tr></table>`;
   return `<!DOCTYPE html>

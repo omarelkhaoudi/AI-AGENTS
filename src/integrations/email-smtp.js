@@ -61,7 +61,9 @@ export function createSmtpMailer(settings, { connect = null, clock = () => new D
   return Object.freeze({
     configured: settings.configured,
     from: settings.from,
-    async send({ to, subject, text, attachments = [] }) {
+    // html: the same message as a page, for the readers that show one; the
+    // text stays its other form, for those that do not.
+    async send({ to, subject, text, html = null, attachments = [] }) {
       if (!settings.configured) {
         throw new EmailError(`L'e-mail n'est pas configuré : renseignez ${settings.missing.join(", ")} dans .env.`, "EMAIL_NOT_CONFIGURED");
       }
@@ -72,7 +74,7 @@ export function createSmtpMailer(settings, { connect = null, clock = () => new D
         throw new EmailError(`${MAX_ATTACHMENTS} pièces jointes au plus.`, "EMAIL_TOO_MANY_ATTACHMENTS");
       }
       const messageId = `<${randomUUID()}@${settings.from.split("@")[1]}>`;
-      const message = mimeMessage({ from: settings.from, fromName: settings.fromName, to: to.trim(), subject, text, attachments, messageId, date: clock() });
+      const message = mimeMessage({ from: settings.from, fromName: settings.fromName, to: to.trim(), subject, text, html, attachments, messageId, date: clock() });
       // The same message, under the same Message-ID, on each try.
       await withRetry(() => deliver(settings, { from: settings.from, to: to.trim(), message }, connect), {
         delays: retryDelays,
@@ -247,7 +249,7 @@ export function quotedPrintable(text) {
   }).join("\r\n");
 }
 
-export function mimeMessage({ from, fromName, to, subject, text, attachments = [], messageId, date }) {
+export function mimeMessage({ from, fromName, to, subject, text, html = null, attachments = [], messageId, date }) {
   const head = [
     `From: ${fromName ? `${encodedWord(fromName)} ` : ""}<${from}>`,
     `To: <${to}>`,
@@ -258,8 +260,31 @@ export function mimeMessage({ from, fromName, to, subject, text, attachments = [
   ];
   // A text alone (the portal's e-mails, most messages) is one plain part:
   // an empty multipart and a base64 body are what spam filters frown on.
-  if (attachments.length === 0) {
+  if (attachments.length === 0 && !html) {
     return [...head, "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: quoted-printable", "", quotedPrintable(text)].join("\r\n");
+  }
+  // The text and its page, the reader choosing the richest it shows: the text
+  // first, the page last (RFC 2046, 5.1.4). Both in quoted-printable.
+  if (attachments.length === 0) {
+    const alternative = `hkids-${randomUUID()}`;
+    return [
+      ...head,
+      // Folded: the boundary would take the line past 76 characters.
+      "Content-Type: multipart/alternative;",
+      ` boundary="${alternative}"`,
+      "",
+      `--${alternative}`,
+      "Content-Type: text/plain; charset=utf-8",
+      "Content-Transfer-Encoding: quoted-printable",
+      "",
+      quotedPrintable(text),
+      `--${alternative}`,
+      "Content-Type: text/html; charset=utf-8",
+      "Content-Transfer-Encoding: quoted-printable",
+      "",
+      quotedPrintable(html),
+      `--${alternative}--`
+    ].join("\r\n");
   }
   const boundary = `hkids-${randomUUID()}`;
   const body = Buffer.from(String(text ?? "").replace(/\r?\n/g, "\r\n"), "utf8");

@@ -35,3 +35,15 @@ test("with attachments, the message stays multipart", () => {
   assert.match(message, /Content-Type: multipart\/mixed; boundary=/);
   assert.equal(parseEmail(message).attachments.length, 1);
 });
+
+test("a text with its page goes as two forms of one message, the text first", () => {
+  const html = "<!DOCTYPE html>\n<html><body><p>Bonjour, l'équipe = ERP.</p><a href=\"https://portail.exemple.ma/#/x?jeton=abc\">Ouvrir</a></body></html>";
+  const message = mimeMessage({ ...base, subject: "Choisir un nouveau mot de passe", text, html });
+  assert.match(message, /Content-Type: multipart\/alternative;\r\n boundary="hkids-/);
+  assert.doesNotMatch(message, /base64/);
+  assert.ok(message.indexOf("Content-Type: text/plain") < message.indexOf("Content-Type: text/html"), "the page is the last, preferred form");
+  assert.ok(message.split("\r\n").every((line) => line.length <= 76), "no line over 76 characters");
+  assert.match(message, /"\r\n\r\n--hkids-[0-9a-f-]+\r\n[\s\S]*\r\n--hkids-[0-9a-f-]+--$/, "the last boundary closes the message");
+  // Read back: the text is the plain form, exactly.
+  assert.equal(parseEmail(message).text.trim(), text);
+});

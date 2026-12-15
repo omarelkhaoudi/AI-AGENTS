@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { DATA_DIR, createFileJsonBook, createMemoryJsonBook } from "../agent/json-book.js";
 import { createSmtpMailer, emailSettingsFromEnv } from "../integrations/email-smtp.js";
+import { portalEmailHtml } from "./email-layout.js";
 
 // The portal's e-mails: account confirmation, new password, and later the
 // invitations. With SMTP_* set (the portal's own environment), they leave by
@@ -48,7 +49,9 @@ export function createPlatformMailer({ env = process.env, inbox = createTestInbo
         log(`E-mail « ${kind} » pour ${to} placé dans la boîte de test (SMTP non configuré).`);
         return;
       }
-      const { messageId } = await server.send({ to, subject, text });
+      // Sent as its text and as a page drawn from it (email-layout.js).
+      const html = portalEmailHtml({ text, subject, kind, brand: settings.fromName, site: env.PLATFORM_BASE_URL || "" });
+      const { messageId } = await server.send({ to, subject, text, html });
       await inbox.add({ to, kind, subject, mode: "smtp", messageId });
     }
   });

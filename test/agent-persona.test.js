@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { InMemoryRepository } from "../src/index.js";
+import { SPECIALIST_IDS } from "../src/agent/agent-team.js";
+import { AGENT_COLORS, MAX_AGENT_NAME_CHARS, createMemoryAgentConfig } from "../src/agent/agent-config.js";
+import { buildAuthenticatedApi } from "../test-support/api-auth.js";
+
+// The name and the colour the direction gives an agent (cahier des charges de
+// refonte, section 6): shown in place of its job's, told to the agent and to
+// Le Gérant, and never making it anything else than an AI agent. Invented
+// names only.
+
+const clock = () => new Date("2026-12-16T09:00:00Z");
+
+test("the direction names and colours an agent; empty gives it back its own", async () => {
+  const config = createMemoryAgentConfig({ clock, agents: SPECIALIST_IDS });
+  assert.deepEqual(await config.personas(), {}, "no agent is named for the company");
+  assert.equal((await config.settings("commercial")).name, "");
+
+  const saved = await config.save("commercial", { name: "  Yasmine   El Idrissi ", color: AGENT_COLORS[3], instructions: "Vouvoyer le client." });
+  assert.equal(saved.name, "Yasmine El Idrissi");
+  assert.equal(saved.color, AGENT_COLORS[3]);
+  await config.save("commercial", { tone: "concis" });
+  assert.equal((await config.settings("commercial")).name, "Yasmine El Idrissi", "another setting saved leaves the name");
+  assert.equal((await config.settings("commercial")).instructions, "Vouvoyer le client.");
+  await config.save("finance", { color: AGENT_COLORS[0] });
+  assert.deepEqual(await config.personas(), { commercial: { name: "Yasmine El Idrissi", color: AGENT_COLORS[3] }, finance: { name: "", color: AGENT_COLORS[0] } });
+
+  await assert.rejects(config.save("commercial", { name: "x".repeat(MAX_AGENT_NAME_CHARS + 1) }), { code: "AGENT_CONFIG_NAME_INVALID" });
+  await assert.rejects(config.save("commercial", { name: "<b>Yasmine</b>" }), { code: "AGENT_CONFIG_NAME_INVALID" });
+  await assert.rejects(config.save("commercial", { color: "#ff0000" }), { code: "AGENT_CONFIG_COLOR_UNKNOWN" });
+  await assert.rejects(config.save("commercial", { color: "red; background:url(x)" }), { code: "AGENT_CONFIG_COLOR_UNKNOWN" });
+  assert.equal((await config.settings("commercial")).name, "Yasmine El Idrissi", "a refused name changes nothing");
+
+  await config.save("commercial", { name: "", color: "" });
+  await config.save("finance", { color: "" });
+  assert.deepEqual(await config.personas(), {});
+});
+
+test("a named agent is told its name and stays an AI agent; Le Gérant knows who is who", async () => {
+  const config = createMemoryAgentConfig({ clock, agents: SPECIALIST_IDS });
+  assert.equal(await config.namesNote(), "");
+  assert.ok((await config.briefing("commercial")).every((line) => !/t'appelle/.test(line)));
+
+  await config.save("commercial", { name: "Yasmine" });
+  const briefing = (await config.briefing("commercial")).join("\n");
+  assert.match(briefing, /la direction t'appelle « Yasmine »/);
+  assert.match(briefing, /Tu restes un agent IA, jamais une personne ni un salarié/);
+  assert.ok((await config.briefing("finance")).every((line) => !/Yasmine/.test(line)), "the name is its own");
+  const note = await config.namesNote({ commercial: "Commercial" });
+  assert.match(note, /« Yasmine » est commercial \(Commercial\)/);
+});
+
+test("the cockpit saves the name with the agent's settings and gives the names to every screen; the direction alone decides", async (t) => {
+  const repository = new InMemoryRepository();
+  const agentConfigStore = createMemoryAgentConfig({ clock, agents: SPECIALIST_IDS });
+  const { app, inject } = await buildAuthenticatedApi({ repository, agentConfigStore, clock });
+  t.after(() => app.close());
+  const operator = await buildAuthenticatedApi({ repository, agentConfigStore, clock, role: "operator", userId: "operateur" });
+  t.after(() => operator.app.close());
+
+  const config = JSON.parse((await inject({ method: "GET", url: "/api/agents/config" })).body);
+  assert.deepEqual(config.colors, [...AGENT_COLORS]);
+  assert.equal(config.maxNameChars, MAX_AGENT_NAME_CHARS);
+
+  const saved = await inject({ method: "PUT", url: "/api/agents/commercial/config", payload: { name: "Yasmine", color: AGENT_COLORS[2] } });
+  assert.equal(saved.statusCode, 200);
+  assert.equal(JSON.parse(saved.body).agent.name, "Yasmine");
+  assert.equal(JSON.parse(saved.body).agent.label, "Commercial", "its job keeps its name");
+  assert.deepEqual(JSON.parse((await operator.inject({ method: "GET", url: "/api/agents/personas" })).body).personas, { commercial: { name: "Yasmine", color: AGENT_COLORS[2] } }, "everyone signed in sees the names");
+
+  assert.equal((await operator.inject({ method: "PUT", url: "/api/agents/commercial/config", payload: { name: "Autre" } })).statusCode, 403);
+  const refused = await inject({ method: "PUT", url: "/api/agents/commercial/config", payload: { name: "Yas<script>" } });
+  assert.equal(refused.statusCode, 400);
+  assert.equal(JSON.parse(refused.body).details.code, "AGENT_CONFIG_NAME_INVALID");
+
+  const script = (await inject({ method: "GET", url: "/app/app.js" })).body;
+  assert.match(script, /\/api\/agents\/personas/);
+  assert.match(script, /Il reste présenté comme un agent IA/);
+});

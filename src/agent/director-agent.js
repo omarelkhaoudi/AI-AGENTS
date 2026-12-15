@@ -2672,7 +2672,8 @@ async function activeTeamNote(agentConfig) {
   if (!agentConfig || typeof agentConfig.team !== "function") {
     return "";
   }
-  return teamNote(await agentConfig.team(), agentConfig.templateId);
+  const names = typeof agentConfig.namesNote === "function" ? await agentConfig.namesNote(Object.fromEntries(SPECIALIST_IDS.map((id) => [id, SPECIALISTS[id].label]))) : "";
+  return [teamNote(await agentConfig.team(), agentConfig.templateId), names].filter(Boolean).join("\n");
 }
 
 async function delegate(args, context) {

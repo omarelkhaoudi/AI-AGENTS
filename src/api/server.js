@@ -28,7 +28,7 @@ import { createSocialService, isSocialReplyApproval } from "../social/social-ser
 import { approvedContent, isDiscountApproval, needsDiscountApproval, requestDiscountApproval } from "../documents/discount-approval.js";
 import { createMemorySocialInbox } from "../agent/social-inbox.js";
 import { createMetaSocialClient, loadMetaSocialConfig } from "../integrations/meta-social.js";
-import { AgentConfigError, checkAnswer, createMemoryAgentConfig } from "../agent/agent-config.js";
+import { AGENT_COLORS, AgentConfigError, MAX_AGENT_NAME_CHARS, checkAnswer, createMemoryAgentConfig } from "../agent/agent-config.js";
 import { AGENT_REQUIRES, TEAM_TEMPLATES, allowedAgents, maxAgents, templateFromEnv } from "../agent/team-templates.js";
 import { MAX_REFERENCE_BYTES, ReferenceReadError, readReferenceFile } from "../agent/reference-reader.js";
 import { ToolExecutionService, ToolExecutionServiceError } from "../tools/execution-service.js";
@@ -2826,7 +2826,15 @@ export function buildApi({
     app.get("/api/agents/config", readRouteOptions(), async () => ({
       agents: await Promise.all(SPECIALIST_IDS.map(agentSettingsOf)),
       team: await teamOverview(),
+      colors: AGENT_COLORS,
+      maxNameChars: MAX_AGENT_NAME_CHARS,
       canEdit: true
+    }));
+
+    // The names and colours the direction gave its agents: what every screen
+    // shows in place of the job's, read by everyone signed in.
+    app.get("/api/agents/personas", readRouteOptions(), async () => ({
+      personas: typeof agentSettings.personas === "function" ? await agentSettings.personas() : {}
     }));
 
     // Turn an agent on or off, within the company's template and plan.
@@ -2869,9 +2877,11 @@ export function buildApi({
           heldTools: held,
           heldThresholds: thresholds,
           tone: typeof request.body?.tone === "string" ? request.body.tone : undefined,
+          name: typeof request.body?.name === "string" ? request.body.name : undefined,
+          color: typeof request.body?.color === "string" ? request.body.color : undefined,
           by: request.principal.userId ?? "direction"
         });
-        await teamFeed.log({ agent: request.params.agent, kind: "equipe", text: "Réglages de l'agent modifiés par la direction (consignes, ton ou outils).", by: request.principal.userId ?? "direction" });
+        await teamFeed.log({ agent: request.params.agent, kind: "equipe", text: "Réglages de l'agent modifiés par la direction (nom, consignes, ton ou outils).", by: request.principal.userId ?? "direction" });
         return { agent: await agentSettingsOf(request.params.agent) };
       } catch (error) {
         return sendAgentConfigError(reply, error);

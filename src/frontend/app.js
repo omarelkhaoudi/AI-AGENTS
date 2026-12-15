@@ -474,6 +474,8 @@ function showSession({ user, demo, portalUrl, rights, language }) {
   loadPaymentPlans();
   // Where the company stands in its start: the briefing says it until validated.
   refreshOnboarding();
+  // The names and colours the direction gave its agents.
+  loadAgentPersonas();
   const name = user?.name ?? "";
   document.querySelector("#session-name").textContent = name;
   document.querySelector("#session-avatar").textContent = initials(name);
@@ -1050,8 +1052,14 @@ function fillAgentPicker(agents) {
   if (!agentPicker) {
     return;
   }
+  renderAgentPicker(agents);
+}
+
+// The menu and the contacts, with the names the direction gave.
+function renderAgentPicker(agents) {
+  agentPickerList = agents;
   const chosen = agentPicker.value;
-  agentPicker.innerHTML = `<option value="">Le Gérant</option>${agents.map((agent) => `<option value="${escapeHtml(agent.id)}">${escapeHtml(agent.label)}</option>`).join("")}`;
+  agentPicker.innerHTML = `<option value="">Le Gérant</option>${agents.map((agent) => `<option value="${escapeHtml(agent.id)}">${escapeHtml(agentName(agent.id, agent.label))}</option>`).join("")}`;
   agentPicker.value = agents.some((agent) => agent.id === chosen) ? chosen : "";
   renderAgentContacts(agents);
   renderConversationHead();
@@ -1065,7 +1073,7 @@ function renderAgentContacts(agents) {
   if (!agentContacts) {
     return;
   }
-  const contacts = [{ id: "", label: "Le Gérant" }, ...agents.map((agent) => ({ id: agent.id, label: agent.label }))];
+  const contacts = [{ id: "", label: "Le Gérant" }, ...agents.map((agent) => ({ id: agent.id, label: agentName(agent.id, agent.label) }))];
   agentContacts.innerHTML = contacts.map((contact) => `
     <button type="button" class="agent-contact" data-agent="${escapeHtml(contact.id)}" aria-pressed="${contact.id === agentPicker.value}">${avatar(contact.id || "director")}<span>${escapeHtml(contact.label)}</span></button>
   `).join("");
@@ -4881,6 +4889,18 @@ async function loadAgentSettings() {
     const payload = await response.json();
     teamView.config = new Map((payload.agents ?? []).map((agent) => [agent.id, agent]));
     teamView.team = payload.team ?? null;
+    teamView.colors = payload.colors ?? [];
+    teamView.maxNameChars = payload.maxNameChars ?? 24;
+    for (const agent of payload.agents ?? []) {
+      if (agent.name || agent.color) {
+        agentPersonas.set(agent.id, { name: agent.name ?? "", color: agent.color ?? "" });
+      } else {
+        agentPersonas.delete(agent.id);
+      }
+    }
+    if (agentPickerList) {
+      renderAgentPicker(agentPickerList);
+    }
   } catch {
     // The cards show without their settings.
   }
@@ -4920,7 +4940,9 @@ async function saveAgentSettings(formNode) {
     .map((input) => [input.dataset.tool, Number(input.value)]));
   const instructions = formNode.querySelector("[name='instructions']")?.value ?? "";
   const tone = formNode.querySelector("[name='tone']")?.value ?? "";
-  await agentRequest(`/api/agents/${encodeURIComponent(agentId)}/config`, { method: "PUT", body: { instructions, forbiddenTools, heldTools, heldThresholds, tone } }, `Réglages de l'agent ${formatAgent(agentId)} enregistrés : ils s'appliquent dès sa prochaine mission.`);
+  const name = formNode.querySelector("[name='name']")?.value ?? "";
+  const color = formNode.querySelector("[name='color']:checked")?.value ?? "";
+  await agentRequest(`/api/agents/${encodeURIComponent(agentId)}/config`, { method: "PUT", body: { instructions, forbiddenTools, heldTools, heldThresholds, tone, name, color } }, `Réglages de l'agent ${formatAgent(agentId)} enregistrés : ils s'appliquent dès sa prochaine mission.`);
 }
 
 async function uploadAgentDocument(formNode) {
@@ -4991,6 +5013,29 @@ function agentTestsBlock(agentId, settings) {
       </div>`;
 }
 
+// A named agent shows its name, and its job beside it.
+function teamCardName(agent) {
+  const name = agentPersonas.get(agent.id)?.name;
+  return name ? `${escapeHtml(name)} <small class="agent-job">${escapeHtml(agent.label)}</small>` : escapeHtml(agent.label);
+}
+
+// The name and the colour of an agent, in its settings.
+function agentPersonaFields(agentId, settings) {
+  const colors = teamView.colors ?? [];
+  const own = AGENT_ROSTER.find((entry) => entry.id === agentId)?.color ?? "#6b756f";
+  return `<div class="agent-persona">
+          <label>Nom de l'agent
+            <input name="name" maxlength="${teamView.maxNameChars ?? 24}" value="${escapeHtml(settings.name ?? "")}" placeholder="Ex. : Yasmine" autocomplete="off">
+            <small class="muted">Vide : il garde le nom de son métier. Il reste présenté comme un agent IA.</small>
+          </label>
+          <fieldset class="agent-colors">
+            <legend>Couleur</legend>
+            <label title="Sa couleur d'origine"><input type="radio" name="color" value="" ${settings.color ? "" : "checked"}><span style="--c:${own}"></span><span class="visually-hidden">Couleur d'origine</span></label>
+            ${colors.map((color, index) => `<label title="Couleur ${index + 1}"><input type="radio" name="color" value="${color}" ${settings.color === color ? "checked" : ""}><span style="--c:${color}"></span><span class="visually-hidden">Couleur ${index + 1}</span></label>`).join("")}
+          </fieldset>
+        </div>`;
+}
+
 function agentSettingsBlock(agentId) {
   const settings = teamView.config.get(agentId);
   if (!settings) {
@@ -5014,6 +5059,7 @@ function agentSettingsBlock(agentId) {
         <li><strong>${kpi.tests.run > 0 ? `${kpi.tests.passed}/${kpi.tests.run}` : "—"}</strong><small>tests réussis</small></li>
       </ul>` : ""}
       <form data-agent-settings="${id}" class="team-edit-form">
+        ${agentPersonaFields(agentId, settings)}
         <label>Consignes de la direction
           <textarea name="instructions" rows="4" maxlength="4000" placeholder="Ex. : toujours proposer la livraison et le montage ; vouvoyer le client ; jamais de remise au-delà de 5 % sans accord.">${escapeHtml(settings.instructions)}</textarea>
         </label>
@@ -5219,7 +5265,7 @@ function teamCard(agent) {
         <header>
           ${avatar(agent.id, "lg")}
           <div class="min-w-0 flex-1">
-            <h3>${escapeHtml(agent.label)} <span class="tag">hors équipe</span></h3>
+            <h3>${teamCardName(agent)} <span class="tag">hors équipe</span></h3>
             <p>${escapeHtml(agent.mission)}</p>
             ${roster?.parent ? `<small class="muted">↳ sous ${escapeHtml(roster.parent)}</small>` : ""}
           </div>
@@ -5233,7 +5279,7 @@ function teamCard(agent) {
       <header>
         ${avatar(agent.id, "lg")}
         <div class="min-w-0 flex-1">
-          <h3>${escapeHtml(agent.label)}</h3>
+          <h3>${teamCardName(agent)}</h3>
           <p>${escapeHtml(agent.mission)}</p>
           ${roster?.parent ? `<small class="muted">↳ sous ${escapeHtml(roster.parent)}</small>` : ""}
         </div>
@@ -7508,7 +7554,45 @@ function describeSectionEntry(entry) {
   return `${formatAgent(entry.agent)} - ${describeItem(item)}${source}`;
 }
 
+// The names and colours the direction gave its agents (« Équipe IA », each
+// agent's settings): shown wherever the agent is, in place of its job's. An
+// agent without them keeps its job's name and its own colour.
+const agentPersonas = new Map();
+let agentPickerList = null;
+
+async function loadAgentPersonas() {
+  try {
+    const response = await fetch("/api/agents/personas", { headers: await authHeaders() });
+    if (!response.ok) {
+      return;
+    }
+    const payload = await response.json();
+    agentPersonas.clear();
+    for (const [id, persona] of Object.entries(payload.personas ?? {})) {
+      agentPersonas.set(id, persona);
+    }
+    // What is already on screen takes the names.
+    if (agentPickerList) {
+      renderAgentPicker(agentPickerList);
+    }
+    if (teamView.data) {
+      renderTeam();
+    }
+  } catch {
+    // The agents keep their job's names.
+  }
+}
+
+// The name an agent goes by: the direction's, else the one given, else its job's.
+function agentName(agentId, fallback = null) {
+  return agentPersonas.get(agentId)?.name || fallback || formatJob(agentId);
+}
+
 function formatAgent(agentId) {
+  return agentPersonas.get(agentId)?.name || formatJob(agentId);
+}
+
+function formatJob(agentId) {
   const names = {
     director: "Direction",
     after_sales: "SAV",
@@ -7605,8 +7689,13 @@ function icon(name) {
 
 function avatar(agentId, size = "") {
   const agent = AGENT_ROSTER.find((entry) => entry.id === agentId);
-  const initials = agent?.initials ?? String(agentId ?? "?").slice(0, 2);
-  return `<span class="avatar ${size}" data-avatar="${escapeHtml(String(agentId ?? ""))}" style="--c:${agent?.color ?? "#6b756f"}" title="${escapeHtml(formatAgent(agentId))}">${escapeHtml(initials)}</span>`;
+  const persona = agentPersonas.get(agentId);
+  // A named agent wears the first letters of its name, and its job in the tip.
+  const named = persona?.name ? persona.name.slice(0, 2) : "";
+  const initials = named ? named[0].toUpperCase() + named.slice(1).toLowerCase() : agent?.initials ?? String(agentId ?? "?").slice(0, 2);
+  const title = persona?.name ? `${persona.name} — ${formatJob(agentId)}` : formatAgent(agentId);
+  const color = /^#[0-9a-f]{6}$/i.test(persona?.color ?? "") ? persona.color : agent?.color ?? "#6b756f";
+  return `<span class="avatar ${size}" data-avatar="${escapeHtml(String(agentId ?? ""))}" style="--c:${color}" title="${escapeHtml(title)}">${escapeHtml(initials)}</span>`;
 }
 
 // A short confirmation in the corner, gone after a few seconds.

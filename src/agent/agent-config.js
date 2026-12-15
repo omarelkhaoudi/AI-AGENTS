@@ -58,6 +58,14 @@ export const AGENT_TONES = Object.freeze({
   concis: Object.freeze({ label: "Concis", rule: "Ton concis : l'essentiel en trois phrases au plus ou une liste courte, sans préambule." }),
   pedagogique: Object.freeze({ label: "Pédagogique", rule: "Ton pédagogique : dire le pourquoi en mots simples, avec un exemple quand il aide." })
 });
+// The name and the colour the direction gives an agent (cahier des charges de
+// refonte, section 6): « Yasmine » for its Commercial, in one of the cockpit's
+// colours. The agent stays what it is — its job, its id, its tools — and stays
+// an AI agent whatever it is called. Without a name it keeps its job's.
+export const MAX_AGENT_NAME_CHARS = 24;
+export const AGENT_COLORS = Object.freeze(["#1f4fff", "#2c6e9b", "#2f8a87", "#3f7d4e", "#6b6f2a", "#b8641e", "#c2852b", "#a64b6b", "#7a5ba6", "#4f5d75"]);
+const AGENT_NAME = /^[\p{L}\p{N}][\p{L}\p{N} .'’-]*$/u;
+
 export const HELD_STATUSES = Object.freeze({ en_attente: "en attente de validation", executee: "validée et exécutée", refusee: "refusée", echouee: "validée, exécution en échec" });
 
 export class AgentConfigError extends Error {
@@ -181,9 +189,40 @@ function createAgentConfig({ book, texts, vectors = null, clock, agents, templat
       return settingsOf(state, agent);
     },
 
+    // The agents the direction named or coloured, by id: what the cockpit shows
+    // in place of the job's name and colour.
+    async personas() {
+      const state = await book.load();
+      const personas = {};
+      for (const id of Object.keys(state.agents)) {
+        const { name, color } = settingsOf(state, id);
+        if (name || color) {
+          personas[id] = { name, color };
+        }
+      }
+      return personas;
+    },
+
+    // What Le Gérant is told of the names: the direction may ask for an agent
+    // by the name it gave it.
+    async namesNote(labels = {}) {
+      const named = Object.entries(await this.personas()).filter(([, persona]) => persona.name);
+      return named.length > 0
+        ? `Noms donnés par la direction à ses agents : ${named.map(([id, persona]) => `« ${persona.name} » est ${id}${labels[id] ? ` (${labels[id]})` : ""}`).join(" ; ")}. Quand elle demande l'un d'eux par ce nom, c'est cet agent ; tu peux le nommer ainsi dans tes réponses.`
+        : "";
+    },
+
     // A tool is allowed, held for validation, or forbidden: forbidden wins.
-    async save(agent, { instructions, forbiddenTools, heldTools, heldThresholds, tone, by = "direction" }) {
+    async save(agent, { instructions, forbiddenTools, heldTools, heldThresholds, tone, name, color, by = "direction" }) {
       known(agent);
+      // An empty name or colour gives the agent back its own.
+      const called = typeof name === "string" ? name.replace(/\s+/g, " ").trim() : undefined;
+      if (called !== undefined && called !== "" && (called.length > MAX_AGENT_NAME_CHARS || !AGENT_NAME.test(called))) {
+        throw new AgentConfigError(`Nom de l'agent : ${MAX_AGENT_NAME_CHARS} caractères au plus, des lettres, des chiffres, des espaces ou des tirets.`, "AGENT_CONFIG_NAME_INVALID");
+      }
+      if (color !== undefined && color !== "" && !AGENT_COLORS.includes(color)) {
+        throw new AgentConfigError("Couleur de l'agent : l'une de celles proposées, ou aucune.", "AGENT_CONFIG_COLOR_UNKNOWN");
+      }
       const consignes = typeof instructions === "string" ? instructions.trim() : undefined;
       if (consignes !== undefined && consignes.length > MAX_INSTRUCTIONS_CHARS) {
         throw new AgentConfigError(`Les consignes dépassent ${MAX_INSTRUCTIONS_CHARS} caractères.`, "AGENT_CONFIG_TOO_LONG");
@@ -217,6 +256,8 @@ function createAgentConfig({ book, texts, vectors = null, clock, agents, templat
           heldTools: held,
           heldThresholds: thresholds,
           tone: tone ?? current.tone,
+          name: called ?? current.name,
+          color: color ?? current.color,
           updatedAt: clock().toISOString(),
           updatedBy: by
         };
@@ -490,10 +531,11 @@ function createAgentConfig({ book, texts, vectors = null, clock, agents, templat
     // the documents it can search, and its notes.
     async briefing(agent) {
       const state = await book.load();
-      const { instructions, tone, heldTools } = settingsOf(state, agent);
+      const { instructions, tone, heldTools, name } = settingsOf(state, agent);
       const current = state.documents.filter((entry) => entry.agent === agent && entry.status === "en_vigueur");
       const notes = state.memory.filter((line) => line.agent === agent).slice(-15);
       return [
+        name ? `Dans cette entreprise, la direction t'appelle « ${name} » : tu peux te présenter sous ce nom. Tu restes un agent IA, jamais une personne ni un salarié : si l'on te demande qui tu es, dis-le.` : "",
         tone ? `${AGENT_TONES[tone].rule}` : "",
         heldTools.length > 0 ? `Ces outils passent par la validation de la direction : ${heldTools.join(", ")}. Quand tu les appelles, l'action est gardée en attente et ne s'exécute qu'après son accord : dis-le dans ta réponse, sans la présenter comme faite.` : "",
         instructions ? `Consignes de la direction pour ton métier (elles priment sur tes habitudes, jamais sur les règles de sécurité et de validation) :\n${instructions}` : "",
@@ -511,7 +553,7 @@ function settingsOf(state, agent) {
   // Never saved: the defaults of a new company (DEFAULT_HELD_TOOLS), none for
   // H-KIDS.
   const heldTools = saved.heldTools ?? (isPilotCompany() ? [] : [...DEFAULT_HELD_TOOLS]);
-  return { instructions: saved.instructions ?? "", forbiddenTools: saved.forbiddenTools ?? [], heldTools, heldThresholds: saved.heldThresholds ?? {}, tone: saved.tone ?? "", tests: saved.tests ?? [], updatedAt: saved.updatedAt ?? null, updatedBy: saved.updatedBy ?? null };
+  return { instructions: saved.instructions ?? "", forbiddenTools: saved.forbiddenTools ?? [], heldTools, heldThresholds: saved.heldThresholds ?? {}, tone: saved.tone ?? "", name: saved.name ?? "", color: saved.color ?? "", tests: saved.tests ?? [], updatedAt: saved.updatedAt ?? null, updatedBy: saved.updatedBy ?? null };
 }
 
 // A test answer checked against its words, without accents or case: every

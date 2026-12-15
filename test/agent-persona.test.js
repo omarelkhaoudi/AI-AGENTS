@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { InMemoryRepository } from "../src/index.js";
 import { SPECIALIST_IDS } from "../src/agent/agent-team.js";
-import { AGENT_COLORS, MAX_AGENT_NAME_CHARS, createMemoryAgentConfig } from "../src/agent/agent-config.js";
+import { AGENT_AVATARS, AGENT_COLORS, MAX_AGENT_NAME_CHARS, createMemoryAgentConfig } from "../src/agent/agent-config.js";
+import { AVATAR_IDS, avatarLabel, avatarSvg, isAvatar } from "../src/frontend/avatars.js";
 import { buildAuthenticatedApi } from "../test-support/api-auth.js";
 
 // The name and the colour the direction gives an agent (cahier des charges de
@@ -24,7 +25,7 @@ test("the direction names and colours an agent; empty gives it back its own", as
   assert.equal((await config.settings("commercial")).name, "Yasmine El Idrissi", "another setting saved leaves the name");
   assert.equal((await config.settings("commercial")).instructions, "Vouvoyer le client.");
   await config.save("finance", { color: AGENT_COLORS[0] });
-  assert.deepEqual(await config.personas(), { commercial: { name: "Yasmine El Idrissi", color: AGENT_COLORS[3] }, finance: { name: "", color: AGENT_COLORS[0] } });
+  assert.deepEqual(await config.personas(), { commercial: { name: "Yasmine El Idrissi", color: AGENT_COLORS[3], avatar: "" }, finance: { name: "", color: AGENT_COLORS[0], avatar: "" } });
 
   await assert.rejects(config.save("commercial", { name: "x".repeat(MAX_AGENT_NAME_CHARS + 1) }), { code: "AGENT_CONFIG_NAME_INVALID" });
   await assert.rejects(config.save("commercial", { name: "<b>Yasmine</b>" }), { code: "AGENT_CONFIG_NAME_INVALID" });
@@ -67,7 +68,7 @@ test("the cockpit saves the name with the agent's settings and gives the names t
   assert.equal(saved.statusCode, 200);
   assert.equal(JSON.parse(saved.body).agent.name, "Yasmine");
   assert.equal(JSON.parse(saved.body).agent.label, "Commercial", "its job keeps its name");
-  assert.deepEqual(JSON.parse((await operator.inject({ method: "GET", url: "/api/agents/personas" })).body).personas, { commercial: { name: "Yasmine", color: AGENT_COLORS[2] } }, "everyone signed in sees the names");
+  assert.deepEqual(JSON.parse((await operator.inject({ method: "GET", url: "/api/agents/personas" })).body).personas, { commercial: { name: "Yasmine", color: AGENT_COLORS[2], avatar: "" } }, "everyone signed in sees the names");
 
   assert.equal((await operator.inject({ method: "PUT", url: "/api/agents/commercial/config", payload: { name: "Autre" } })).statusCode, 403);
   const refused = await inject({ method: "PUT", url: "/api/agents/commercial/config", payload: { name: "Yas<script>" } });
@@ -77,4 +78,37 @@ test("the cockpit saves the name with the agent's settings and gives the names t
   const script = (await inject({ method: "GET", url: "/app/app.js" })).body;
   assert.match(script, /\/api\/agents\/personas/);
   assert.match(script, /Il reste présenté comme un agent IA/);
+});
+
+test("the direction gives an agent one of the drawn avatars; the cockpit draws every one the server accepts", async (t) => {
+  assert.deepEqual([...AVATAR_IDS], [...AGENT_AVATARS], "the drawings and the accepted ids are the same series");
+  for (const id of AVATAR_IDS) {
+    assert.ok(isAvatar(id));
+    assert.ok(avatarLabel(id).length > 0);
+    assert.match(avatarSvg(id), /^<svg viewBox="0 0 40 40" aria-hidden="true"/);
+    assert.doesNotMatch(avatarSvg(id), /<image|href|<script|undefined|NaN/, "a drawing, nothing fetched");
+  }
+  assert.equal(new Set(AVATAR_IDS.map(avatarSvg)).size, AVATAR_IDS.length, "no two alike");
+  assert.equal(avatarSvg("inconnu"), "");
+  assert.equal(avatarSvg("constructor"), "");
+
+  const config = createMemoryAgentConfig({ clock, agents: SPECIALIST_IDS });
+  assert.equal((await config.settings("finance")).avatar, "");
+  await config.save("finance", { avatar: "p03" });
+  await config.save("finance", { name: "Salma" });
+  assert.deepEqual(await config.personas(), { finance: { name: "Salma", color: "", avatar: "p03" } });
+  await assert.rejects(config.save("finance", { avatar: "https://exemple.ma/photo.png" }), { code: "AGENT_CONFIG_AVATAR_UNKNOWN" });
+  await config.save("finance", { avatar: "", name: "" });
+  assert.deepEqual(await config.personas(), {});
+
+  const { app, inject } = await buildAuthenticatedApi({ repository: new InMemoryRepository(), agentConfigStore: config, clock });
+  t.after(() => app.close());
+  assert.deepEqual(JSON.parse((await inject({ method: "GET", url: "/api/agents/config" })).body).avatars, [...AGENT_AVATARS]);
+  const saved = await inject({ method: "PUT", url: "/api/agents/production/config", payload: { avatar: "r01" } });
+  assert.equal(JSON.parse(saved.body).agent.avatar, "r01");
+  assert.equal((await inject({ method: "PUT", url: "/api/agents/production/config", payload: { avatar: "p99" } })).statusCode, 400);
+  const module = await app.inject({ method: "GET", url: "/app/avatars.js" });
+  assert.equal(module.statusCode, 200);
+  assert.match(module.headers["content-type"], /javascript/);
+  assert.match((await app.inject({ method: "GET", url: "/app/app.js" })).body, /from "\.\/avatars\.js"/);
 });

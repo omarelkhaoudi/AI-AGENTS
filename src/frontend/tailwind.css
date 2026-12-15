@@ -2926,6 +2926,52 @@
     @apply outline-2 outline-offset-4 outline-brand;
   }
 
+  /* The drawn avatars: on the agent's colour, the shoulders deeper. */
+  .avatar.is-drawn {
+    @apply overflow-hidden p-0;
+    background: color-mix(in srgb, var(--c) 30%, var(--surface));
+  }
+
+  .avatar.is-drawn svg {
+    @apply block size-full;
+  }
+
+  .avatar-cloth {
+    fill: color-mix(in srgb, var(--c) 78%, #10131c);
+  }
+
+  .avatar-eye {
+    fill: color-mix(in srgb, var(--c) 45%, #9fe8ff);
+  }
+
+  .agent-avatars {
+    @apply flex flex-wrap items-center gap-2;
+  }
+
+  .agent-avatars legend {
+    @apply mb-1.5 w-full;
+  }
+
+  .agent-avatars small {
+    @apply w-full;
+  }
+
+  .agent-avatars label {
+    @apply relative inline-grid cursor-pointer place-items-center rounded-xl;
+  }
+
+  .agent-avatars input {
+    @apply absolute inset-0 m-0 size-full cursor-pointer opacity-0;
+  }
+
+  .agent-avatars input:checked + .avatar {
+    box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink);
+  }
+
+  .agent-avatars input:focus-visible + .avatar {
+    @apply outline-2 outline-offset-4 outline-brand;
+  }
+
   .agent-job {
     @apply ml-1 text-[12.5px] font-normal text-muted;
   }

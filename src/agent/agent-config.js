@@ -64,6 +64,9 @@ export const AGENT_TONES = Object.freeze({
 // an AI agent whatever it is called. Without a name it keeps its job's.
 export const MAX_AGENT_NAME_CHARS = 24;
 export const AGENT_COLORS = Object.freeze(["#1f4fff", "#2c6e9b", "#2f8a87", "#3f7d4e", "#6b6f2a", "#b8641e", "#c2852b", "#a64b6b", "#7a5ba6", "#4f5d75"]);
+// The drawn avatars the direction may give an agent: the cockpit draws them
+// (src/frontend/avatars.js); without one the agent wears its initials.
+export const AGENT_AVATARS = Object.freeze(["p01", "p02", "p03", "p04", "p05", "p06", "p07", "p08", "p09", "p10", "r01", "r02"]);
 const AGENT_NAME = /^[\p{L}\p{N}][\p{L}\p{N} .'’-]*$/u;
 
 export const HELD_STATUSES = Object.freeze({ en_attente: "en attente de validation", executee: "validée et exécutée", refusee: "refusée", echouee: "validée, exécution en échec" });
@@ -195,9 +198,9 @@ function createAgentConfig({ book, texts, vectors = null, clock, agents, templat
       const state = await book.load();
       const personas = {};
       for (const id of Object.keys(state.agents)) {
-        const { name, color } = settingsOf(state, id);
-        if (name || color) {
-          personas[id] = { name, color };
+        const { name, color, avatar } = settingsOf(state, id);
+        if (name || color || avatar) {
+          personas[id] = { name, color, avatar };
         }
       }
       return personas;
@@ -213,12 +216,15 @@ function createAgentConfig({ book, texts, vectors = null, clock, agents, templat
     },
 
     // A tool is allowed, held for validation, or forbidden: forbidden wins.
-    async save(agent, { instructions, forbiddenTools, heldTools, heldThresholds, tone, name, color, by = "direction" }) {
+    async save(agent, { instructions, forbiddenTools, heldTools, heldThresholds, tone, name, color, avatar, by = "direction" }) {
       known(agent);
       // An empty name or colour gives the agent back its own.
       const called = typeof name === "string" ? name.replace(/\s+/g, " ").trim() : undefined;
       if (called !== undefined && called !== "" && (called.length > MAX_AGENT_NAME_CHARS || !AGENT_NAME.test(called))) {
         throw new AgentConfigError(`Nom de l'agent : ${MAX_AGENT_NAME_CHARS} caractères au plus, des lettres, des chiffres, des espaces ou des tirets.`, "AGENT_CONFIG_NAME_INVALID");
+      }
+      if (avatar !== undefined && avatar !== "" && !AGENT_AVATARS.includes(avatar)) {
+        throw new AgentConfigError("Avatar de l'agent : l'un de ceux proposés, ou ses initiales.", "AGENT_CONFIG_AVATAR_UNKNOWN");
       }
       if (color !== undefined && color !== "" && !AGENT_COLORS.includes(color)) {
         throw new AgentConfigError("Couleur de l'agent : l'une de celles proposées, ou aucune.", "AGENT_CONFIG_COLOR_UNKNOWN");
@@ -258,6 +264,7 @@ function createAgentConfig({ book, texts, vectors = null, clock, agents, templat
           tone: tone ?? current.tone,
           name: called ?? current.name,
           color: color ?? current.color,
+          avatar: avatar ?? current.avatar,
           updatedAt: clock().toISOString(),
           updatedBy: by
         };
@@ -553,7 +560,7 @@ function settingsOf(state, agent) {
   // Never saved: the defaults of a new company (DEFAULT_HELD_TOOLS), none for
   // H-KIDS.
   const heldTools = saved.heldTools ?? (isPilotCompany() ? [] : [...DEFAULT_HELD_TOOLS]);
-  return { instructions: saved.instructions ?? "", forbiddenTools: saved.forbiddenTools ?? [], heldTools, heldThresholds: saved.heldThresholds ?? {}, tone: saved.tone ?? "", name: saved.name ?? "", color: saved.color ?? "", tests: saved.tests ?? [], updatedAt: saved.updatedAt ?? null, updatedBy: saved.updatedBy ?? null };
+  return { instructions: saved.instructions ?? "", forbiddenTools: saved.forbiddenTools ?? [], heldTools, heldThresholds: saved.heldThresholds ?? {}, tone: saved.tone ?? "", name: saved.name ?? "", color: saved.color ?? "", avatar: saved.avatar ?? "", tests: saved.tests ?? [], updatedAt: saved.updatedAt ?? null, updatedBy: saved.updatedBy ?? null };
 }
 
 // A test answer checked against its words, without accents or case: every

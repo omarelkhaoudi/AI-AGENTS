@@ -1,6 +1,7 @@
 import { interfaceLanguage, viewLabel, viewTitle } from "./interface-language.js";
 import { initShell } from "./shell.js";
 import { createDashboard, monthSeries, sparklinePath } from "./charts.js";
+import { AVATAR_IDS, avatarLabel, avatarSvg, isAvatar } from "./avatars.js";
 import { answerText, answered as welcomeAnswered, conversationProgress, conversationQuestions, nextQuestion, openQuestions, openingLines, proposalFor } from "./welcome.js";
 
 const state = {
@@ -4890,10 +4891,11 @@ async function loadAgentSettings() {
     teamView.config = new Map((payload.agents ?? []).map((agent) => [agent.id, agent]));
     teamView.team = payload.team ?? null;
     teamView.colors = payload.colors ?? [];
+    teamView.avatars = payload.avatars ?? null;
     teamView.maxNameChars = payload.maxNameChars ?? 24;
     for (const agent of payload.agents ?? []) {
-      if (agent.name || agent.color) {
-        agentPersonas.set(agent.id, { name: agent.name ?? "", color: agent.color ?? "" });
+      if (agent.name || agent.color || agent.avatar) {
+        agentPersonas.set(agent.id, { name: agent.name ?? "", color: agent.color ?? "", avatar: agent.avatar ?? "" });
       } else {
         agentPersonas.delete(agent.id);
       }
@@ -4942,7 +4944,8 @@ async function saveAgentSettings(formNode) {
   const tone = formNode.querySelector("[name='tone']")?.value ?? "";
   const name = formNode.querySelector("[name='name']")?.value ?? "";
   const color = formNode.querySelector("[name='color']:checked")?.value ?? "";
-  await agentRequest(`/api/agents/${encodeURIComponent(agentId)}/config`, { method: "PUT", body: { instructions, forbiddenTools, heldTools, heldThresholds, tone, name, color } }, `Réglages de l'agent ${formatAgent(agentId)} enregistrés : ils s'appliquent dès sa prochaine mission.`);
+  const avatarId = formNode.querySelector("[name='avatar']:checked")?.value ?? "";
+  await agentRequest(`/api/agents/${encodeURIComponent(agentId)}/config`, { method: "PUT", body: { instructions, forbiddenTools, heldTools, heldThresholds, tone, name, color, avatar: avatarId } }, `Réglages de l'agent ${formatAgent(agentId)} enregistrés : ils s'appliquent dès sa prochaine mission.`);
 }
 
 async function uploadAgentDocument(formNode) {
@@ -5032,6 +5035,12 @@ function agentPersonaFields(agentId, settings) {
             <legend>Couleur</legend>
             <label title="Sa couleur d'origine"><input type="radio" name="color" value="" ${settings.color ? "" : "checked"}><span style="--c:${own}"></span><span class="visually-hidden">Couleur d'origine</span></label>
             ${colors.map((color, index) => `<label title="Couleur ${index + 1}"><input type="radio" name="color" value="${color}" ${settings.color === color ? "checked" : ""}><span style="--c:${color}"></span><span class="visually-hidden">Couleur ${index + 1}</span></label>`).join("")}
+          </fieldset>
+          <fieldset class="agent-avatars" style="--c:${/^#[0-9a-f]{6}$/i.test(settings.color ?? "") ? settings.color : own}">
+            <legend>Avatar</legend>
+            <label title="Ses initiales"><input type="radio" name="avatar" value="" ${isAvatar(settings.avatar) ? "" : "checked"}><span class="avatar lg">${escapeHtml(AGENT_ROSTER.find((entry) => entry.id === agentId)?.initials ?? "Aa")}</span><span class="visually-hidden">Ses initiales</span></label>
+            ${AVATAR_IDS.filter((id) => !teamView.avatars || teamView.avatars.includes(id)).map((id) => `<label title="${escapeHtml(avatarLabel(id))}"><input type="radio" name="avatar" value="${id}" ${settings.avatar === id ? "checked" : ""}><span class="avatar is-drawn lg">${avatarSvg(id)}</span><span class="visually-hidden">${escapeHtml(avatarLabel(id))}</span></label>`).join("")}
+            <small class="muted">Des dessins, pas des photos : l'agent reste présenté comme un agent IA.</small>
           </fieldset>
         </div>`;
 }
@@ -7695,6 +7704,10 @@ function avatar(agentId, size = "") {
   const initials = named ? named[0].toUpperCase() + named.slice(1).toLowerCase() : agent?.initials ?? String(agentId ?? "?").slice(0, 2);
   const title = persona?.name ? `${persona.name} — ${formatJob(agentId)}` : formatAgent(agentId);
   const color = /^#[0-9a-f]{6}$/i.test(persona?.color ?? "") ? persona.color : agent?.color ?? "#6b756f";
+  // The drawing the direction chose for it, in place of the initials.
+  if (isAvatar(persona?.avatar)) {
+    return `<span class="avatar is-drawn ${size}" data-avatar="${escapeHtml(String(agentId ?? ""))}" style="--c:${color}" title="${escapeHtml(title)}" role="img" aria-label="${escapeHtml(title)}">${avatarSvg(persona.avatar)}</span>`;
+  }
   return `<span class="avatar ${size}" data-avatar="${escapeHtml(String(agentId ?? ""))}" style="--c:${color}" title="${escapeHtml(title)}">${escapeHtml(initials)}</span>`;
 }
 

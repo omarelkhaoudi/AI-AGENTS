@@ -28,7 +28,7 @@ import { createSocialService, isSocialReplyApproval } from "../social/social-ser
 import { approvedContent, isDiscountApproval, needsDiscountApproval, requestDiscountApproval } from "../documents/discount-approval.js";
 import { createMemorySocialInbox } from "../agent/social-inbox.js";
 import { createMetaSocialClient, loadMetaSocialConfig } from "../integrations/meta-social.js";
-import { AGENT_COLORS, AgentConfigError, MAX_AGENT_NAME_CHARS, checkAnswer, createMemoryAgentConfig } from "../agent/agent-config.js";
+import { AGENT_AVATARS, AGENT_COLORS, AgentConfigError, MAX_AGENT_NAME_CHARS, checkAnswer, createMemoryAgentConfig } from "../agent/agent-config.js";
 import { AGENT_REQUIRES, TEAM_TEMPLATES, allowedAgents, maxAgents, templateFromEnv } from "../agent/team-templates.js";
 import { MAX_REFERENCE_BYTES, ReferenceReadError, readReferenceFile } from "../agent/reference-reader.js";
 import { ToolExecutionService, ToolExecutionServiceError } from "../tools/execution-service.js";
@@ -155,6 +155,7 @@ const FRONTEND_ASSETS = Object.freeze({
   "/app/shell.js": { file: "shell.js", type: "text/javascript; charset=utf-8" },
   "/app/charts.js": { file: "charts.js", type: "text/javascript; charset=utf-8" },
   "/app/welcome.js": { file: "welcome.js", type: "text/javascript; charset=utf-8" },
+  "/app/avatars.js": { file: "avatars.js", type: "text/javascript; charset=utf-8" },
   "/suivi/": { file: "suivi.html", type: "text/html; charset=utf-8" },
   "/app/suivi.js": { file: "suivi.js", type: "text/javascript; charset=utf-8" }
 });
@@ -1587,6 +1588,7 @@ export function buildApi({
     app.get("/app/shell.js", async (_request, reply) => serveFrontendAsset(reply, "/app/shell.js"));
     app.get("/app/charts.js", async (_request, reply) => serveFrontendAsset(reply, "/app/charts.js"));
     app.get("/app/welcome.js", async (_request, reply) => serveFrontendAsset(reply, "/app/welcome.js"));
+    app.get("/app/avatars.js", async (_request, reply) => serveFrontendAsset(reply, "/app/avatars.js"));
     // The client's follow-up page. The token in the address is read by the page
     // itself; nothing here tells whether it is valid.
     app.get("/suivi/:token", async (_request, reply) => serveFrontendAsset(clientPageHeaders(reply), "/suivi/"));
@@ -2827,6 +2829,7 @@ export function buildApi({
       agents: await Promise.all(SPECIALIST_IDS.map(agentSettingsOf)),
       team: await teamOverview(),
       colors: AGENT_COLORS,
+      avatars: AGENT_AVATARS,
       maxNameChars: MAX_AGENT_NAME_CHARS,
       canEdit: true
     }));
@@ -2879,9 +2882,10 @@ export function buildApi({
           tone: typeof request.body?.tone === "string" ? request.body.tone : undefined,
           name: typeof request.body?.name === "string" ? request.body.name : undefined,
           color: typeof request.body?.color === "string" ? request.body.color : undefined,
+          avatar: typeof request.body?.avatar === "string" ? request.body.avatar : undefined,
           by: request.principal.userId ?? "direction"
         });
-        await teamFeed.log({ agent: request.params.agent, kind: "equipe", text: "Réglages de l'agent modifiés par la direction (nom, consignes, ton ou outils).", by: request.principal.userId ?? "direction" });
+        await teamFeed.log({ agent: request.params.agent, kind: "equipe", text: "Réglages de l'agent modifiés par la direction (nom, avatar, consignes, ton ou outils).", by: request.principal.userId ?? "direction" });
         return { agent: await agentSettingsOf(request.params.agent) };
       } catch (error) {
         return sendAgentConfigError(reply, error);

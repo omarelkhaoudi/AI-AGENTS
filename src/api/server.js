@@ -62,6 +62,7 @@ import { StockBookError, createMemoryStockBook, stockFacts } from "../agent/stoc
 import { PRIVACY_REQUEST_KINDS, PrivacyBookError, createMemoryPrivacyBook, processingRegister } from "../agent/privacy-book.js";
 import { REPORT_KINDS, ReportError, composeReport, createMemoryReportBook, reportDue, reportPeriod } from "../agent/periodic-reports.js";
 import { activityModule, composeDayBrief } from "../agent/day-brief.js";
+import { composeDemoAnswer } from "../agent/demo-answers.js";
 import { BUDGET_CATEGORIES, BudgetBookError, budgetFacts, budgetStatus, createMemoryBudgetBook } from "../agent/budget-book.js";
 import { QUALITY_GRID_MODELS, QualityError, createMemoryQualityGridBook } from "../agent/quality-control.js";
 import { BRAND_FORMATS, BrandKitError, MAX_BRAND_IMAGES, createMemoryBrandKitBook } from "../company/brand-kit.js";
@@ -157,6 +158,7 @@ const FRONTEND_ASSETS = Object.freeze({
   "/app/charts.js": { file: "charts.js", type: "text/javascript; charset=utf-8" },
   "/app/welcome.js": { file: "welcome.js", type: "text/javascript; charset=utf-8" },
   "/app/avatars.js": { file: "avatars.js", type: "text/javascript; charset=utf-8" },
+  "/app/demo-tour.js": { file: "demo-tour.js", type: "text/javascript; charset=utf-8" },
   "/suivi/": { file: "suivi.html", type: "text/html; charset=utf-8" },
   "/app/suivi.js": { file: "suivi.js", type: "text/javascript; charset=utf-8" }
 });
@@ -271,6 +273,12 @@ export function buildApi({
   // Suspended for an unpaid subscription (HKIDS_SUSPENDED=on, set by
   // scripts/tenant.sh suspend): the cockpit is read only.
   suspended = String(process.env.HKIDS_SUSPENDED ?? "").trim().toLowerCase() === "on",
+  // The public demonstration (demo/public-demo.js): anyone enters without an
+  // account, as the direction of an invented company, and changes nothing.
+  // { sealed(), visitor(), signupUrl }: sealed() is false while the company is
+  // being filled through these same routes, true once visitors are let in;
+  // visitor() gives the session they all share. Null: an ordinary cockpit.
+  publicDemo = null,
   // The client companies' subscriptions, kept by the company selling the
   // cockpit (data/abonnements.json for the server process). Only an instance
   // with no plan of its own sells it: H-KIDS.
@@ -1150,8 +1158,11 @@ export function buildApi({
   app.register(rateLimit, {
     global: false,
     max: (request) => rateLimitForRoute(securityConfig, request).max,
+    // The demonstration is filled through its own routes before it opens:
+    // those gestures are not a visitor's and are not counted as one's.
+    ...(publicDemo ? { allowList: () => !publicDemo.sealed() } : {}),
     timeWindow: securityConfig.rateLimits.read.timeWindow,
-    keyGenerator: rateLimitKey,
+    keyGenerator: publicDemo ? (request) => `peer:${request.ip}:${rateLimitBucket(request)}` : rateLimitKey,
     onExceeded: async (request, key) => {
       // One audit row per key and per window: auditing every rejected request
       // would turn the limiter itself into an amplification vector.
@@ -1223,6 +1234,14 @@ export function buildApi({
     return currencyText(payload);
   });
 
+  // The demonstration shows an invented company: no search engine lists it.
+  if (publicDemo) {
+    app.addHook("onSend", async (_request, reply, payload) => {
+      reply.header("X-Robots-Tag", "noindex, nofollow");
+      return payload;
+    });
+  }
+
   // Authentication and authorization hooks are added after the limiter has
   // loaded, so the limiter runs first and caps anonymous traffic before any
   // credential lookup happens.
@@ -1232,6 +1251,24 @@ export function buildApi({
     // limiter is a global hook placed BEFORE authentication: an anonymous
     // flood is capped without ever reaching a credential lookup.
     app.addHook("onRequest", app.rateLimit());
+
+    // The public demonstration is read, never written: whatever would change
+    // something is refused before anything else looks at it, the sign-in
+    // included, so that no visitor leaves a word the next one would read. Its
+    // conversation is the one exception: answered from the books, kept nowhere.
+    if (publicDemo) {
+      app.addHook("onRequest", async (request, reply) => {
+        if (!publicDemo.sealed()) {
+          return;
+        }
+        // A HEAD runs the reading's handler: it is closed where the reading is.
+        const method = request.method === "HEAD" ? "GET" : request.method;
+        const route = `${method} ${routeIdentifier(request)}`;
+        if (DEMO_CLOSED_ROUTES.has(route) || (!["GET", "OPTIONS"].includes(method) && !DEMO_OPEN_ROUTES.has(route))) {
+          return reply.code(403).send({ error: DEMO_READ_ONLY_MESSAGE, details: { code: "DEMO_READ_ONLY" } });
+        }
+      });
+    }
 
     // C2 - Authentication. Deny by default: every /api route requires a valid
     // bearer token unless it is explicitly listed as public.
@@ -1384,6 +1421,20 @@ export function buildApi({
         } catch (error) {
           return reply.code(500).send(createErrorResponse("Demo session provisioning failed.", error));
         }
+      });
+    }
+
+    // The public demonstration's way in: the one session every visitor shares,
+    // handed to whoever asks. It reads and never writes (the seal above), so
+    // it is no secret; the development demo mode, which hands out a session
+    // that writes, stays refused in production (security-config.js).
+    if (publicDemo && !securityConfig.demoModeEnabled) {
+      app.get("/api/auth/demo-session", async (_request, reply) => {
+        const visitor = publicDemo.sealed() ? publicDemo.visitor() : null;
+        if (!visitor) {
+          return reply.code(503).header("Retry-After", "5").send({ error: "La démonstration se prépare. Réessayez dans un instant.", details: { code: "DEMO_NOT_READY" } });
+        }
+        return { token: visitor.token, user: visitor.user };
       });
     }
 
@@ -1642,6 +1693,7 @@ export function buildApi({
     app.get("/app/charts.js", async (_request, reply) => serveFrontendAsset(reply, "/app/charts.js"));
     app.get("/app/welcome.js", async (_request, reply) => serveFrontendAsset(reply, "/app/welcome.js"));
     app.get("/app/avatars.js", async (_request, reply) => serveFrontendAsset(reply, "/app/avatars.js"));
+    app.get("/app/demo-tour.js", async (_request, reply) => serveFrontendAsset(reply, "/app/demo-tour.js"));
     // The client's follow-up page. The token in the address is read by the page
     // itself; nothing here tells whether it is valid.
     app.get("/suivi/:token", async (_request, reply) => serveFrontendAsset(clientPageHeaders(reply), "/suivi/"));
@@ -2003,6 +2055,9 @@ export function buildApi({
       paymentPlans: COMPANY.paymentPlans ? COMPANY.paymentPlans.map((plan) => ({ id: plan.id, label: plan.label, standard: plan.standard })) : null,
       plan: subscription ? { ...subscription, usersUsed: typeof repository.countSignInUsers === "function" ? await repository.countSignInUsers() : null, storage: await storage.usage() } : null,
       suspended,
+      // The public demonstration: the page says so and offers the way to an
+      // account of one's own.
+      publicDemo: publicDemo ? { signupUrl: publicDemo.signupUrl ?? null } : null,
       // This cockpit sells the subscriptions, and this person is its direction
       // (the « Abonnements » view).
       saas: sellsSubscriptions && seesConfidential(request)
@@ -2041,9 +2096,9 @@ export function buildApi({
     });
 
     app.get("/api/agent/status", readRouteOptions(), async () => ({
-      configured: agent.isConfigured(),
-      model: agent.model,
-      voice: Boolean(voiceTranscriber)
+      configured: publicDemo ? true : agent.isConfigured(),
+      model: publicDemo ? null : agent.model,
+      voice: publicDemo ? false : Boolean(voiceTranscriber)
     }));
 
     // The Briefing's microphone: what was said comes back as text, which the
@@ -4722,7 +4777,18 @@ export function buildApi({
       return reply.code(200).send({ ok: true });
     });
 
-    app.post("/api/agent/chat", { ...writeRouteOptions(), bodyLimit: Math.max(securityConfig.bodyLimitBytes, CHAT_BODY_LIMIT_BYTES) }, async (request, reply) => {
+    app.post("/api/agent/chat", { ...writeRouteOptions(), bodyLimit: publicDemo ? DEMO_CHAT_BODY_LIMIT_BYTES : Math.max(securityConfig.bodyLimitBytes, CHAT_BODY_LIMIT_BYTES) }, async (request, reply) => {
+      // In the public demonstration no model is asked and nothing is kept:
+      // the message chooses a subject, the answer is read from the books
+      // (demo-answers.js). Photos and files are not looked at.
+      if (publicDemo) {
+        try {
+          const message = typeof request.body?.message === "string" ? request.body.message.slice(0, 2000) : "";
+          return reply.code(200).send({ reply: composeDemoAnswer({ message, brief: await readDayBrief(request), company: COMPANY.shortName || COMPANY.name }), conversationId: null, agent: { id: "director" }, demo: true });
+        } catch (error) {
+          return sendDomainError(reply, "Le Gérant n'a pas pu répondre.", error);
+        }
+      }
       try {
         return reply.code(200).send(await agent.chat({
           message: request.body?.message,
@@ -5079,6 +5145,16 @@ const PUBLIC_API_ROUTES = Object.freeze([
   "/api/public/suivi/:token/documents/delivery_note/:number/signature",
   "/api/public/suivi/:token/documents/delivery_note/:number/signed"
 ]);
+
+// The public demonstration (buildApi's publicDemo): the one request that is
+// not a reading and is answered all the same, and the readings it refuses —
+// the company's whole data in a ZIP and the accounting pack, heavy to build
+// for anyone who asks, and the audit log, which is nobody's to read there.
+const DEMO_OPEN_ROUTES = new Set(["POST /api/agent/chat"]);
+const DEMO_CLOSED_ROUTES = new Set(["GET /api/company/export", "GET /api/accounting/pack", "GET /api/audit"]);
+export const DEMO_READ_ONLY_MESSAGE = "Démonstration : cette action n'est pas enregistrée. Créez votre entreprise pour l'essayer avec vos propres données.";
+// A question, not a file: the demonstration's conversation takes text only.
+const DEMO_CHAT_BODY_LIMIT_BYTES = 16 * 1024;
 
 // A client page and what it loads: never cached, never indexed, and its address
 // (which carries the token) never sent on to another site.

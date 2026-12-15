@@ -109,6 +109,8 @@ services:
       # their state (platform/billing.js); the same in deploy/.env, which the
       # cockpit reads too. Empty: no billing link.
       PLATFORM_BILLING_KEY: ${PLATFORM_BILLING_KEY:-}
+      # Where « Voir la démonstration » leads: the demo service below.
+      PLATFORM_DEMO_URL: https://demo.${PORTAL_DOMAIN}
       # The mail server the portal sends from (confirmation, new password,
       # invitations), its own and not the cockpit's SMTP_*: PORTAL_SMTP_* in
       # deploy/.env. Without PORTAL_SMTP_HOST, the e-mails go to its test inbox.
@@ -127,6 +129,31 @@ services:
       - platform
       - edge
 
+  demo:
+    # The public demonstration (src/demo-server.js): the cockpit of an invented
+    # company, open to anyone without an account, read only. The same image,
+    # and nothing else: no database, no volume, no key — like the portal it
+    # never reads deploy/.env. What it shows is built in memory when it starts
+    # (a dozen seconds) and again every night.
+    image: deploy-app:latest
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_started
+    command: ["node", "src/demo-server.js"]
+    environment:
+      NODE_ENV: production
+      TRUST_PROXY: "true"
+      HOST: 0.0.0.0
+      DEMO_PORT: "3200"
+      DEMO_SIGNUP_URL: "https://${PORTAL_DOMAIN}/#/inscription"
+    # It holds one company in memory, two while the night's one is built.
+    mem_limit: 768m
+    # Caddy reaches it; it reaches no database.
+    networks:
+      - edge
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -138,6 +165,8 @@ services:
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN in deploy/.env}
       PORTAL_DOMAIN: ${PORTAL_DOMAIN:?set PORTAL_DOMAIN in deploy/.env}
+      # The public demonstration's address, under the portal's domain.
+      DEMO_DOMAIN: demo.${PORTAL_DOMAIN}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       # One file per client company (scripts/tenant.sh).

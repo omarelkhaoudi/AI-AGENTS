@@ -1063,6 +1063,16 @@ async function start() {
   if (config) {
     fillChoices(config);
   }
+  // The public demonstration, when the platform has one: « Voir la
+  // démonstration » opens it, beside this page; without one, the link keeps
+  // showing the page's own examples.
+  if (typeof config?.demoUrl === "string" && /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(config.demoUrl)) {
+    for (const link of document.querySelectorAll("[data-demo-link]")) {
+      link.href = config.demoUrl;
+      link.target = "_blank";
+      link.rel = "noopener";
+    }
+  }
   if (config?.minPasswordLength) {
     minPasswordLength = config.minPasswordLength;
     for (const hint of document.querySelectorAll("[data-password-hint]")) {

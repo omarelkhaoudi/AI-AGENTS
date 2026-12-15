@@ -23,6 +23,7 @@
     "archive:shortcut": "node scripts/create-desktop-shortcut.mjs",
     "data:ingest": "node scripts/ingest-business-data.mjs",
     "data:import-hkids": "node scripts/import-hkids-workbook.mjs",
+    "demo:start": "node src/demo-server.js",
     "platform:start": "node src/platform-server.js",
     "platform:emails": "node scripts/platform-emails.mjs",
     "platform:company": "node scripts/platform-company.mjs",

@@ -85,8 +85,12 @@ export function buildPlatform({
   adminEmails = [],
   // The key H-KIDS' cockpit, which invoices the subscriptions, gives to read
   // the companies and set their state (PLATFORM_BILLING_KEY); null: closed.
-  billingKey = null
+  billingKey = null,
+  // The public demonstration's address (PLATFORM_DEMO_URL): « Voir la
+  // démonstration » leads there. Null: the page shows its own examples.
+  demoUrl = null
 }) {
+  const demoAddress = typeof demoUrl === "string" && /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(demoUrl.trim()) ? demoUrl.trim() : null;
   const accounts = createAccountService({ store, mailer, clock, baseUrl });
   const companies = createCompanyService({ store, clock });
   // A notice signed for that company and person, posted to its cockpit: true
@@ -302,7 +306,7 @@ export function buildPlatform({
     app.post("/api/invitations/preview", async (request) => ({ invitation: await members.preview(body(request)) }));
     app.post("/api/invitations/accept", async (request) => ({ joined: await members.accept(await signedIn(request), body(request)) }));
 
-    app.get("/api/config", async () => ({ minPasswordLength: accounts.minPasswordLength, mail: mailer.mode, ...(await companies.choices()) }));
+    app.get("/api/config", async () => ({ minPasswordLength: accounts.minPasswordLength, mail: mailer.mode, demoUrl: demoAddress, ...(await companies.choices()) }));
   });
 
   return app;

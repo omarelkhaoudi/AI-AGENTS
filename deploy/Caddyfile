@@ -40,6 +40,25 @@ import /etc/caddy/tenants/*.caddy
 	}
 }
 
+# The public demonstration (src/demo-server.js): an invented company, read
+# only, open to anyone. Nothing is uploaded there: the requests stay small.
+{$DEMO_DOMAIN:demo.localhost} {
+	encode zstd gzip
+	request_body {
+		max_size 1MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+	reverse_proxy demo:3200 {
+		lb_try_duration 30s
+	}
+}
+
 {$DOMAIN} {
 	import cockpit
 	reverse_proxy app:3000 {

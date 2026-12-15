@@ -2,6 +2,7 @@ import { interfaceLanguage, viewLabel, viewTitle } from "./interface-language.js
 import { initShell } from "./shell.js";
 import { createDashboard, monthSeries, sparklinePath } from "./charts.js";
 import { AVATAR_IDS, avatarLabel, avatarSvg, isAvatar } from "./avatars.js";
+import { safeSignupUrl, tourStep } from "./demo-tour.js";
 import { answerText, answered as welcomeAnswered, conversationProgress, conversationQuestions, nextQuestion, openQuestions, openingLines, proposalFor } from "./welcome.js";
 
 const state = {
@@ -759,6 +760,11 @@ globalThis.fetch = async (input, init) => {
   const sentToken = Boolean(init?.headers?.authorization);
   if (response.status === 401 && sentToken && apiToken) {
     forgetSession();
+    // The demonstration is built again each night: the visit goes on with the
+    // new one, without a sign-in nobody could fill.
+    if (publicDemo && reenterDemo()) {
+      return response;
+    }
     askLogin().then(showSession);
   }
   return response;
@@ -8942,6 +8948,7 @@ async function applyCompanyPaymentPlans() {
     document.querySelector("#saas-nav").hidden = !sells;
     document.querySelector("#saas-sheet").hidden = !sells;
     document.querySelector("#suspended-banner").hidden = company.suspended !== true;
+    applyPublicDemo(company.publicDemo ?? null);
     if (sells) {
       refreshSaas();
     }
@@ -8961,6 +8968,85 @@ async function applyCompanyPaymentPlans() {
     // The page's own options stay.
   }
 }
+
+// --- Public demonstration ------------------------------------------------------
+// The cockpit of an invented company, open to anyone and read only (the server
+// says so with the company, and refuses every change itself). The page tells
+// it in a banner, hides the session box — there is no account to manage — and
+// offers a short visit of the views (demo-tour.js).
+let publicDemo = null;
+const DEMO_TOUR_SEEN_KEY = "le-gerant-demo-visite";
+const DEMO_REENTRY_KEY = "le-gerant-demo-retour";
+const demoTour = { index: 0, signup: null };
+
+function applyPublicDemo(demo) {
+  publicDemo = demo && typeof demo === "object" ? demo : null;
+  document.querySelector("#demo-banner").hidden = publicDemo === null;
+  if (!publicDemo) {
+    return;
+  }
+  document.querySelector("#session-box").hidden = true;
+  voicePlaceholder.title = "Dans votre espace, vous pouvez aussi dicter votre demande.";
+  demoTour.signup = safeSignupUrl(publicDemo.signupUrl);
+  const banner = document.querySelector("#demo-signup");
+  banner.hidden = demoTour.signup === null;
+  banner.href = demoTour.signup ?? "#";
+  document.querySelector("#demo-tour-signup").href = demoTour.signup ?? "#";
+  // The visit opens by itself the first time; the banner brings it back.
+  let seen = false;
+  try {
+    seen = globalThis.localStorage?.getItem(DEMO_TOUR_SEEN_KEY) === "1";
+  } catch {
+    // Private browsing: the visit is offered again, which harms nothing.
+  }
+  if (!seen) {
+    showDemoTour(0);
+  }
+}
+
+function showDemoTour(index) {
+  const step = tourStep(index);
+  demoTour.index = step.index;
+  showView(step.view);
+  document.querySelector("#demo-tour-count").textContent = `Visite guidée · ${step.index + 1} / ${step.count}`;
+  document.querySelector("#demo-tour-title").textContent = step.title;
+  document.querySelector("#demo-tour-text").textContent = step.text;
+  document.querySelector("#demo-tour-back").hidden = step.first;
+  document.querySelector("#demo-tour-next").textContent = step.last ? "Terminer" : "Suivant";
+  document.querySelector("#demo-tour-signup").hidden = !step.last || demoTour.signup === null;
+  document.querySelector("#demo-tour").hidden = false;
+}
+
+function closeDemoTour() {
+  document.querySelector("#demo-tour").hidden = true;
+  try {
+    globalThis.localStorage?.setItem(DEMO_TOUR_SEEN_KEY, "1");
+  } catch {
+    // Private browsing: nothing to remember.
+  }
+}
+
+// The session of the demonstration ended (it was built again): the page is
+// loaded anew and enters the new one by itself. Once a minute at most, so that
+// a demonstration that would refuse its own session cannot turn the page in a loop.
+function reenterDemo() {
+  try {
+    const last = Number(globalThis.sessionStorage?.getItem(DEMO_REENTRY_KEY) ?? 0);
+    if (Date.now() - last < 60_000) {
+      return false;
+    }
+    globalThis.sessionStorage?.setItem(DEMO_REENTRY_KEY, String(Date.now()));
+  } catch {
+    return false;
+  }
+  globalThis.location?.reload?.();
+  return true;
+}
+
+document.querySelector("#demo-tour-open").addEventListener("click", () => showDemoTour(0));
+document.querySelector("#demo-tour-close").addEventListener("click", closeDemoTour);
+document.querySelector("#demo-tour-back").addEventListener("click", () => showDemoTour(demoTour.index - 1));
+document.querySelector("#demo-tour-next").addEventListener("click", () => (tourStep(demoTour.index).last ? closeDemoTour() : showDemoTour(demoTour.index + 1)));
 
 // --- Rapports de la direction (Briefing view) -------------------------------
 // The reports sent each working morning, each Monday and each first working

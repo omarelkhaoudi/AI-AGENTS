@@ -20,6 +20,8 @@ import { generatePortalKeys, privateKeyFrom, publicBase64Of } from "./security/p
 //                     key is drawn at each start, good for trying it out only
 // SMTP_*              its mail server; without it the e-mails go to the test
 //                     inbox (npm run platform:emails)
+// PLATFORM_DEMO_URL   the public demonstration's address (src/demo-server.js):
+//                     « Voir la démonstration » leads there
 loadDotEnvIfPresent();
 
 const port = Number.parseInt(process.env.PLATFORM_PORT ?? "3100", 10);
@@ -48,6 +50,7 @@ const app = buildPlatform({
   trustProxy: process.env.TRUST_PROXY === "true",
   adminEmails: adminEmailsFrom(process.env.PLATFORM_ADMIN_EMAILS),
   billingKey: process.env.PLATFORM_BILLING_KEY?.trim() || null,
+  demoUrl: process.env.PLATFORM_DEMO_URL?.trim() || null,
   logger: process.env.NODE_ENV === "production"
 });
 

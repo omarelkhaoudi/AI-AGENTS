@@ -53,9 +53,9 @@ export const LANGUAGES = Object.freeze({ fr: "Français", ar: "العربية", 
 // A person creates a few companies on their own; more is a conversation.
 export const MAX_COMPANIES_CREATED = 5;
 // The addresses a created company never takes: the pilot, the platform's own,
-// the test company. A created company's address stays within the 30 letters a
+// the test company, the public demonstration. A created company's address stays within the 30 letters a
 // cockpit takes (scripts/tenant.sh), its suffix (-2, -3…) included.
-export const RESERVED_SLUGS = Object.freeze(["hkids", "portail", "recette", "www", "admin", "api", "app", "support"]);
+export const RESERVED_SLUGS = Object.freeze(["hkids", "portail", "recette", "www", "admin", "api", "app", "support", "demo"]);
 const CREATED_SLUG_LENGTH = 27;
 const MAX_NAME = 160;
 

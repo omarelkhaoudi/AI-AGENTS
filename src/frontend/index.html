@@ -281,6 +281,15 @@
           <strong>Cockpit en lecture seule.</strong> L'abonnement est suspendu : vous consultez et exportez tout, mais rien ne peut être modifié. Contactez votre fournisseur pour le réactiver.
         </p>
 
+        <!-- The public demonstration: an invented company, open to anyone, read only. -->
+        <div id="demo-banner" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-2xl border border-brand/25 bg-brand-soft px-4 py-3 text-sm" role="status" hidden>
+          <p class="min-w-0 flex-1 basis-72 text-ink"><strong>Démonstration.</strong> Vous visitez le cockpit d'une société fictive : explorez librement, rien de ce que vous faites n'est enregistré.<span class="mt-1 block text-[13px] text-muted">Société, clients, fournisseurs et montants fictifs : toute ressemblance avec une entreprise ou une personne existante serait fortuite.</span></p>
+          <span class="flex flex-wrap items-center gap-2">
+            <button type="button" class="secondary" id="demo-tour-open">Visite guidée</button>
+            <a id="demo-signup" data-demo-signup class="inline-flex min-h-9 items-center justify-center rounded-xl bg-brand px-3.5 text-[13.5px] font-semibold text-brand-ink no-underline hover:bg-brand-2" href="#" rel="noopener" hidden>Créer mon entreprise</a>
+          </span>
+        </div>
+
         <!-- Briefing: a conversation with the Director (or an agent), the day at a glance beside it. -->
         <section class="view flex animate-rise flex-col gap-6 [&>*]:min-w-0" data-view-panel="director" aria-label="Briefing">
           <div id="onboarding-banner" hidden></div>
@@ -1421,6 +1430,21 @@
     </dialog>
 
     <!-- Le Gérant from every view: the button opens his conversation beside the page one is on. -->
+    <!-- The demonstration's guided visit: one card per step, each opening its view. -->
+    <aside id="demo-tour" class="fixed inset-x-0 bottom-[calc(152px+env(safe-area-inset-bottom))] z-40 mx-auto flex w-[min(27rem,calc(100vw-1.5rem))] flex-col gap-2 rounded-3xl border border-line-strong bg-surface p-5 shadow-float md:bottom-6" role="dialog" aria-labelledby="demo-tour-title" hidden>
+      <p id="demo-tour-count" class="text-[12px] font-semibold tracking-[0.06em] text-brand uppercase"></p>
+      <h2 id="demo-tour-title" class="font-display text-[19px] leading-tight font-bold tracking-[-0.01em] text-ink"></h2>
+      <p id="demo-tour-text" class="text-[14px] leading-relaxed text-ink-2"></p>
+      <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <button type="button" class="link-button" id="demo-tour-close">Quitter la visite</button>
+        <span class="flex flex-wrap items-center gap-2">
+          <button type="button" class="secondary" id="demo-tour-back">Précédent</button>
+          <a id="demo-tour-signup" data-demo-signup class="inline-flex min-h-9 items-center justify-center rounded-xl border border-brand px-3.5 text-[13.5px] font-semibold text-brand no-underline hover:bg-brand-soft" href="#" rel="noopener" hidden>Créer mon entreprise</a>
+          <button type="button" class="primary" id="demo-tour-next">Suivant</button>
+        </span>
+      </div>
+    </aside>
+
     <button type="button" id="gerant-open" class="gerant-fab" aria-controls="gerant-panel" aria-expanded="false" title="Écrire au Gérant (touche /)">
       <span class="avatar" data-avatar="director" style="--c:#1f4fff" aria-hidden="true">Gé</span>
       <span class="gerant-fab-label">Le Gérant</span>

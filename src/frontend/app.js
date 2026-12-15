@@ -415,6 +415,11 @@ const VIEW_MODULES = Object.freeze({
   company: "parametres", documents: "ventes", quotes: "ventes", file: "ventes"
 });
 let sessionRights = null;
+// The view on screen, and the first name the brief greets.
+let shownView = "director";
+let sessionFirstName = "";
+// A view the person's role does not open is not offered.
+const canOpenView = (view) => !sessionRights || !VIEW_MODULES[view] || (sessionRights.modules?.[VIEW_MODULES[view]] ?? []).includes("consulter");
 
 // A person who came by the portal sees only the views their company role
 // opens; the server refuses the others anyway.
@@ -478,6 +483,7 @@ function showSession({ user, demo, portalUrl, rights, language }) {
   // The names and colours the direction gave its agents.
   loadAgentPersonas();
   const name = user?.name ?? "";
+  sessionFirstName = /^[\p{L}'-]+$/u.test(name.trim().split(/\s+/)[0] ?? "") ? name.trim().split(/\s+/)[0] : "";
   document.querySelector("#session-name").textContent = name;
   document.querySelector("#session-avatar").textContent = initials(name);
   document.querySelector("#session-box").hidden = demo === true;
@@ -1399,8 +1405,7 @@ function updateOverview(part) {
     }
   ];
   // A card opens its view: one the person's role does not open is not shown.
-  const open = (view) => !sessionRights || !VIEW_MODULES[view] || (sessionRights.modules?.[VIEW_MODULES[view]] ?? []).includes("consulter");
-  overviewGrid.innerHTML = tiles.filter((tile) => open(tile.view)).map((tile) => `
+  overviewGrid.innerHTML = tiles.filter((tile) => canOpenView(tile.view)).map((tile) => `
     <button type="button" class="overview-tile" data-tone="${tile.tone}" data-goto="${tile.view}" ${tile.filter ? `data-filter="${tile.filter}"` : ""} ${tile.value === null || tile.value === undefined ? `data-loading="true" aria-busy="true"` : ""}>
       <span class="overview-icon">${icon(tile.icon)}</span>
       <span class="overview-label">${escapeHtml(tile.label)}</span>
@@ -1409,7 +1414,192 @@ function updateOverview(part) {
       ${tile.spark ?? ""}
     </button>
   `).join("");
+  // What the tiles read has moved: the day's brief follows.
+  touchBrief();
 }
+
+// --- The day's brief ------------------------------------------------------------
+// Under the figures, what Le Gérant reads in the books today (agent/day-brief.js,
+// GET /api/director/brief): his words, the figures the tiles do not carry, what
+// to do first, then the decisions waiting, the delays, the alerts, what he
+// recommends and what the team did. A line opens the view it is checked in;
+// one that carries a request writes it to Le Gérant, who is not asked anything
+// to compose the brief.
+const dayBrief = document.querySelector("#day-brief");
+const dayBriefBody = document.querySelector("#day-brief-body");
+const dayBriefMeta = document.querySelector("#day-brief-meta");
+const dayBriefRefresh = document.querySelector("#day-brief-refresh");
+const BRIEF_TABS = Object.freeze([
+  { id: "decisions", label: "À valider", icon: "shield", empty: "Rien n'attend votre accord." },
+  { id: "delays", label: "Retards", icon: "clock", empty: "Aucun retard : tout est dans les temps." },
+  { id: "alerts", label: "Alertes", icon: "alert", empty: "Aucune alerte ouverte.", more: "improvement" },
+  { id: "advice", label: "Recommandations", icon: "bulb", empty: "Rien à recommander pour l'instant." },
+  { id: "done", label: "Réalisé", icon: "check-circle", empty: "Rien de noté par l'équipe depuis hier.", more: "team" }
+]);
+const BRIEF_FIGURE_ICONS = Object.freeze({ "a-encaisser": "coins", "a-facturer": "receipt", "devis-ouverts": "file-pen", livraisons: "truck" });
+const briefView = { data: null, at: null, tab: null, stale: false, timer: 0 };
+
+function briefLine(entry, mark) {
+  const text = `<span class="brief-text"><strong>${entry.tone === "danger" ? '<span class="visually-hidden">Urgent : </span>' : ""}${escapeHtml(entry.title)}</strong>${entry.detail ? `<small>${escapeHtml(entry.detail)}</small>` : ""}</span>`;
+  const body = `${mark}${text}${entry.agent ? avatar(entry.agent) : ""}`;
+  const main = entry.view && canOpenView(entry.view)
+    ? `<button type="button" class="brief-open" data-brief-view="${escapeHtml(entry.view)}"${entry.filter ? ` data-brief-filter="${escapeHtml(entry.filter)}"` : ""} title="Ouvrir : ${escapeHtml(COCKPIT_VIEWS[entry.view] ?? entry.view)}">${body}${icon("chevron")}</button>`
+    : `<div class="brief-open">${body}</div>`;
+  const ask = entry.prompt ? `<button type="button" class="brief-ask" data-brief-prompt="${escapeHtml(entry.prompt)}" title="Écrire cette demande au Gérant : vous la relisez avant de l'envoyer">${icon("sparkles")}<span>Demander</span></button>` : "";
+  return `<li class="brief-line" data-tone="${escapeHtml(entry.tone)}">${main}${ask}</li>`;
+}
+
+// What the team did: who, what, when.
+function briefDone(entry) {
+  const kind = ACTIVITY_LABELS[entry.kind] ?? String(entry.kind ?? "").replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase());
+  const meta = [entry.agent ? formatAgent(entry.agent) : "", kind, formatStamp(entry.at)].filter(Boolean).join(" · ");
+  return `<li class="brief-line is-done" data-tone="good"><div class="brief-open">${entry.agent ? avatar(entry.agent) : `<span class="brief-mark" aria-hidden="true">${icon("check")}</span>`}<span class="brief-text"><strong>${escapeHtml(entry.title)}</strong><small>${escapeHtml(meta)}</small></span></div></li>`;
+}
+
+function renderBrief() {
+  const brief = briefView.data;
+  const nothing = !brief || (brief.summary.length === 0 && brief.figures.length === 0 && Object.values(brief.counts).every((count) => count === 0));
+  dayBrief.hidden = nothing;
+  if (nothing) {
+    dayBriefBody.innerHTML = "";
+    return;
+  }
+  const hour = new Date().getHours();
+  const hello = `${hour < 5 || hour >= 18 ? "Bonsoir" : "Bonjour"}${sessionFirstName ? ` ${sessionFirstName}` : ""}.`;
+  const [lead = "", ...rest] = brief.summary;
+  const tab = BRIEF_TABS.find((entry) => entry.id === briefView.tab) ?? BRIEF_TABS.find((entry) => brief.counts[entry.id] > 0) ?? BRIEF_TABS[0];
+  const lines = brief[tab.id] ?? [];
+  const total = brief.counts[tab.id] ?? lines.length;
+  const more = tab.more && canOpenView(tab.more) ? `<button type="button" class="link-button" data-brief-view="${tab.more}">Tout voir dans ${escapeHtml(COCKPIT_VIEWS[tab.more])}</button>` : "";
+  const mark = `<span class="brief-mark" aria-hidden="true">${icon(tab.icon)}</span>`;
+  dayBriefMeta.textContent = `Par Le Gérant, d'après les livres du cockpit${briefView.at ? ` · à jour à ${new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" }).format(new Date(briefView.at))}` : ""}`;
+  dayBriefBody.innerHTML = `
+    <div class="brief-summary">
+      <p class="brief-lead">${escapeHtml(`${hello} ${lead}`.trim())}</p>
+      ${rest.length > 0 ? `<p>${escapeHtml(rest.join(" "))}</p>` : ""}
+    </div>
+    ${brief.figures.length > 0 ? `<div class="brief-figures">${brief.figures.map((figure) => {
+      const inner = `<span class="brief-figure-label">${icon(BRIEF_FIGURE_ICONS[figure.id] ?? "chart")}${escapeHtml(figure.label)}</span><strong>${escapeHtml(figure.value)}</strong><small>${escapeHtml(figure.hint)}</small>`;
+      return canOpenView(figure.view)
+        ? `<button type="button" class="brief-figure" data-tone="${escapeHtml(figure.tone)}" data-brief-view="${escapeHtml(figure.view)}"${figure.filter ? ` data-brief-filter="${escapeHtml(figure.filter)}"` : ""}>${inner}</button>`
+        : `<div class="brief-figure" data-tone="${escapeHtml(figure.tone)}">${inner}</div>`;
+    }).join("")}</div>` : ""}
+    <div class="brief-columns">
+      <section class="brief-block" aria-labelledby="brief-first-title">
+        <h3 id="brief-first-title" class="brief-heading">${icon("target")}À faire en premier${brief.counts.priorities > brief.priorities.length ? `<small>les ${brief.priorities.length} plus pressants sur ${brief.counts.priorities}</small>` : ""}</h3>
+        ${brief.priorities.length > 0
+          ? `<ol class="brief-list">${brief.priorities.map((entry, index) => briefLine(entry, `<span class="brief-rank" aria-hidden="true">${index + 1}</span>`)).join("")}</ol>`
+          : `<p class="brief-clear">${icon("check-circle")}<span><strong>Rien ne presse.</strong> Aucune décision, aucun retard, aucune alerte ne vous attend.</span></p>`}
+      </section>
+      <section class="brief-block" aria-label="Le détail du jour">
+        <div class="brief-tabs" role="tablist" aria-label="Le détail du jour">${BRIEF_TABS.map((entry) => {
+          const count = brief.counts[entry.id] ?? 0;
+          const tone = (brief[entry.id] ?? []).some((item) => item.tone === "danger") ? "danger" : count > 0 && ["decisions", "delays", "alerts"].includes(entry.id) ? "warn" : "";
+          return `<button type="button" role="tab" class="brief-tab" id="brief-tab-${entry.id}" data-brief-tab="${entry.id}" aria-selected="${entry.id === tab.id}" aria-controls="brief-panel" tabindex="${entry.id === tab.id ? 0 : -1}"><span>${escapeHtml(entry.label)}</span><b data-tone="${tone}">${count}</b></button>`;
+        }).join("")}</div>
+        <div class="brief-panel" role="tabpanel" id="brief-panel" aria-labelledby="brief-tab-${tab.id}">
+          ${lines.length > 0
+            ? `<ul class="brief-list">${lines.map((entry) => (tab.id === "done" ? briefDone(entry) : briefLine(entry, mark))).join("")}</ul>`
+            : `<p class="brief-clear">${icon("check-circle")}<span>${escapeHtml(tab.empty)}</span></p>`}
+          ${total > lines.length || (more && lines.length > 0) ? `<p class="brief-more">${total > lines.length ? `<span>${lines.length} affichées sur ${total}</span>` : ""}${more}</p>` : ""}
+        </div>
+      </section>
+    </div>
+  `;
+}
+
+async function refreshBrief() {
+  briefView.stale = false;
+  // The brief is the pilot's: a role that does not open « Pilotage » has none.
+  if (sessionRights && !(sessionRights.modules?.pilotage ?? []).includes("consulter")) {
+    dayBrief.hidden = true;
+    return;
+  }
+  if (!briefView.data) {
+    dayBrief.hidden = false;
+    dayBriefBody.innerHTML = `<div class="brief-loading" aria-busy="true"><span></span><span></span><span></span></div>`;
+  }
+  dayBriefRefresh.dataset.loading = "true";
+  try {
+    const response = await fetch("/api/director/brief", { headers: await authHeaders() });
+    if (response.status === 401 || response.status === 403) {
+      briefView.data = null;
+      dayBrief.hidden = true;
+      return;
+    }
+    if (!response.ok) {
+      throw new Error("Le point du jour n'a pas pu être lu.");
+    }
+    const payload = await response.json();
+    briefView.data = payload.brief ?? null;
+    briefView.at = payload.at ?? new Date().toISOString();
+    renderBrief();
+  } catch {
+    // What was read stays on screen; with nothing read yet, the card says so.
+    if (!briefView.data) {
+      dayBriefBody.innerHTML = `<p class="brief-clear">${icon("alert")}<span>Le point du jour n'a pas pu être lu. <button type="button" class="link-button" data-brief-retry>Réessayer</button></span></p>`;
+    }
+  } finally {
+    delete dayBriefRefresh.dataset.loading;
+  }
+}
+
+// The books moved: the brief is read again — now when the briefing is on
+// screen, when it opens otherwise. Before its first reading there is nothing
+// to follow.
+function touchBrief() {
+  if (!briefView.at) {
+    return;
+  }
+  briefView.stale = true;
+  if (shownView === "director") {
+    clearTimeout(briefView.timer);
+    briefView.timer = setTimeout(() => refreshBrief(), 900);
+    briefView.timer?.unref?.();
+  }
+}
+
+dayBrief.addEventListener("click", (event) => {
+  const tab = event.target.closest?.("[data-brief-tab]");
+  if (tab) {
+    briefView.tab = tab.dataset.briefTab;
+    renderBrief();
+    dayBriefBody.querySelector(`[data-brief-tab="${briefView.tab}"]`)?.focus?.();
+    return;
+  }
+  const ask = event.target.closest?.("[data-brief-prompt]");
+  if (ask) {
+    writeToGerant(ask.dataset.briefPrompt);
+    return;
+  }
+  const open = event.target.closest?.("[data-brief-view]");
+  if (open) {
+    if (open.dataset.briefFilter) {
+      workshopView.filter = open.dataset.briefFilter;
+    }
+    showView(open.dataset.briefView);
+    return;
+  }
+  if (event.target.closest?.("#day-brief-write")) {
+    openGerant();
+    return;
+  }
+  if (event.target.closest?.("#day-brief-refresh, [data-brief-retry]")) {
+    refreshBrief();
+  }
+});
+// The arrows go from one list to the next, as tabs do.
+dayBrief.addEventListener("keydown", (event) => {
+  const tab = event.target.closest?.("[data-brief-tab]");
+  if (!tab || !["ArrowLeft", "ArrowRight"].includes(event.key)) {
+    return;
+  }
+  event.preventDefault();
+  const index = BRIEF_TABS.findIndex((entry) => entry.id === tab.dataset.briefTab);
+  briefView.tab = BRIEF_TABS[(index + (event.key === "ArrowRight" ? 1 : BRIEF_TABS.length - 1)) % BRIEF_TABS.length].id;
+  renderBrief();
+  dayBriefBody.querySelector(`[data-brief-tab="${briefView.tab}"]`)?.focus?.();
+});
 
 // --- Plans view ---------------------------------------------------------------
 const plansList = document.querySelector("#plans-list");
@@ -8323,8 +8513,18 @@ globalThis.addEventListener?.("scroll", () => {
 
 function showView(name) {
   const view = Object.hasOwn(COCKPIT_VIEWS, name ?? "") ? name : "director";
+  shownView = view;
+  // Le Gérant's button rests on the briefing, where his conversation is.
+  gerantButton.hidden = view === "director";
   moreButton.dataset.active = String(SHEET_VIEWS.includes(view));
   toggleMoreSheet(false);
+  if (view === "director") {
+    // The conversation goes back to its place, and the brief follows the books.
+    closeGerant();
+    if (briefView.stale) {
+      refreshBrief();
+    }
+  }
   if (view === "plans") {
     refreshPlans();
   }
@@ -8396,7 +8596,66 @@ document.querySelectorAll("[data-view]").forEach((button) => {
 });
 globalThis.addEventListener?.("hashchange", () => showView(globalThis.location.hash.slice(1)));
 
-// "/" anywhere outside a field jumps to the composer, as in most command bars.
+// --- Le Gérant from every view ---------------------------------------------------
+// The conversation lives on the briefing. From another view its button opens
+// it beside the page one is on: the same conversation, moved into a panel and
+// put back when the panel closes or the briefing opens — one thread, one
+// composer, nothing to keep in step.
+const gerantButton = document.querySelector("#gerant-open");
+const gerantPanel = document.querySelector("#gerant-panel");
+const gerantSlot = document.querySelector("#gerant-slot");
+const conversationSection = document.querySelector(".conversation");
+const briefingGrid = document.querySelector(".briefing-grid");
+const gerantDock = { open: false };
+
+function openGerant() {
+  // On the briefing the conversation is on the page. And without the AI model
+  // the answer is the briefing's own report: it is read there.
+  if (shownView === "director" || !agentState.enabled) {
+    if (shownView !== "director") {
+      showView("director");
+    }
+    messageInput.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    messageInput.focus({ preventScroll: true });
+    return;
+  }
+  if (!gerantDock.open) {
+    gerantSlot.append(conversationSection);
+    gerantPanel.hidden = false;
+    gerantDock.open = true;
+    gerantButton.setAttribute("aria-expanded", "true");
+    document.documentElement.dataset.gerant = "open";
+    // The conversation where it was left: at its last words.
+    agentThread.lastElementChild?.scrollIntoView?.({ block: "end" });
+  }
+  messageInput.focus();
+}
+
+function closeGerant({ refocus = false } = {}) {
+  if (!gerantDock.open) {
+    return;
+  }
+  briefingGrid.insertBefore(conversationSection, briefingGrid.firstElementChild);
+  gerantPanel.hidden = true;
+  gerantDock.open = false;
+  gerantButton.setAttribute("aria-expanded", "false");
+  delete document.documentElement.dataset.gerant;
+  if (refocus) {
+    gerantButton.focus();
+  }
+}
+
+// A request written for Le Gérant: the person reads it, changes it, sends it.
+function writeToGerant(text) {
+  openGerant();
+  messageInput.value = text;
+}
+
+gerantButton.addEventListener("click", () => openGerant());
+document.querySelector("#gerant-close").addEventListener("click", () => closeGerant({ refocus: true }));
+
+// "/" anywhere outside a field writes to Le Gérant, as in most command bars:
+// on the briefing in its composer, elsewhere in the panel beside the page.
 globalThis.addEventListener?.("keydown", (event) => {
   const target = event.target;
   const typing = target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
@@ -8404,10 +8663,12 @@ globalThis.addEventListener?.("keydown", (event) => {
     toggleMoreSheet(false);
     moreButton.focus?.();
   }
+  if (event.key === "Escape" && gerantDock.open && !document.querySelector("dialog[open]")) {
+    closeGerant({ refocus: true });
+  }
   if (event.key === "/" && !typing) {
     event.preventDefault();
-    showView("director");
-    messageInput.focus();
+    openGerant();
   }
 });
 
@@ -8918,6 +9179,7 @@ async function loadPanels() {
   refreshAdmin();
   refreshReports();
   refreshSales();
+  refreshBrief();
   renderHistory();
   // The view the page was opened on, when it is one the lines above do not
   // load: it asked for its lines before the session was known.

@@ -61,6 +61,7 @@ import { COMMERCIAL_RULE_LIMITS, commercialFacts, readCommercialRules } from "..
 import { StockBookError, createMemoryStockBook, stockFacts } from "../agent/stock-book.js";
 import { PRIVACY_REQUEST_KINDS, PrivacyBookError, createMemoryPrivacyBook, processingRegister } from "../agent/privacy-book.js";
 import { REPORT_KINDS, ReportError, composeReport, createMemoryReportBook, reportDue, reportPeriod } from "../agent/periodic-reports.js";
+import { activityModule, composeDayBrief } from "../agent/day-brief.js";
 import { BUDGET_CATEGORIES, BudgetBookError, budgetFacts, budgetStatus, createMemoryBudgetBook } from "../agent/budget-book.js";
 import { QUALITY_GRID_MODELS, QualityError, createMemoryQualityGridBook } from "../agent/quality-control.js";
 import { BRAND_FORMATS, BrandKitError, MAX_BRAND_IMAGES, createMemoryBrandKitBook } from "../company/brand-kit.js";
@@ -712,6 +713,58 @@ export function buildApi({
   const periodicReport = async (kind) => {
     const { holidays, data } = await readReportData();
     return composeReport(kind, reportPeriod(kind, clock(), holidays), data, { today: clock() });
+  };
+  // The day's brief of one person (day-brief.js). A book is read only when the
+  // person's role opens its module; a person held to their own records reads
+  // their own orders and quotes, never the company's figures; the actions the
+  // agents left for validation are the direction's.
+  const readDayBrief = async (request) => {
+    const principal = request.principal;
+    const allowed = await rightsOfPrincipal(principal);
+    const can = (module) => moduleInPlan(module) && (allowed ? allowed.can(module) : true);
+    const own = await ownershipFor(principal);
+    const whole = !own;
+    const direction = seesConfidential(request);
+    const quiet = (promise) => Promise.resolve(promise).catch(() => null);
+    const allOrders = can("atelier") ? await quiet(workshop.book()) : null;
+    if (allOrders) {
+      await quiet(syncAnomalies(allOrders));
+    }
+    const orders = allOrders && own ? allOrders.filter((order) => own.ownOrder(order)) : allOrders;
+    const [approvals, held, entries, pending, issued, salesState, records, overview, activePlans, feed, team, settings, personas] = await Promise.all([
+      can("validations") && whole ? quiet(repository.listPendingApprovals({})) : null,
+      direction && typeof agentSettings.heldActions === "function" ? quiet(agentSettings.heldActions({ status: "en_attente" })) : null,
+      can("finance") && whole ? quiet(cashRecords.entries()) : null,
+      can("finance") && whole ? quiet(cashRecords.pending({ confidential: direction })) : null,
+      can("ventes") ? quiet(hkidsDocuments.listIssued()) : null,
+      can("ventes") ? quiet(followUps.state()) : null,
+      can("pilotage") && whole ? quiet(improvement.state()) : null,
+      can("atelier") && whole ? quiet(stock.overview()) : null,
+      can("pilotage") && whole ? quiet(plans.list({ status: "active" })) : null,
+      can("pilotage") && whole ? quiet(teamFeed.activity({ limit: 120, since: new Date(clock().getTime() - 2 * 86_400_000).toISOString() })) : null,
+      orders && whole ? quiet(hr.state()) : null,
+      orders && whole ? quiet(capacity.state()) : null,
+      typeof agentSettings.personas === "function" ? quiet(agentSettings.personas()) : null
+    ]);
+    const quotes = issued && salesState ? quotePipeline(own ? issued.filter((entry) => own.ownDocument(entry)) : issued, salesState, { today: clock(), days: followUps.days }) : null;
+    const schedule = orders && settings ? workshopSchedule(orders, settings, { today: clock(), holidays: team?.holidays ?? [] }) : null;
+    return composeDayBrief({
+      approvals,
+      held,
+      orders,
+      schedule,
+      entries,
+      pending,
+      pipeline: quotes,
+      anomalies: records?.anomalies ?? null,
+      rules: records?.rules ?? null,
+      stockAlerts: overview ? overview.alerts ?? [] : null,
+      plans: activePlans,
+      activity: feed ? feed.filter((entry) => can(activityModule(entry.kind))) : null
+    }, {
+      today: clock(),
+      agentLabel: (id) => personas?.[id]?.name || (id === "director" ? "Le Gérant" : SPECIALISTS[id]?.label ?? id)
+    });
   };
   const readCapacityFacts = async (orders) => {
     try {
@@ -2014,6 +2067,17 @@ export function buildApi({
         return { text };
       } catch (error) {
         return reply.code(502).send({ error: error.message || "La voix n'a pas pu être transcrite.", details: { code: error.code ?? "TRANSCRIPTION_FAILED" } });
+      }
+    });
+
+    // The day's brief of the briefing: the priorities, the decisions waiting,
+    // the delays, the alerts, the figures, what Le Gérant recommends and what
+    // the team did, from the books the person may read (day-brief.js).
+    app.get("/api/director/brief", readRouteOptions(), async (request, reply) => {
+      try {
+        return { brief: await readDayBrief(request), at: clock().toISOString() };
+      } catch (error) {
+        return sendDomainError(reply, "Day brief unavailable.", error);
       }
     });
 

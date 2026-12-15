@@ -275,7 +275,7 @@
           </div>
         </header>
 
-      <main class="main mx-auto flex w-full max-w-[1400px] min-w-0 flex-1 flex-col gap-6 px-4 pt-5 pb-28 md:px-8 md:pt-7 md:pb-14 [&>*]:min-w-0">
+      <main class="main mx-auto flex w-full max-w-[1400px] min-w-0 flex-1 flex-col gap-6 px-4 pt-5 pb-40 md:px-8 md:pt-7 md:pb-24 [&>*]:min-w-0">
 
         <p id="suspended-banner" class="rounded-2xl border border-line bg-surface px-4 py-3 text-sm" role="status" hidden>
           <strong>Cockpit en lecture seule.</strong> L'abonnement est suspendu : vous consultez et exportez tout, mais rien ne peut être modifié. Contactez votre fournisseur pour le réactiver.
@@ -302,6 +302,21 @@
           <section class="overview" aria-labelledby="overview-title">
             <h2 id="overview-title" class="visually-hidden">Aujourd'hui</h2>
             <div id="overview" class="overview-grid"></div>
+          </section>
+          <!-- The day's brief: what Le Gérant reads in the books today (agent/day-brief.js). Each line opens the view it is checked in. -->
+          <section id="day-brief" class="day-brief" aria-labelledby="day-brief-title" hidden>
+            <header class="day-brief-head">
+              <span class="avatar lg" data-avatar="director" style="--c:#1f4fff" title="Le Gérant">Gé</span>
+              <div class="min-w-0 flex-1">
+                <h2 id="day-brief-title">Le point du jour</h2>
+                <p id="day-brief-meta">Par Le Gérant, d'après les livres du cockpit</p>
+              </div>
+              <button type="button" class="secondary day-brief-write" id="day-brief-write" title="Écrire au Gérant (touche /)"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg><span>Écrire au Gérant</span></button>
+              <button type="button" class="icon-button" id="day-brief-refresh" title="Relire les livres du cockpit">
+                <svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg><span class="visually-hidden">Actualiser le point du jour</span>
+              </button>
+            </header>
+            <div id="day-brief-body" class="day-brief-body"></div>
           </section>
           <div class="briefing-grid grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_372px] 2xl:grid-cols-[minmax(0,1fr)_400px] [&>*]:min-w-0">
             <section class="conversation flex min-w-0 flex-col overflow-hidden rounded-3xl border border-line bg-surface shadow-card" aria-labelledby="conversation-name">
@@ -1405,7 +1420,18 @@
       <div id="security-body" class="mt-4 text-[14.5px]"></div>
     </dialog>
 
-    <div id="toast-region" class="toast-region pointer-events-none fixed inset-x-4 bottom-24 z-50 flex flex-col gap-2.5 md:inset-x-auto md:right-6 md:bottom-6" role="status" aria-live="polite"></div>
+    <!-- Le Gérant from every view: the button opens his conversation beside the page one is on. -->
+    <button type="button" id="gerant-open" class="gerant-fab" aria-controls="gerant-panel" aria-expanded="false" title="Écrire au Gérant (touche /)">
+      <span class="avatar" data-avatar="director" style="--c:#1f4fff" aria-hidden="true">Gé</span>
+      <span class="gerant-fab-label">Le Gérant</span>
+    </button>
+    <aside id="gerant-panel" class="gerant-panel" aria-label="Le Gérant, depuis cette page" hidden>
+      <button type="button" class="icon-close gerant-close" id="gerant-close" title="Fermer (Échap)"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg><span class="visually-hidden">Fermer la conversation avec Le Gérant</span></button>
+      <div id="gerant-slot" class="gerant-slot"></div>
+    </aside>
+
+    <!-- A confirmation shows above Le Gérant's button, never over it. -->
+    <div id="toast-region" class="toast-region pointer-events-none fixed inset-x-4 bottom-[9.5rem] z-50 flex flex-col gap-2.5 md:inset-x-auto md:right-6 md:bottom-[5.5rem]" role="status" aria-live="polite"></div>
     <script type="module" src="/app/app.js"></script>
   </body>
 </html>

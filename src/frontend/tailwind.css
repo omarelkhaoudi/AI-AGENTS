@@ -1353,7 +1353,310 @@
     @apply w-3/4;
   }
 
-  /* ---------- The month in figures (charts.js) ---------- */
+  /* ---------- The day's brief ---------- */
+
+  /* Under the figures: what Le Gérant reads in the books today. His words,
+     the figures the tiles do not carry, what to do first, then the lists the
+     direction asks for. The room counted is the card's own. */
+  .day-brief {
+    @apply overflow-hidden rounded-3xl border border-line bg-surface shadow-card;
+    container-type: inline-size;
+  }
+
+  /* While Le Gérant asks a new company his first questions, its brief waits. */
+  #welcome:not([hidden]) ~ .day-brief {
+    display: none;
+  }
+
+  .day-brief-head {
+    @apply flex items-center gap-3 px-4 pt-4 md:px-6 md:pt-5;
+  }
+
+  .day-brief-head h2 {
+    @apply font-display text-[19px] leading-tight font-bold tracking-[-0.01em];
+  }
+
+  .day-brief-head p {
+    @apply truncate text-[13px] text-muted;
+  }
+
+  /* « Écrire au Gérant »: its words where there is room, its icon on a phone. */
+  .day-brief-write {
+    @apply max-sm:size-10 max-sm:rounded-xl max-sm:px-0;
+  }
+
+  .day-brief-write span {
+    @apply max-sm:sr-only;
+  }
+
+  #day-brief-refresh[data-loading] .i {
+    animation: spin 0.8s linear infinite;
+  }
+
+  .day-brief-body {
+    @apply flex flex-col gap-5 px-4 pt-4 pb-4 md:px-6 md:pb-6;
+  }
+
+  .brief-summary {
+    @apply flex max-w-[94ch] flex-col gap-1.5 text-[14.5px] leading-relaxed text-ink-2;
+  }
+
+  .brief-lead {
+    @apply font-display text-[17px] leading-snug font-semibold tracking-[-0.01em] text-ink md:text-[18px];
+    text-wrap: balance;
+  }
+
+  /* Four figures: two by two on a phone, in a row where the card has room. */
+  .brief-figures {
+    @apply grid grid-cols-2 gap-2.5;
+  }
+
+  @container (width >= 44rem) {
+    .brief-figures {
+      @apply grid-cols-4 gap-3;
+    }
+  }
+
+  .brief-figure {
+    @apply relative flex min-h-0 min-w-0 flex-col items-start justify-start gap-0.5 overflow-hidden rounded-2xl border border-line bg-surface-2 px-3.5 py-3 text-left font-normal text-ink shadow-none;
+  }
+
+  button.brief-figure {
+    @apply hover:border-line-strong hover:bg-surface-3;
+  }
+
+  /* A figure that asks for something says so down its edge and in its line. */
+  .brief-figure[data-tone="warn"]::before {
+    content: "";
+    @apply absolute inset-y-0 left-0 w-[3px] bg-warn;
+  }
+
+  .brief-figure-label {
+    @apply flex max-w-full items-center gap-1.5 text-[12px] font-medium text-muted;
+  }
+
+  .brief-figure-label .i {
+    @apply size-[14px] shrink-0;
+  }
+
+  .brief-figure strong {
+    @apply mt-1 text-[19px] leading-tight font-semibold tracking-[-0.02em] text-ink;
+  }
+
+  .brief-figure small {
+    @apply line-clamp-2 text-[12px] leading-snug text-muted;
+  }
+
+  .brief-figure[data-tone="warn"] small {
+    @apply font-medium text-warn;
+  }
+
+  /* What to do first beside the lists; one under the other on a narrow card. */
+  .brief-columns {
+    @apply grid gap-5;
+  }
+
+  @container (width >= 58rem) {
+    .brief-columns {
+      @apply gap-8;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    }
+  }
+
+  .brief-block {
+    @apply flex min-w-0 flex-col gap-2;
+  }
+
+  .brief-heading {
+    @apply flex min-h-9 items-center gap-2 text-[13.5px] font-semibold text-ink;
+  }
+
+  .brief-heading .i {
+    @apply size-4 text-brand;
+  }
+
+  .brief-heading small {
+    @apply ml-auto text-[12px] font-normal text-muted;
+  }
+
+  /* The lists, one at a time: each tab says how many lines it holds. */
+  .brief-tabs {
+    @apply flex min-h-9 flex-wrap items-center gap-1;
+  }
+
+  .brief-tab {
+    @apply min-h-8 shrink-0 gap-1.5 rounded-full border-0 bg-transparent py-0 pr-2 pl-3 text-[13px] font-medium text-muted shadow-none hover:bg-surface-3 hover:text-ink active:scale-100;
+  }
+
+  .brief-tab[aria-selected="true"] {
+    @apply bg-brand-soft font-semibold text-brand hover:bg-brand-soft hover:text-brand;
+  }
+
+  .brief-tab b {
+    @apply min-w-5 rounded-full bg-surface-3 px-1.5 text-center text-[11.5px] leading-5 font-semibold text-ink-2;
+  }
+
+  .brief-tab[aria-selected="true"] b {
+    @apply text-brand;
+    background: color-mix(in srgb, var(--brand) 14%, transparent);
+  }
+
+  .brief-tab b[data-tone="warn"] {
+    @apply bg-warn-soft text-warn;
+  }
+
+  .brief-tab b[data-tone="danger"] {
+    @apply bg-danger-soft text-danger;
+  }
+
+  .brief-list {
+    @apply m-0 flex list-none flex-col p-0;
+  }
+
+  /* A line: its mark in the colour of its urgency, what it says, who follows
+     it. The line opens the view it is checked in. */
+  .brief-line {
+    --tone: var(--info);
+    --tone-soft: var(--info-soft);
+    @apply flex items-center gap-1.5 border-b border-line last:border-b-0;
+  }
+
+  .brief-line[data-tone="danger"] { --tone: var(--danger); --tone-soft: var(--danger-soft); }
+  .brief-line[data-tone="warn"] { --tone: var(--warn); --tone-soft: var(--warn-soft); }
+  .brief-line[data-tone="good"] { --tone: var(--good); --tone-soft: var(--good-soft); }
+
+  .brief-open {
+    @apply flex min-h-0 min-w-0 flex-1 items-center justify-start gap-3 rounded-xl border-0 bg-transparent px-2 py-2.5 text-left font-normal text-ink shadow-none select-text;
+  }
+
+  button.brief-open {
+    @apply hover:bg-surface-2 active:scale-100;
+  }
+
+  .brief-open > .i {
+    @apply size-4 shrink-0 text-sand transition-colors;
+  }
+
+  button.brief-open:hover > .i {
+    @apply text-brand;
+  }
+
+  .brief-text {
+    @apply flex min-w-0 flex-1 flex-col gap-0.5;
+  }
+
+  .brief-text strong {
+    @apply text-[14px] leading-snug font-semibold text-ink;
+  }
+
+  .brief-text small {
+    @apply text-[12.5px] leading-snug text-muted;
+  }
+
+  .brief-line.is-done .brief-text strong {
+    @apply font-medium;
+  }
+
+  .brief-mark,
+  .brief-rank {
+    @apply grid size-7 shrink-0 place-items-center rounded-lg text-[12.5px] font-bold;
+    background: var(--tone-soft);
+    color: var(--tone);
+  }
+
+  .brief-mark .i {
+    @apply size-[15px];
+  }
+
+  /* Who follows the line, small at its end; who did the work, at its head. */
+  .brief-text ~ .avatar {
+    @apply size-6 rounded-md text-[9.5px];
+  }
+
+  .brief-ask {
+    @apply min-h-8 shrink-0 gap-1.5 rounded-full border-0 bg-brand-soft px-2.5 text-[12.5px] font-semibold text-brand shadow-none hover:bg-brand hover:text-brand-ink;
+  }
+
+  .brief-ask .i {
+    @apply size-[14px];
+  }
+
+  @container (width < 34rem) {
+    .brief-ask {
+      @apply size-8 px-0;
+    }
+
+    .brief-ask span {
+      @apply sr-only;
+    }
+  }
+
+  .brief-clear {
+    @apply flex items-start gap-2.5 rounded-2xl bg-surface-2 px-3.5 py-3 text-[13.5px] leading-snug text-ink-2;
+  }
+
+  .brief-clear > .i {
+    @apply mt-0.5 size-4 shrink-0 text-good;
+  }
+
+  .brief-clear > .i:has(use[href="#i-alert"]) {
+    @apply text-warn;
+  }
+
+  .brief-more {
+    @apply flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-2 pt-2 text-[12.5px] text-muted;
+  }
+
+  .brief-loading {
+    @apply flex flex-col gap-3 py-1;
+  }
+
+  .brief-loading span {
+    @apply h-4 rounded-md first:h-5 first:w-2/3 last:w-1/2;
+    background: linear-gradient(90deg, var(--surface-3) 25%, var(--surface-2) 50%, var(--surface-3) 75%) 0 0 / 200% 100%;
+    animation: var(--animate-shimmer);
+  }
+
+  /* ---------- Le Gérant from every view ---------- */
+
+  /* His button floats over every view: above the tab bar on a phone, in the
+     corner elsewhere. */
+  .gerant-fab {
+    @apply fixed right-3 bottom-[calc(88px+env(safe-area-inset-bottom))] z-[35] size-[52px] min-h-0 gap-2 rounded-full border-0 p-0 text-[13.5px] font-semibold text-white md:right-6 md:bottom-6 md:h-12 md:w-auto md:pr-4 md:pl-1.5;
+    background: linear-gradient(140deg, #2a5bff, #1436c2);
+    box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / 0.2), 0 12px 28px -10px #1436c2;
+  }
+
+  .gerant-fab:hover {
+    background: linear-gradient(140deg, #3b69ff, #1a3fd0);
+    transform: translateY(-1px);
+  }
+
+  .gerant-fab .avatar {
+    @apply size-9 rounded-full text-[12.5px];
+    background: rgb(255 255 255 / 0.18);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28);
+  }
+
+  .gerant-fab-label {
+    @apply max-md:sr-only;
+  }
+
+  /* The conversation beside the page: a sheet over a phone's screen, a panel
+     down the right edge elsewhere. The page under it stays as it was. */
+  .gerant-panel {
+    @apply fixed inset-0 z-[45] flex flex-col overflow-hidden bg-surface md:inset-y-3 md:right-3 md:left-auto md:w-[min(460px,calc(100vw-24px))] md:rounded-3xl md:border md:border-line md:shadow-float;
+    animation: gerant-in 0.24s var(--ease-out-soft) both;
+  }
+
+  .gerant-slot {
+    @apply flex min-h-0 flex-1 flex-col;
+  }
+
+  .gerant-close {
+    @apply absolute top-3.5 right-3 z-[1] size-9 md:right-4;
+    top: calc(14px + env(safe-area-inset-top));
+  }
 
   /* A column of cards beside the conversation; side by side under it where
      the page has no room for a column. An empty column gives its room back. */
@@ -4966,6 +5269,78 @@
 }
 
 /* ================= Conversation ================= */
+
+@keyframes gerant-in {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Outside the layers, so they win over what the conversation wears on the
+   briefing: in the panel it fills the height, its thread scrolls and its
+   frequent requests stay on one line. */
+.gerant-slot > .conversation {
+  flex: 1;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.gerant-slot > .conversation > header {
+  padding-top: calc(0.875rem + env(safe-area-inset-top));
+  padding-right: 3.75rem;
+}
+
+.gerant-slot .conversation-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.gerant-slot .conversation-hello {
+  padding-block: 1.5rem;
+}
+
+.gerant-slot .chat-thread {
+  max-height: none;
+  overflow: visible;
+  padding-right: 0;
+}
+
+.gerant-slot .chips {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.gerant-slot .chips > * {
+  flex-shrink: 0;
+}
+
+/* The panel has no room for the keyboard's reminder. */
+.gerant-slot .composer-bar .kbd-hint {
+  display: none;
+}
+
+/* While the panel is open its button rests, and a confirmation shows beside
+   the panel, never over its composer. */
+:root[data-gerant="open"] .gerant-fab {
+  display: none;
+}
+
+:root[data-gerant="open"] .toast-region {
+  top: calc(12px + env(safe-area-inset-top));
+  bottom: auto;
+}
+
+@media (width >= 48rem) {
+  :root[data-gerant="open"] .toast-region {
+    top: auto;
+    right: calc(min(460px, 100vw - 24px) + 28px);
+    bottom: 1.5rem;
+  }
+}
 
 /* Outside the layers, so it wins over the columns the page asks for: when no
    card of the month may be shown, the conversation takes the whole width. */

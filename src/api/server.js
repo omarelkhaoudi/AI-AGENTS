@@ -37,7 +37,7 @@ import { CONSISTENCY_DOMAINS, checkConsistency } from "../agent/consistency.js";
 import { PlanStoreError, createMemoryPlanStore } from "../agent/plan-store.js";
 import { ORDER_ROLE_IDS, WORKSHOP_STEPS, WorkshopError, createMemoryWorkshopStore, createWorkshop } from "../agent/workshop-book.js";
 import { COMPANY, FILE_TAG, applyCompanySettings, brandPage, currencyText, isPilotCompany, missingForIssue, moneySymbol, priceMode, privacyMention, setAgentBrief, setPriceMode } from "../company/company-profile.js";
-import { OnboardingError, agentBrief, createMemoryOnboardingBook, onboardingProgress, sectionsFor, sectorOf } from "../company/onboarding.js";
+import { OnboardingError, agentBrief, createMemoryOnboardingBook, onboardingProgress, sectionsFor, sectorOf, welcomeConversation } from "../company/onboarding.js";
 import { COMPANY_IMAGES, CONFIDENTIAL_FIELDS, CompanySettingsError, FONT_FAMILIES, MAX_LOGO_BYTES, SETTING_FIELDS, STAMP_MODES, createCompanySettingsBook } from "../company/company-settings.js";
 import { ACTIVE_PAYMENT_SCHEDULE_RULES, STANDARD_PAYMENT_SCHEDULE_RULE_ID } from "../documents/payment-schedule.js";
 import { PURCHASE_ORDER_PAYMENT_PLANS } from "../documents/purchase-order.js";
@@ -154,6 +154,7 @@ const FRONTEND_ASSETS = Object.freeze({
   "/app/interface-language.js": { file: "interface-language.js", type: "text/javascript; charset=utf-8" },
   "/app/shell.js": { file: "shell.js", type: "text/javascript; charset=utf-8" },
   "/app/charts.js": { file: "charts.js", type: "text/javascript; charset=utf-8" },
+  "/app/welcome.js": { file: "welcome.js", type: "text/javascript; charset=utf-8" },
   "/suivi/": { file: "suivi.html", type: "text/html; charset=utf-8" },
   "/app/suivi.js": { file: "suivi.js", type: "text/javascript; charset=utf-8" }
 });
@@ -1585,6 +1586,7 @@ export function buildApi({
     app.get("/app/interface-language.js", async (_request, reply) => serveFrontendAsset(reply, "/app/interface-language.js"));
     app.get("/app/shell.js", async (_request, reply) => serveFrontendAsset(reply, "/app/shell.js"));
     app.get("/app/charts.js", async (_request, reply) => serveFrontendAsset(reply, "/app/charts.js"));
+    app.get("/app/welcome.js", async (_request, reply) => serveFrontendAsset(reply, "/app/welcome.js"));
     // The client's follow-up page. The token in the address is read by the page
     // itself; nothing here tells whether it is valid.
     app.get("/suivi/:token", async (_request, reply) => serveFrontendAsset(clientPageHeaders(reply), "/suivi/"));
@@ -3597,14 +3599,18 @@ export function buildApi({
 
     // --- Start of the company (company/onboarding.js) -------------------------
     // Everyone signed in reads where the start stands; the direction answers,
-    // checks the steps done elsewhere and validates it.
+    // checks the steps done elsewhere and validates it. welcome: the same
+    // questionnaire as Le Gérant asks it on the briefing, and the team he
+    // recommends from the answers and from the company's own team.
     const onboardingView = async (request) => {
       const state = await onboarding.state();
       const settings = await companySettings.load();
+      const team = await teamOverview();
       return {
         sections: sectionsFor(state.sector),
         answers: state.answers,
         progress: onboardingProgress(state, { missingForIssue: missingForIssue(), hasLogo: Boolean(settings.logo) || isPilotCompany(), hasPlans: Boolean(COMPANY.paymentPlans), pilot: isPilotCompany() }),
+        welcome: welcomeConversation(state, { team, company: COMPANY.shortName || COMPANY.name }),
         updatedAt: state.updatedAt,
         canDecide: seesConfidential(request)
       };

@@ -1,6 +1,7 @@
 import { interfaceLanguage, viewLabel, viewTitle } from "./interface-language.js";
 import { initShell } from "./shell.js";
 import { createDashboard, monthSeries, sparklinePath } from "./charts.js";
+import { answerText, answered as welcomeAnswered, conversationProgress, conversationQuestions, nextQuestion, openQuestions, openingLines, proposalFor } from "./welcome.js";
 
 const state = {
   current: null,
@@ -2653,8 +2654,13 @@ function renderOnboarding(data) {
   onboardingComplete.disabled = !progress.canComplete;
   document.querySelector("#onboarding-complete-note").textContent = progress.completedAt || !canDecide ? ""
     : progress.canComplete ? "Les étapes facultatives peuvent suivre après l'ouverture." : "Possible une fois le questionnaire, la fiche et les règles commerciales faits.";
-  onboardingBanner.hidden = Boolean(progress.completedAt) || progress.established || !canDecide;
-  onboardingBanner.innerHTML = onboardingBanner.hidden ? "" : `<article class="approval-card"><h3>Démarrage de l'entreprise : ${progress.done} étape${progress.done > 1 ? "s" : ""} sur ${progress.total}</h3><p>L'espace peut déjà être exploré ; l'émission des documents attend une fiche complète.</p><button type="button" class="secondary" id="onboarding-continue">Continuer le démarrage</button></article>`;
+  // The conversation with Le Gérant takes the banner's place while it is open;
+  // put off (« Plus tard »), the banner comes back with a way to resume it.
+  const invited = !progress.completedAt && !progress.established && canDecide;
+  const conversing = invited && Boolean(data.welcome) && !welcomeState.later;
+  onboardingBanner.hidden = !invited || conversing;
+  onboardingBanner.innerHTML = onboardingBanner.hidden ? "" : `<article class="approval-card"><h3>Démarrage de l'entreprise : ${progress.done} étape${progress.done > 1 ? "s" : ""} sur ${progress.total}</h3><p>L'espace peut déjà être exploré ; l'émission des documents attend une fiche complète.</p><div class="approval-meta">${data.welcome ? '<button type="button" id="welcome-resume">Reprendre avec Le Gérant</button>' : ""}<button type="button" class="secondary" id="onboarding-continue">Continuer le démarrage</button></div></article>`;
+  renderWelcome(data);
 }
 
 function onboardingAnswers() {
@@ -2710,7 +2716,382 @@ onboardingBanner.addEventListener("click", (event) => {
     showView("company");
     document.querySelector("#onboarding-panel").scrollIntoView({ block: "start" });
   }
+  if (event.target.closest("#welcome-resume")) {
+    welcomePutOff(false);
+  }
 });
+
+// --- L'accueil par Le Gérant (company/onboarding.js, welcomeConversation) ------
+// The questionnaire of the start as a conversation on the briefing: Le Gérant
+// asks one question at a time and each answer is saved at once by the
+// questionnaire's own route, so the form of Entreprise → Démarrage holds the
+// same answers. A question may be passed (remembered on this device only) or
+// « non applicable ». Before the two questions of the team he says which agents
+// he recommends; what he proposes is shown ticked and saved only once the
+// direction validates it. Shown to the direction until it validates its start.
+// Which question comes and how an answer reads is welcome.js; this draws it.
+const welcomePanel = document.querySelector("#welcome");
+const welcomeThread = document.querySelector("#welcome-thread");
+const welcomeForm = document.querySelector("#welcome-form");
+const WELCOME_PASSED_KEY = "gerantAccueilPassees";
+const WELCOME_LATER_KEY = "gerantAccueilPlusTard";
+
+function welcomeStored(key) {
+  try {
+    return globalThis.localStorage?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function welcomeStore(key, value) {
+  try {
+    if (value === null) {
+      globalThis.localStorage?.removeItem(key);
+    } else {
+      globalThis.localStorage?.setItem(key, value);
+    }
+  } catch {
+    // Without storage, a passed question is asked again at the next visit.
+  }
+}
+
+const welcomeState = {
+  // The question on screen (« end » once none is left) and the keys handled in
+  // this visit, in their order, for « Question précédente ».
+  asked: null,
+  trail: [],
+  passed: new Set(),
+  // A question taken back: asked again though it has its answer.
+  again: null,
+  later: welcomeStored(WELCOME_LATER_KEY) === "1",
+  recap: null,
+  // The first bubble of his last turn, brought back into view when the
+  // conversation is unfolded.
+  turn: null,
+  busy: false,
+  // Whether the person has acted here: the next field takes the focus then,
+  // never when the page opens.
+  touched: false
+};
+try {
+  const passed = JSON.parse(welcomeStored(WELCOME_PASSED_KEY) ?? "[]");
+  welcomeState.passed = new Set(Array.isArray(passed) ? passed.filter((key) => typeof key === "string") : []);
+} catch {
+  welcomeState.passed = new Set();
+}
+
+const welcomeKeepPassed = () => welcomeStore(WELCOME_PASSED_KEY, welcomeState.passed.size > 0 ? JSON.stringify([...welcomeState.passed]) : null);
+
+function welcomeSay(from, html, tone = "") {
+  const bubble = document.createElement("div");
+  bubble.className = `bubble ${from === "vous" ? "user" : "agent"}`;
+  bubble.innerHTML = `${from === "vous" ? "" : avatar("director")}<div class="bubble-body"><div class="bubble-text answer-text ${tone}">${html}</div></div>`;
+  welcomeThread.append(bubble);
+  return bubble;
+}
+
+// Brings what was just said into view: the end of the thread, unless the turn
+// is taller than the thread — then its first words, to be read from the top.
+function welcomeReveal(first = null) {
+  const end = welcomeThread.scrollHeight - welcomeThread.clientHeight;
+  welcomeThread.scrollTop = Math.max(0, Math.min(first ? first.offsetTop - 14 : end, end));
+}
+
+// The team he recommends, said before the questions of the team.
+function welcomeTeamHtml(recommendation) {
+  const { basis, agents = [], own = [] } = recommendation ?? {};
+  if (agents.length === 0) {
+    return "<p>Passons à votre équipe d'agents.</p>";
+  }
+  const quoted = (list) => list.map((entry) => `« ${escapeHtml(entry)} »`).join(", ");
+  const lead = basis === "difficulties"
+    ? "D'après ce que vous m'avez dit, voici les agents que je vous recommande de mettre au travail en premier :"
+    : "Vous ne m'avez pas dit ce qui vous pèse le plus : je vous propose de commencer avec les agents que votre équipe compte déjà :";
+  const rows = agents.map((agent) => `<li>${avatar(agent.specialist)}<span><strong>${escapeHtml(agent.label)}</strong> ${escapeHtml(agent.takes)}.${agent.reasons.length > 0 ? `<small>Pour : ${quoted(agent.reasons)}</small>` : ""}${agent.status === "available" ? "<small>Pas encore actif dans votre équipe : il s'active dans la vue Équipe IA.</small>" : ""}</span></li>`).join("");
+  const kept = own.length > 0
+    ? `<p>Je garde avec moi : ${quoted(own)}. Demandez-moi le point quand vous voulez : je fais travailler l'équipe et je vous rends l'essentiel.</p>`
+    : "";
+  return `<p>${lead}</p><ul class="welcome-team">${rows}</ul>${kept}<p class="welcome-help">Les autres agents de votre équipe restent à votre disposition.</p>`;
+}
+
+// The field of one question, and what may be done with it.
+function welcomeControls(data, entry) {
+  const { question, key } = entry;
+  const value = data.answers[key];
+  const proposal = proposalFor(data, key);
+  const chosen = Array.isArray(value) ? value : proposal ?? [];
+  const label = escapeHtml(question.label);
+  let field;
+  if (question.kind === "choice") {
+    field = `<div class="welcome-choices" role="group" tabindex="-1" aria-label="${label}">${Object.entries(question.choices).map(([id, text]) => `<button type="button" class="welcome-choice" data-welcome-choice="${escapeHtml(id)}"${value === id ? ' aria-pressed="true"' : ""}>${escapeHtml(text)}</button>`).join("")}</div>`;
+  } else if (question.kind === "multi") {
+    field = `<div class="welcome-choices" role="group" tabindex="-1" aria-label="${label}">${Object.entries(question.choices).map(([id, text]) => `<button type="button" class="welcome-choice" data-welcome-toggle="${escapeHtml(id)}" aria-pressed="${chosen.includes(id)}">${escapeHtml(text)}</button>`).join("")}</div>`;
+  } else {
+    const written = typeof value === "string" && value !== "na" ? value : "";
+    field = `<div class="welcome-field">${question.kind === "textarea"
+      ? `<textarea id="welcome-input" rows="3" maxlength="600" placeholder="Votre réponse" aria-label="${label}">${escapeHtml(written)}</textarea>`
+      : `<input id="welcome-input" maxlength="600" autocomplete="off" placeholder="Votre réponse" aria-label="${label}" value="${escapeHtml(written)}">`}</div>`;
+  }
+  const note = proposal
+    ? "Les choix cochés sont ma proposition : rien n'est enregistré avant votre validation."
+    : question.kind === "multi" ? "Plusieurs réponses possibles." : "";
+  // The shortcut is said where there is a keyboard.
+  const hint = question.kind === "textarea" ? '<p class="welcome-note max-lg:hidden"><kbd>Ctrl</kbd> + <kbd>Entrée</kbd> pour répondre</p>' : "";
+  const kept = welcomeState.again === key && welcomeAnswered(value);
+  welcomeForm.innerHTML = `${field}
+    ${note ? `<p class="welcome-note">${note}</p>` : hint}
+    <div class="welcome-actions">
+      <span>${welcomeState.trail.length > 0 ? '<button type="button" class="link-button" data-welcome="back">Question précédente</button>' : ""}<button type="button" class="link-button" data-welcome="na">Non applicable</button></span>
+      <span><button type="button" class="secondary" data-welcome="pass">${kept ? "Garder ma réponse" : "Passer"}</button>${question.kind === "choice" ? "" : `<button type="submit" class="primary">${question.kind === "multi" ? "Valider" : "Répondre"}</button>`}</span>
+    </div>`;
+  // The next field takes the focus once the person is answering, with a
+  // keyboard at hand: on a phone the question is read before the keys come up.
+  // Choices take it as a group, so that a key pressed twice picks none of them.
+  if (welcomeState.touched && !welcomePanel.hidden && globalThis.matchMedia?.("(hover: hover) and (pointer: fine)").matches) {
+    welcomeForm.querySelector("#welcome-input, .welcome-choices")?.focus({ preventScroll: true });
+  }
+}
+
+// What Le Gérant says to bring one question, then its field.
+function welcomeAsk(data, entry) {
+  const { question, key, section } = entry;
+  const lines = [];
+  if (key === "agents.souhaites") {
+    welcomeSay("gerant", welcomeTeamHtml(data.welcome?.recommendation));
+  } else if (entry.opens && section.intro) {
+    lines.push(`<p>${escapeHtml(section.intro)}</p>`);
+  }
+  if (key === "agents.accord" && !welcomeAnswered(data.answers[key])) {
+    lines.push("<p>Au démarrage, je vous recommande de tout garder sous votre accord ; vous pourrez changer cette réponse plus tard.</p>");
+  }
+  lines.push(`<p class="welcome-ask">${escapeHtml(question.ask || question.label)}</p>`);
+  const help = [question.help, question.required ? "Nécessaire pour valider votre démarrage." : ""].filter(Boolean).join(" ");
+  if (help) {
+    lines.push(`<p class="welcome-help">${escapeHtml(help)}</p>`);
+  }
+  welcomeSay("gerant", lines.join(""));
+  welcomeControls(data, entry);
+}
+
+// Once every question is answered or passed: what was retained, where the
+// start stands, and what is left to do before validating it.
+function welcomeRecapHtml(data, open) {
+  const { progress, answers } = data;
+  const questions = new Map(conversationQuestions(data).map((entry) => [entry.key, entry.question]));
+  const said = (key) => (questions.has(key) && welcomeAnswered(answers[key]) ? escapeHtml(answerText(questions.get(key), answers[key])) : '<span class="muted">à choisir</span>');
+  const missing = [
+    ...progress.unanswered.map((entry) => `${entry.section} : ${entry.question}`),
+    ...progress.sheetMissing.map((entry) => `Fiche : ${entry}`)
+  ];
+  const lead = open.length === 0
+    ? "Merci, nous avons fait le tour : j'ai ce qu'il me faut pour travailler avec vous."
+    : `Nous avons fait le tour. ${open.length > 1 ? `${open.length} questions passées restent ouvertes` : "Une question passée reste ouverte"} : vous y revenez quand vous voulez.`;
+  return `<p>${lead}</p>
+    <h4>Votre configuration</h4>
+    <dl class="welcome-config">
+      <div><dt>Agents mis au travail en premier</dt><dd>${said("agents.souhaites")}</dd></div>
+      <div><dt>Ce qui attend votre accord</dt><dd>${said("agents.accord")}</dd></div>
+    </dl>
+    <h4>Votre démarrage : ${progress.done} étape${progress.done > 1 ? "s" : ""} sur ${progress.total}</h4>
+    <ul class="welcome-steps">${progress.steps.map((step) => `<li class="${step.done ? "done" : ""}"><span class="onboarding-mark" aria-hidden="true">${step.done ? "✓" : "○"}</span><span><strong>${escapeHtml(step.label)}</strong>${step.required ? "" : ' <span class="muted">(facultatif)</span>'}<span class="visually-hidden">${step.done ? " : fait" : " : à faire"}</span></span></li>`).join("")}</ul>
+    ${missing.length > 0 ? `<p>Encore à renseigner : <b>${missing.map(escapeHtml).join(" ; ")}</b>.</p>` : ""}
+    <p>${progress.canComplete ? "Tout ce qui est nécessaire est fait : vous pouvez valider votre démarrage." : "La validation du démarrage attend le questionnaire, la fiche et les règles commerciales."}</p>`;
+}
+
+function welcomeEnd(data) {
+  const open = openQuestions(data, welcomeState.passed);
+  const html = welcomeRecapHtml(data, open);
+  if (welcomeState.recap?.isConnected) {
+    welcomeState.recap.querySelector(".bubble-text").innerHTML = html;
+  } else {
+    welcomeState.recap = welcomeSay("gerant", html, "welcome-recap");
+  }
+  welcomeForm.innerHTML = `<div class="welcome-actions">
+      <span>${welcomeState.trail.length > 0 ? '<button type="button" class="link-button" data-welcome="back">Question précédente</button>' : ""}${open.length > 0 ? '<button type="button" class="link-button" data-welcome="reopen">Revoir les questions passées</button>' : ""}</span>
+      <span><button type="button" class="secondary" data-welcome="sheet">Compléter la fiche</button><button type="button" class="secondary" data-welcome="team">Régler mes agents</button><button type="button" class="primary" data-welcome="complete"${data.progress.canComplete ? "" : " disabled"}>Valider le démarrage</button></span>
+    </div>`;
+}
+
+function renderWelcome(data) {
+  const { progress, canDecide } = data;
+  const invited = canDecide && !progress.completedAt && !progress.established && Boolean(data.welcome);
+  welcomePanel.hidden = !invited || welcomeState.later;
+  if (!invited) {
+    welcomeThread.replaceChildren();
+    welcomeForm.replaceChildren();
+    welcomeState.asked = null;
+    welcomeState.recap = null;
+    return;
+  }
+  const progressNow = conversationProgress(data);
+  const before = welcomeThread.lastElementChild;
+  document.querySelector("#welcome-count").textContent = `${progressNow.answered} réponse${progressNow.answered > 1 ? "s" : ""} sur ${progressNow.total}`;
+  document.querySelector("#welcome-bar").style.width = `${progressNow.percent}%`;
+  const current = nextQuestion(data, welcomeState);
+  const key = current?.key ?? "end";
+  if (welcomeState.asked === null) {
+    // His first words at the first visit; a shorter word when the person comes back.
+    for (const line of openingLines(data, welcomeState)) {
+      welcomeSay("gerant", `<p>${escapeHtml(line)}</p>`);
+    }
+  }
+  if (key === "end") {
+    welcomeEnd(data);
+  } else if (welcomeState.asked !== key) {
+    welcomeState.recap = null;
+    welcomeAsk(data, current);
+  }
+  welcomeState.asked = key;
+  // What he has just said, from its first words.
+  const said = before ? before.nextElementSibling : welcomeThread.firstElementChild;
+  if (said) {
+    welcomeState.turn = said;
+    welcomeReveal(said);
+  }
+}
+
+async function welcomeAnswer(entry, value) {
+  if (welcomeState.busy) {
+    return;
+  }
+  welcomeState.busy = true;
+  welcomeState.touched = true;
+  const controls = [...welcomeForm.querySelectorAll("button, input, textarea")];
+  controls.forEach((node) => {
+    node.disabled = true;
+  });
+  const bubble = welcomeSay("vous", escapeHtml(answerText(entry.question, value)).replace(/\n/g, "<br>"));
+  welcomeReveal();
+  try {
+    const next = await companyRequest("PUT", "/api/company/onboarding", { answers: { [entry.key]: value } });
+    welcomeState.trail.push(entry.key);
+    welcomeState.passed.delete(entry.key);
+    welcomeKeepPassed();
+    if (welcomeState.again === entry.key) {
+      welcomeState.again = null;
+    }
+    // The same question asked again (taken back) is a new turn of the conversation.
+    welcomeState.asked = "";
+    renderOnboarding(next);
+  } catch (error) {
+    bubble.remove();
+    controls.forEach((node) => {
+      node.disabled = false;
+    });
+    showToast(error.message, "warn");
+  } finally {
+    welcomeState.busy = false;
+  }
+}
+
+function welcomeSubmit() {
+  const entry = onboardingData ? nextQuestion(onboardingData, welcomeState) : null;
+  if (!entry) {
+    return;
+  }
+  if (entry.question.kind === "multi") {
+    const chosen = [...welcomeForm.querySelectorAll('[data-welcome-toggle][aria-pressed="true"]')].map((node) => node.dataset.welcomeToggle);
+    if (chosen.length === 0) {
+      showToast("Choisissez au moins une réponse, ou passez la question.", "warn");
+      return;
+    }
+    welcomeAnswer(entry, chosen);
+    return;
+  }
+  const input = welcomeForm.querySelector("#welcome-input");
+  const written = input?.value.trim() ?? "";
+  if (!written) {
+    showToast("Écrivez votre réponse, ou passez la question.", "warn");
+    input?.focus();
+    return;
+  }
+  welcomeAnswer(entry, written);
+}
+
+// « Plus tard » folds the conversation into the banner of the start; it is
+// taken up again from there, where it stopped.
+function welcomePutOff(later) {
+  welcomeState.later = later;
+  welcomeStore(WELCOME_LATER_KEY, later ? "1" : null);
+  if (onboardingData) {
+    renderOnboarding(onboardingData);
+  }
+  if (!later) {
+    welcomeReveal(welcomeState.turn);
+    welcomePanel.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+}
+
+welcomeForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  welcomeSubmit();
+});
+welcomeForm.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && event.target.matches("textarea")) {
+    event.preventDefault();
+    welcomeSubmit();
+  }
+});
+welcomeForm.addEventListener("click", (event) => {
+  if (!onboardingData || welcomeState.busy) {
+    return;
+  }
+  const entry = nextQuestion(onboardingData, welcomeState);
+  const toggle = event.target.closest("[data-welcome-toggle]");
+  if (toggle) {
+    toggle.setAttribute("aria-pressed", String(toggle.getAttribute("aria-pressed") !== "true"));
+    return;
+  }
+  const choice = event.target.closest("[data-welcome-choice]");
+  if (choice && entry) {
+    welcomeAnswer(entry, choice.dataset.welcomeChoice);
+    return;
+  }
+  const action = event.target.closest("[data-welcome]")?.dataset.welcome;
+  if (!action) {
+    return;
+  }
+  welcomeState.touched = true;
+  if (action === "na" && entry) {
+    welcomeAnswer(entry, "na");
+  } else if (action === "pass" && entry) {
+    // A question taken back keeps the answer it has; another one stays open.
+    const kept = welcomeState.again === entry.key && welcomeAnswered(onboardingData.answers[entry.key]);
+    if (!kept) {
+      welcomeState.passed.add(entry.key);
+      welcomeKeepPassed();
+    }
+    welcomeState.trail.push(entry.key);
+    welcomeState.again = null;
+    welcomeSay("vous", kept ? "Je garde ma réponse." : "Je passe cette question.", "welcome-quiet");
+    welcomeState.asked = "";
+    renderWelcome(onboardingData);
+  } else if (action === "back") {
+    const key = welcomeState.trail.pop();
+    if (key) {
+      welcomeState.passed.delete(key);
+      welcomeKeepPassed();
+      welcomeState.again = key;
+      welcomeSay("vous", "Revenons à la question précédente.", "welcome-quiet");
+      welcomeState.asked = "";
+      renderWelcome(onboardingData);
+    }
+  } else if (action === "reopen") {
+    welcomeState.passed.clear();
+    welcomeKeepPassed();
+    welcomeSay("vous", "Revoyons les questions que j'ai passées.", "welcome-quiet");
+    renderWelcome(onboardingData);
+  } else if (action === "sheet") {
+    showView("company");
+    document.querySelector("#onboarding-panel").scrollIntoView({ block: "start" });
+  } else if (action === "team") {
+    showView("team");
+  } else if (action === "complete") {
+    sendOnboarding("POST", "/api/company/onboarding/complete", {}, "Démarrage validé : le tableau de bord est ouvert.");
+  }
+});
+document.querySelector("#welcome-later").addEventListener("click", () => welcomePutOff(true));
 
 async function showCompanyLogo() {
   try {

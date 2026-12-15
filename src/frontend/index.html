@@ -284,6 +284,20 @@
         <!-- Briefing: a conversation with the Director (or an agent), the day at a glance beside it. -->
         <section class="view flex animate-rise flex-col gap-6 [&>*]:min-w-0" data-view-panel="director" aria-label="Briefing">
           <div id="onboarding-banner" hidden></div>
+          <!-- The start of the company as a conversation: Le Gérant asks its questionnaire, one question at a time. -->
+          <section id="welcome" class="welcome" aria-labelledby="welcome-name" hidden>
+            <header class="welcome-head">
+              <span class="avatar lg" data-avatar="director" style="--c:#1f4fff" title="Le Gérant">Gé</span>
+              <div class="min-w-0 flex-1">
+                <h2 id="welcome-name" class="font-display text-[19px] leading-tight font-bold tracking-[-0.01em]">Faisons connaissance</h2>
+                <p class="truncate text-[13px] text-muted"><span class="max-sm:hidden">Avec Le Gérant · </span><span id="welcome-count">quelques questions</span></p>
+              </div>
+              <button type="button" class="secondary" id="welcome-later">Plus tard</button>
+            </header>
+            <div class="welcome-progress" aria-hidden="true"><span id="welcome-bar"></span></div>
+            <div id="welcome-thread" class="welcome-thread" role="log" aria-live="polite" aria-label="Conversation de démarrage avec Le Gérant"></div>
+            <form id="welcome-form" class="welcome-form" novalidate aria-label="Votre réponse au Gérant"></form>
+          </section>
           <!-- The day at a glance, from the cockpit's own data; each tile opens its view. -->
           <section class="overview" aria-labelledby="overview-title">
             <h2 id="overview-title" class="visually-hidden">Aujourd'hui</h2>

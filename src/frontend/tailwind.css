@@ -2890,6 +2890,160 @@
     @apply text-[11.5px] text-muted;
   }
 
+  /* ---------- The start, as a conversation with Le Gérant ---------- */
+
+  /* On the briefing until the start is validated: his questions on the left,
+     the answers on the right, one field at a time under the thread. */
+  .welcome {
+    @apply flex min-w-0 flex-col overflow-hidden rounded-3xl border border-line bg-surface shadow-card;
+  }
+
+  .welcome-head {
+    @apply flex items-center gap-3 border-b border-line px-4 py-3.5 md:px-6;
+  }
+
+  /* How far the questionnaire is. */
+  .welcome-progress {
+    @apply h-1 bg-surface-3;
+  }
+
+  .welcome-progress span {
+    @apply block h-full w-0 rounded-r-full bg-brand transition-[width] duration-500 ease-out;
+  }
+
+  /* relative: a bubble's place is measured from the thread (welcomeReveal). */
+  .welcome-thread {
+    @apply relative flex max-h-[min(46vh,560px)] flex-col gap-3.5 overflow-y-auto bg-surface-2 px-4 pt-5 pb-4 md:max-h-[min(54vh,560px)] md:px-6;
+    scrollbar-width: thin;
+  }
+
+  .welcome-thread .bubble-body {
+    @apply max-w-[min(640px,88%)];
+  }
+
+  .welcome-thread .bubble-text {
+    @apply px-4 py-2.5;
+  }
+
+  .welcome-ask {
+    @apply font-semibold text-ink;
+  }
+
+  .welcome-help {
+    @apply text-[13px] text-muted;
+  }
+
+  /* « Je passe », « Revenons » : said, but not an answer. */
+  .bubble.user .bubble-text.welcome-quiet {
+    @apply border-line bg-surface-3 text-ink-2;
+  }
+
+  .welcome-form {
+    @apply flex flex-col gap-2.5 border-t border-line bg-surface-2 px-3 pt-3 pb-3 md:px-5 md:pb-4;
+  }
+
+  .welcome-form:empty {
+    @apply hidden;
+  }
+
+  .welcome-field {
+    @apply rounded-3xl border border-line-strong bg-surface p-1.5 shadow-card transition focus-within:border-brand-2 focus-within:shadow-[0_0_0_4px_var(--ring)];
+  }
+
+  .welcome-field input,
+  .welcome-field textarea {
+    @apply block min-h-11 w-full resize-none rounded-2xl border-0 bg-transparent px-2.5 py-2 text-[16px] leading-normal shadow-none hover:border-0 focus:shadow-none;
+  }
+
+  /* The group takes the focus when a question comes, not one of its answers. */
+  .welcome-choices {
+    @apply flex flex-wrap gap-2 outline-none;
+  }
+
+  /* An answer to pick: pressed, it carries a tick as well as the colour. */
+  .welcome-choice {
+    @apply min-h-10 rounded-full border-line-strong bg-surface px-4 text-[14px] font-medium text-ink shadow-none hover:border-brand hover:bg-brand-soft;
+  }
+
+  .welcome-choice[aria-pressed="true"] {
+    @apply border-brand bg-brand-soft font-semibold hover:bg-brand-soft;
+  }
+
+  .welcome-choice[aria-pressed="true"]::before {
+    content: "✓";
+    @apply text-brand;
+  }
+
+  .welcome-note {
+    @apply px-1 text-[12.5px] text-muted;
+  }
+
+  .welcome-actions {
+    @apply flex flex-wrap items-center justify-between gap-x-4 gap-y-2;
+  }
+
+  .welcome-actions > span {
+    @apply flex flex-wrap items-center gap-x-4 gap-y-2;
+  }
+
+  .welcome-actions > span:last-child {
+    @apply ml-auto gap-2;
+  }
+
+  .welcome-actions .link-button {
+    @apply min-h-9 text-[13px] text-muted hover:text-ink;
+  }
+
+  /* The team he recommends: each agent, what it takes, and why. */
+  .welcome-team {
+    @apply m-0 flex list-none flex-col gap-2.5 p-0;
+  }
+
+  .answer-text ul.welcome-team {
+    @apply list-none pl-0;
+  }
+
+  .welcome-team li {
+    @apply flex items-start gap-2.5;
+  }
+
+  .welcome-team li > span:last-child {
+    @apply min-w-0 flex-1;
+  }
+
+  .welcome-team small {
+    @apply block text-[12.5px] text-muted;
+  }
+
+  /* The end of the conversation: what was retained, and the steps left. */
+  .welcome-config {
+    @apply m-0 grid gap-x-6 gap-y-2 sm:grid-cols-2;
+  }
+
+  .welcome-config dt {
+    @apply text-[12px] text-muted;
+  }
+
+  .welcome-config dd {
+    @apply m-0 font-medium;
+  }
+
+  .welcome-steps {
+    @apply m-0 grid list-none gap-x-6 gap-y-1 p-0 sm:grid-cols-2;
+  }
+
+  .answer-text ul.welcome-steps {
+    @apply list-none pl-0;
+  }
+
+  .welcome-steps li {
+    @apply flex items-start gap-2 text-[13.5px];
+  }
+
+  .welcome-steps li.done .onboarding-mark {
+    @apply text-brand;
+  }
+
   .company-plans-note {
     @apply m-0 flex flex-col items-start gap-2 text-[12.5px] text-muted;
   }

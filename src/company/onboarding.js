@@ -11,6 +11,13 @@ import { DATA_DIR, createFileJsonBook, createMemoryJsonBook } from "../agent/jso
 // Every question may be answered « non applicable ». Nothing is ever filled in
 // for the company: an unanswered question stays empty, and nothing of the
 // pilot is a default. What it answers is told to its agents (agentBrief).
+//
+// The same questionnaire is asked by Le Gérant as a conversation when the
+// direction first opens its cockpit (cahier des charges de refonte, section 6):
+// each question has the words he asks it with, each rubric the sentence that
+// opens it, and what the company said leads to the team he recommends
+// (welcomeConversation). A recommendation is a proposal: nothing is answered
+// nor switched on for the company.
 
 export const DEFAULT_ONBOARDING_PATH = join(DATA_DIR, "demarrage.json");
 export const NOT_APPLICABLE = "na";
@@ -41,54 +48,87 @@ export function sectorOf({ template = process.env.HKIDS_TEAM_TEMPLATE, pilot = f
   return TEMPLATE_SECTOR[String(template ?? "").trim()] ?? "services";
 }
 
-const q = (id, label, { help = "", kind = "text", choices = null, required = false, sectors = null } = {}) =>
-  Object.freeze({ id, label, help, kind, choices: choices ? Object.freeze(choices) : null, required, sectors: sectors ? Object.freeze(sectors) : null });
+// ask: the question as Le Gérant asks it in conversation; label and help are
+// those of the form.
+const q = (id, label, { ask = "", help = "", kind = "text", choices = null, required = false, sectors = null } = {}) =>
+  Object.freeze({ id, label, ask, help, kind, choices: choices ? Object.freeze(choices) : null, required, sectors: sectors ? Object.freeze(sectors) : null });
 const LANGS = { fr: "Français", ar: "Arabe", en: "Anglais" };
+
+// What weighs on the company today, in its leader's words, and the tools it
+// already works with.
+const DIFFICULTIES = Object.freeze({
+  devis: "Répondre aux demandes et suivre les devis",
+  paiements: "Se faire payer à temps",
+  tresorerie: "Voir clair dans la trésorerie",
+  delais: "Tenir les délais",
+  achats: "Gérer les achats et le stock",
+  administratif: "Tenir les papiers à jour",
+  clients: "Trouver de nouveaux clients",
+  equipe: "Organiser et suivre l'équipe",
+  temps: "Tout passe par moi, je manque de temps"
+});
+const TOOLS = Object.freeze({
+  papier: "Papier et cahiers",
+  tableur: "Excel ou Google Sheets",
+  whatsapp: "WhatsApp",
+  facturation: "Logiciel de facturation",
+  comptabilite: "Logiciel de comptabilité",
+  gestion: "ERP ou logiciel de gestion",
+  crm: "CRM"
+});
+// The agents a company may wish for, by the name the questionnaire gives them.
+const WISHED_AGENTS = Object.freeze({ commercial: "Commercial", production: "Production", finance: "Finance", achats: "Achats et stock", marketing: "Marketing", rh: "Ressources humaines", administration: "Administratif" });
+const APPROVALS = Object.freeze({ messages: "Envoyer un message à un client", documents: "Émettre un document", depenses: "Engager une dépense", publications: "Publier sur les réseaux" });
 
 // The questions the sheet does not already ask. A choice keeps its id; a
 // text is the company's own words.
 export const ONBOARDING_SECTIONS = Object.freeze([
-  Object.freeze({ id: "activite", label: "Activité", usage: "Contexte métier des agents", questions: Object.freeze([
-    q("description", "Ce que fait l'entreprise", { kind: "textarea", required: true, help: "Deux ou trois phrases, comme à un nouveau client." }),
-    q("offre", "Produits ou services principaux", { kind: "textarea", required: true, help: "Un par ligne, avec leur fourchette de prix si elle est connue." }),
-    q("clientele", "Clientèle visée", { help: "Particuliers, entreprises, administrations…" }),
-    q("zones", "Zones desservies", { help: "Villes ou régions." })
+  Object.freeze({ id: "activite", label: "Activité", usage: "Contexte métier des agents", intro: "", questions: Object.freeze([
+    q("description", "Ce que fait l'entreprise", { kind: "textarea", required: true, ask: "Pour commencer, que fait votre entreprise ?", help: "Deux ou trois phrases, comme à un nouveau client." }),
+    q("offre", "Produits ou services principaux", { kind: "textarea", required: true, ask: "Quels sont vos principaux produits ou services ?", help: "Un par ligne, avec leur fourchette de prix si elle est connue." }),
+    q("clientele", "Clientèle visée", { ask: "Qui sont vos clients ?", help: "Particuliers, entreprises, administrations…" }),
+    q("zones", "Zones desservies", { ask: "Où travaillez-vous ?", help: "Villes ou régions." })
   ]) }),
-  Object.freeze({ id: "organisation", label: "Organisation", usage: "Affectations et circuits de validation", questions: Object.freeze([
-    q("effectif", "Effectif", { kind: "choice", required: true, choices: { "1-5": "1 à 5", "6-20": "6 à 20", "21-50": "21 à 50", "50+": "Plus de 50" } }),
-    q("services", "Services ou équipes", { help: "Commercial, atelier, pose, comptabilité…" }),
-    q("responsables", "Responsables et ce dont chacun répond", { kind: "textarea", help: "Un par ligne : « Sara — ventes et devis »." }),
-    q("sites", "Sites, ateliers ou magasins", { help: "Leur ville, et ce qui s'y fait." })
+  Object.freeze({ id: "organisation", label: "Organisation", usage: "Affectations et circuits de validation", intro: "Parlons maintenant de votre organisation.", questions: Object.freeze([
+    q("effectif", "Effectif", { kind: "choice", required: true, ask: "Combien de personnes travaillent dans l'entreprise, vous compris ?", choices: { "1-5": "1 à 5", "6-20": "6 à 20", "21-50": "21 à 50", "50+": "Plus de 50" } }),
+    q("services", "Services ou équipes", { ask: "Quels sont vos services ou vos équipes ?", help: "Commercial, atelier, pose, comptabilité…" }),
+    q("responsables", "Responsables et ce dont chacun répond", { kind: "textarea", ask: "Qui sont les responsables, et de quoi chacun répond-il ?", help: "Un par ligne : « Sara — ventes et devis »." }),
+    q("sites", "Sites, ateliers ou magasins", { ask: "Où sont vos sites, vos ateliers ou vos magasins ?", help: "Leur ville, et ce qui s'y fait." })
   ]) }),
-  Object.freeze({ id: "langues", label: "Langues", usage: "Communication adaptée", questions: Object.freeze([
-    q("interface", "Langue de travail de l'équipe", { kind: "choice", choices: LANGS, help: "Arabe ou anglais : le menu et les titres du cockpit passent dans cette langue ; les écrans eux-mêmes restent en français pour l'instant." }),
-    q("echanges", "Langues des échanges avec les clients", { kind: "multi", required: true, choices: LANGS }),
-    q("ton", "Ton souhaité", { kind: "choice", choices: { formel: "Formel, vouvoiement", cordial: "Cordial, vouvoiement", direct: "Direct et simple" } })
+  Object.freeze({ id: "fonctionnement", label: "Fonctionnement actuel", usage: "Recommandation du Gérant", intro: "J'aimerais comprendre comment vous travaillez aujourd'hui.", questions: Object.freeze([
+    q("difficultes", "Difficultés rencontrées", { kind: "multi", choices: DIFFICULTIES, ask: "Qu'est-ce qui vous pèse le plus aujourd'hui ?", help: "Pour recommander les agents à mettre au travail en premier." }),
+    q("methodes", "Méthodes de travail actuelles", { kind: "textarea", ask: "Comment suivez-vous aujourd'hui vos devis, vos commandes et vos paiements ?", help: "En quelques mots : qui note quoi, et où." }),
+    q("outils", "Outils déjà utilisés", { kind: "multi", choices: TOOLS, ask: "Quels outils utilisez-vous déjà ?" })
   ]) }),
-  Object.freeze({ id: "vente", label: "Vente et documents", usage: "Calculs et conditions commerciales", questions: Object.freeze([
-    q("prix", "Prix annoncés aux clients", { kind: "choice", required: true, choices: { ht: "Hors taxes (HT)", ttc: "Toutes taxes comprises (TTC)" }, help: "Un prix dit aux agents sans préciser « HT » ou « TTC » est compris ainsi. Sans réponse : TTC. Les documents affichent toujours le HT, la TVA et le TTC." }),
-    q("validite_devis", "Validité d'un devis", { required: true, help: "En jours, par exemple « 30 jours »." }),
-    q("delais", "Délais habituels", { help: "Entre la commande et la livraison ou la fin de la prestation." }),
-    q("garanties", "Garanties données", { help: "Durée et ce qu'elles couvrent." }),
-    q("remises", "Remises et leur accord", { help: "Jusqu'où l'équipe peut remiser seule, et qui valide au-delà." })
+  Object.freeze({ id: "langues", label: "Langues", usage: "Communication adaptée", intro: "Il me reste à connaître vos règles, pour que les messages et les documents soient justes. D'abord, les langues.", questions: Object.freeze([
+    q("interface", "Langue de travail de l'équipe", { kind: "choice", choices: LANGS, ask: "Dans quelle langue votre équipe travaille-t-elle ?", help: "Arabe ou anglais : le menu et les titres du cockpit passent dans cette langue ; les écrans eux-mêmes restent en français pour l'instant." }),
+    q("echanges", "Langues des échanges avec les clients", { kind: "multi", required: true, choices: LANGS, ask: "Dans quelles langues échangez-vous avec vos clients ?" }),
+    q("ton", "Ton souhaité", { kind: "choice", ask: "Quel ton souhaitez-vous avec vos clients ?", choices: { formel: "Formel, vouvoiement", cordial: "Cordial, vouvoiement", direct: "Direct et simple" } })
   ]) }),
-  Object.freeze({ id: "production", label: "Production ou prestation", usage: "Suivi opérationnel", questions: Object.freeze([
-    q("etapes", "Étapes de fabrication", { kind: "textarea", sectors: ["fabrication"], help: "Dans l'ordre, une par ligne." }),
-    q("capacite", "Capacité de l'atelier", { sectors: ["fabrication"], help: "Combien de commandes à la fois, ou d'heures par semaine." }),
-    q("machines", "Machines à commande numérique", { kind: "choice", sectors: ["fabrication"], choices: { oui: "Oui", non: "Non" } }),
-    q("deroulement", "Déroulement d'une prestation", { kind: "textarea", sectors: ["services"], help: "Les étapes, du premier contact à la fin." }),
-    q("stock", "Gestion du stock", { sectors: ["negoce"], help: "Ce qui est tenu en stock, et où." }),
-    q("approvisionnement", "Fournisseurs et réapprovisionnement", { sectors: ["negoce"], help: "Les principaux, et leurs délais." }),
-    q("sous_traitance", "Sous-traitance", { help: "Ce qui est confié à d'autres, et à qui." })
+  Object.freeze({ id: "vente", label: "Vente et documents", usage: "Calculs et conditions commerciales", intro: "Passons à vos conditions de vente.", questions: Object.freeze([
+    q("prix", "Prix annoncés aux clients", { kind: "choice", required: true, ask: "Annoncez-vous vos prix hors taxes ou toutes taxes comprises ?", choices: { ht: "Hors taxes (HT)", ttc: "Toutes taxes comprises (TTC)" }, help: "Un prix dit aux agents sans préciser « HT » ou « TTC » est compris ainsi. Sans réponse : TTC. Les documents affichent toujours le HT, la TVA et le TTC." }),
+    q("validite_devis", "Validité d'un devis", { required: true, ask: "Combien de temps un devis reste-t-il valable ?", help: "En jours, par exemple « 30 jours »." }),
+    q("delais", "Délais habituels", { ask: "Quels sont vos délais habituels ?", help: "Entre la commande et la livraison ou la fin de la prestation." }),
+    q("garanties", "Garanties données", { ask: "Quelles garanties donnez-vous ?", help: "Durée et ce qu'elles couvrent." }),
+    q("remises", "Remises et leur accord", { ask: "Quelles remises votre équipe peut-elle accorder ?", help: "Jusqu'où l'équipe peut remiser seule, et qui valide au-delà." })
   ]) }),
-  Object.freeze({ id: "agents", label: "Agents IA", usage: "Configuration initiale", questions: Object.freeze([
-    q("souhaites", "Agents souhaités", { kind: "multi", choices: { commercial: "Commercial", production: "Production", finance: "Finance", marketing: "Marketing", rh: "Ressources humaines", administration: "Administratif" } }),
-    q("accord", "Ce qu'aucun agent ne fait sans accord", { kind: "multi", choices: { messages: "Envoyer un message à un client", documents: "Émettre un document", depenses: "Engager une dépense", publications: "Publier sur les réseaux" }, help: "Les documents et les paiements demandent toujours un accord." })
+  Object.freeze({ id: "production", label: "Production ou prestation", usage: "Suivi opérationnel", intro: "Pour finir, la façon dont le travail se fait chez vous.", questions: Object.freeze([
+    q("etapes", "Étapes de fabrication", { kind: "textarea", sectors: ["fabrication"], ask: "Quelles sont vos étapes de fabrication ?", help: "Dans l'ordre, une par ligne." }),
+    q("capacite", "Capacité de l'atelier", { sectors: ["fabrication"], ask: "Quelle est la capacité de votre atelier ?", help: "Combien de commandes à la fois, ou d'heures par semaine." }),
+    q("machines", "Machines à commande numérique", { kind: "choice", sectors: ["fabrication"], ask: "Avez-vous des machines à commande numérique ?", choices: { oui: "Oui", non: "Non" } }),
+    q("deroulement", "Déroulement d'une prestation", { kind: "textarea", sectors: ["services"], ask: "Comment se déroule une prestation ?", help: "Les étapes, du premier contact à la fin." }),
+    q("stock", "Gestion du stock", { sectors: ["negoce"], ask: "Comment gérez-vous votre stock ?", help: "Ce qui est tenu en stock, et où." }),
+    q("approvisionnement", "Fournisseurs et réapprovisionnement", { sectors: ["negoce"], ask: "Qui sont vos fournisseurs, et comment vous réapprovisionnez-vous ?", help: "Les principaux, et leurs délais." }),
+    q("sous_traitance", "Sous-traitance", { ask: "Confiez-vous une partie du travail à d'autres ?", help: "Ce qui est confié à d'autres, et à qui." })
   ]) }),
-  Object.freeze({ id: "objectifs", label: "Objectifs", usage: "Tableau de bord", questions: Object.freeze([
-    q("priorites", "Priorités des prochains mois", { kind: "textarea" }),
-    q("indicateurs", "Indicateurs suivis", { help: "Chiffre d'affaires, marge, délais, nombre de devis…" }),
-    q("alertes", "Alertes souhaitées", { help: "Ce qui doit vous être signalé tout de suite." })
+  Object.freeze({ id: "agents", label: "Agents IA", usage: "Configuration initiale", intro: "", questions: Object.freeze([
+    q("souhaites", "Agents souhaités", { kind: "multi", choices: WISHED_AGENTS, ask: "Quels agents voulez-vous mettre au travail en premier ?" }),
+    q("accord", "Ce qu'aucun agent ne fait sans accord", { kind: "multi", choices: APPROVALS, ask: "Qu'est-ce qu'aucun agent ne doit faire sans votre accord ?", help: "Les documents et les paiements demandent toujours un accord." })
+  ]) }),
+  Object.freeze({ id: "objectifs", label: "Objectifs", usage: "Tableau de bord", intro: "Voyons maintenant où vous voulez aller.", questions: Object.freeze([
+    q("priorites", "Priorités des prochains mois", { kind: "textarea", ask: "Quelles sont vos priorités pour les prochains mois ?" }),
+    q("indicateurs", "Indicateurs suivis", { ask: "Quels chiffres voulez-vous suivre ?", help: "Chiffre d'affaires, marge, délais, nombre de devis…" }),
+    q("alertes", "Alertes souhaitées", { ask: "De quoi voulez-vous être alerté ?", help: "Ce qui doit vous être signalé tout de suite." })
   ]) })
 ]);
 
@@ -280,4 +320,95 @@ export function agentBrief(state) {
     }
   }
   return lines.length > 0 ? `Ce que l'entreprise a dit d'elle au démarrage (à respecter, sans rien y ajouter) :\n- ${lines.join("\n- ")}` : "";
+}
+
+// --- The welcome by Le Gérant ----------------------------------------------------
+
+// His first words, as the redesign spec writes them (section 6).
+export const WELCOME_GREETING = "Bonjour, je suis votre Gérant. Je vais vous accompagner dans l'organisation et le développement de votre entreprise. Faisons connaissance.";
+
+// The order of a conversation: who the company is, how it works and where it
+// wants to go, then the team he recommends, then its rules.
+export const WELCOME_ORDER = Object.freeze(["activite", "organisation", "fonctionnement", "objectifs", "agents", "langues", "vente", "production"]);
+
+// The agent that takes each difficulty, and what it takes off the leader's
+// hands (the role the cockpit gives it, agent-team.js). « temps » has no
+// agent: Le Gérant keeps it.
+const DIFFICULTY_AGENT = Object.freeze({ devis: "commercial", paiements: "finance", tresorerie: "finance", delais: "production", achats: "achats", administratif: "administration", clients: "marketing", equipe: "rh" });
+const AGENT_SPECIALIST = Object.freeze({ commercial: "commercial", production: "production", finance: "finance", achats: "purchasing", marketing: "marketing", rh: "hr", administration: "administration" });
+const AGENT_TAKES = Object.freeze({
+  commercial: "prépare les devis et relance les clients",
+  production: "suit l'avancement des commandes et signale les retards",
+  finance: "suit les factures, les encaissements et les impayés",
+  achats: "suit les matières, le stock et les besoins d'achat",
+  marketing: "prépare les campagnes et les offres",
+  rh: "suit les présences, les congés et les contrats",
+  administration: "tient le registre des documents et les dossiers"
+});
+
+// What Le Gérant recommends from what the company said: the agents to put to
+// work first, each with the difficulties it answers; those no agent of the
+// company takes stay with him. team: the company's team ({ active, allowed },
+// by agent-team.js id) when the cockpit knows it — an agent its template or
+// plan does not open is never recommended. Without a difficulty said, the
+// agents its team already counts. proposals: the answers he would give to the
+// two questions of the team, shown ticked and saved only once the direction
+// validates them.
+export function welcomeRecommendation(state, { team = null } = {}) {
+  const given = state.answers?.["fonctionnement.difficultes"];
+  const said = Array.isArray(given) ? given.filter((id) => Object.hasOwn(DIFFICULTIES, id)) : [];
+  const statusOf = (agent) => {
+    if (!team) {
+      return null;
+    }
+    const specialist = AGENT_SPECIALIST[agent];
+    return (team.active ?? []).includes(specialist) ? "active" : (team.allowed ?? []).includes(specialist) ? "available" : "unavailable";
+  };
+  const reasons = new Map();
+  const own = [];
+  for (const id of said) {
+    const agent = DIFFICULTY_AGENT[id];
+    if (!agent || statusOf(agent) === "unavailable") {
+      own.push(DIFFICULTIES[id]);
+    } else {
+      reasons.set(agent, [...(reasons.get(agent) ?? []), DIFFICULTIES[id]]);
+    }
+  }
+  let basis = "difficulties";
+  if (reasons.size === 0) {
+    for (const agent of Object.keys(WISHED_AGENTS)) {
+      if (statusOf(agent) === "active") {
+        reasons.set(agent, []);
+      }
+    }
+    basis = reasons.size > 0 ? "team" : "none";
+  }
+  const agents = Object.keys(WISHED_AGENTS).filter((agent) => reasons.has(agent)).map((agent) => ({
+    id: agent,
+    specialist: AGENT_SPECIALIST[agent],
+    label: WISHED_AGENTS[agent],
+    takes: AGENT_TAKES[agent],
+    reasons: reasons.get(agent),
+    status: statusOf(agent)
+  }));
+  const proposals = { "agents.accord": Object.keys(APPROVALS) };
+  if (agents.length > 0) {
+    proposals["agents.souhaites"] = agents.map((agent) => agent.id);
+  }
+  return { basis, agents, own, proposals };
+}
+
+// The conversation of the start: his first words, the order of the rubrics for
+// this company's sector, and his recommendation as it stands.
+export function welcomeConversation(state, { team = null, company = "" } = {}) {
+  const sections = sectionsFor(state.sector);
+  const name = text(company);
+  return {
+    greeting: [
+      WELCOME_GREETING,
+      `${name ? `Votre espace ${name} est prêt` : "Votre espace est prêt"}, avec une équipe d'agents choisie pour votre secteur : ${ONBOARDING_SECTORS[state.sector] ?? state.sector}. Je vous pose quelques questions : chaque réponse est enregistrée tout de suite, vous pouvez en passer une, vous arrêter et reprendre plus tard.`
+    ],
+    order: WELCOME_ORDER.filter((id) => sections.some((section) => section.id === id)),
+    recommendation: welcomeRecommendation(state, { team })
+  };
 }

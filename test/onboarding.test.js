@@ -5,13 +5,18 @@ import { join } from "node:path";
 import test from "node:test";
 import { HkidsDocumentService, InMemoryRepository } from "../src/index.js";
 import { brandPayload, setAgentBrief } from "../src/company/company-profile.js";
-import { ONBOARDING_STEPS, agentBrief, createFileOnboardingBook, createMemoryOnboardingBook, onboardingProgress, sectionsFor, sectorOf } from "../src/company/onboarding.js";
+import { ONBOARDING_STEPS, WELCOME_GREETING, WELCOME_ORDER, agentBrief, createFileOnboardingBook, createMemoryOnboardingBook, onboardingProgress, sectionsFor, sectorOf, welcomeConversation, welcomeRecommendation } from "../src/company/onboarding.js";
 import { buildAuthenticatedApi } from "../test-support/api-auth.js";
 
 // The start of a company in its cockpit (cahier des charges plateforme,
 // sections 3 and 4): a questionnaire saved as it is answered, « non
 // applicable » allowed, questions of its sector, the steps done and what is
 // missing, and its answers told to its agents. Invented company only.
+//
+// The same questionnaire is asked by Le Gérant as a conversation (cahier des
+// charges de refonte, section 6): his first words, a question in his own words
+// for each, three more of how the company works today, and the team he
+// recommends from what it said — a proposal, never an answer given for it.
 
 const clock = () => new Date("2026-12-06T10:00:00Z");
 
@@ -145,4 +150,92 @@ test("the direction answers and validates in the cockpit; another role reads onl
   if (events.length) {
     assert.ok(events.some((event) => event.type === "company_onboarding_completed"));
   }
+});
+
+test("Le Gérant asks every question in his own words, and three more of how the company works today", async () => {
+  assert.equal(WELCOME_GREETING, "Bonjour, je suis votre Gérant. Je vais vous accompagner dans l'organisation et le développement de votre entreprise. Faisons connaissance.", "the redesign spec's sentence, word for word");
+  for (const sector of ["fabrication", "services", "negoce"]) {
+    const sections = sectionsFor(sector);
+    for (const section of sections) {
+      for (const question of section.questions) {
+        assert.match(question.ask, /^[A-ZÀ-Ý].+ \?$/, `${sector} ${section.id}.${question.id}: asked as a question`);
+        assert.ok(question.label && !question.label.endsWith("?"), "the form keeps its own label");
+      }
+    }
+    const added = sections.find((section) => section.id === "fonctionnement");
+    assert.deepEqual(added.questions.map((question) => question.id), ["difficultes", "methodes", "outils"], `${sector}: difficulties, methods and tools`);
+    assert.ok(added.questions.every((question) => !question.required), "none is required: a start validated before them stays validated");
+
+    const state = await createMemoryOnboardingBook({ clock, sector }).state();
+    const welcome = welcomeConversation(state, { company: "Cabinet Exemple" });
+    assert.deepEqual([...welcome.order].sort(), sections.map((section) => section.id).sort(), `${sector}: every rubric is in the conversation, once`);
+    assert.equal(welcome.greeting[0], WELCOME_GREETING);
+    assert.match(welcome.greeting[1], /Votre espace Cabinet Exemple est prêt/);
+    assert.match(welcome.greeting[1], /vous pouvez en passer une, vous arrêter et reprendre plus tard/);
+  }
+  assert.deepEqual(WELCOME_ORDER.slice(0, 5), ["activite", "organisation", "fonctionnement", "objectifs", "agents"], "who the company is and where it goes, then the team he recommends; its rules after");
+  assert.match(welcomeConversation({ sector: "services", answers: {} }).greeting[1], /^Votre espace est prêt/, "no name, no blank in the sentence");
+});
+
+test("his recommendation follows what the company said, within its own team, and answers nothing for it", async (t) => {
+  t.after(() => setAgentBrief(""));
+  const book = createMemoryOnboardingBook({ clock, sector: "services" });
+  // A services company: no Production in its team, Marketing open but not switched on.
+  const team = { active: ["commercial", "finance", "hr", "administration"], allowed: ["commercial", "finance", "hr", "marketing", "administration"] };
+
+  let advice = welcomeRecommendation(await book.state(), { team });
+  assert.equal(advice.basis, "team", "nothing said: the agents its team already counts");
+  assert.deepEqual(advice.agents.map((agent) => agent.id), ["commercial", "finance", "rh", "administration"]);
+  assert.ok(advice.agents.every((agent) => agent.reasons.length === 0 && agent.status === "active"));
+  const unknown = welcomeRecommendation(await book.state());
+  assert.equal(unknown.basis, "none", "no team known, nothing said: no agent is named");
+  assert.deepEqual(unknown.agents, []);
+  assert.equal(unknown.proposals["agents.souhaites"], undefined);
+
+  await book.answer({ "fonctionnement.difficultes": ["devis", "paiements", "tresorerie", "delais", "clients", "temps"], "fonctionnement.outils": ["tableur", "whatsapp"] });
+  advice = welcomeRecommendation(await book.state(), { team });
+  assert.equal(advice.basis, "difficulties");
+  assert.deepEqual(advice.agents.map((agent) => [agent.id, agent.specialist, agent.status]), [["commercial", "commercial", "active"], ["finance", "finance", "active"], ["marketing", "marketing", "available"]]);
+  assert.deepEqual(advice.agents.find((agent) => agent.id === "finance").reasons, ["Se faire payer à temps", "Voir clair dans la trésorerie"], "each agent with the difficulties it answers, in the company's words");
+  assert.ok(advice.agents.every((agent) => agent.takes && agent.label));
+  assert.deepEqual(advice.own, ["Tenir les délais", "Tout passe par moi, je manque de temps"], "what no agent of its team takes stays with Le Gérant");
+  assert.deepEqual(advice.proposals["agents.souhaites"], ["commercial", "finance", "marketing"]);
+  assert.deepEqual(advice.proposals["agents.accord"], ["messages", "documents", "depenses", "publications"], "everything under the direction's approval to begin with");
+
+  const state = await book.state();
+  assert.equal(state.answers["agents.souhaites"], undefined, "a proposal: nothing is answered for the company");
+  assert.equal(state.answers["agents.accord"], undefined);
+  const brief = agentBrief(state);
+  assert.match(brief, /Difficultés rencontrées : Répondre aux demandes et suivre les devis, Se faire payer à temps/, "what weighs on the company is told to its agents");
+  assert.match(brief, /Outils déjà utilisés : Excel ou Google Sheets, WhatsApp/);
+
+  await book.answer(advice.proposals);
+  assert.deepEqual((await book.state()).answers["agents.souhaites"], ["commercial", "finance", "marketing"], "what he proposes is an answer the questionnaire accepts, once the direction gives it");
+  await book.answer({ "fonctionnement.difficultes": "na" });
+  assert.equal(welcomeRecommendation(await book.state(), { team }).basis, "team", "« non applicable » names no difficulty");
+});
+
+test("the cockpit hands the conversation with the questionnaire, the recommendation drawn from the company's own team", async (t) => {
+  const repository = new InMemoryRepository();
+  const documentService = new HkidsDocumentService({ repository, outputDir: await tempDir(t) });
+  const onboardingBook = createMemoryOnboardingBook({ clock, sector: "fabrication" });
+  const { app, inject } = await buildAuthenticatedApi({ repository, documentService, onboardingBook, clock });
+  t.after(() => app.close());
+  t.after(() => setAgentBrief(""));
+
+  const read = JSON.parse((await inject({ method: "GET", url: "/api/company/onboarding" })).body);
+  assert.equal(read.welcome.greeting[0], WELCOME_GREETING);
+  assert.deepEqual(read.welcome.order, [...WELCOME_ORDER]);
+  assert.equal(read.welcome.recommendation.basis, "team");
+  assert.ok(read.sections.every((section) => section.questions.every((question) => question.ask)), "each question comes with the words to ask it");
+  const team = JSON.parse((await inject({ method: "GET", url: "/api/agents/config" })).body).team;
+  assert.deepEqual(read.welcome.recommendation.agents.map((agent) => agent.specialist).filter((id) => !team.active.includes(id)), [], "only agents of its team");
+
+  const said = JSON.parse((await inject({ method: "PUT", url: "/api/company/onboarding", payload: { answers: { "fonctionnement.difficultes": ["delais", "achats"] } } })).body);
+  assert.equal(said.welcome.recommendation.basis, "difficulties");
+  assert.deepEqual(said.welcome.recommendation.agents.map((agent) => [agent.id, agent.status]), [["production", "active"], ["achats", "active"]]);
+  assert.equal(said.answers["agents.souhaites"], undefined, "saved only once the direction validates it");
+  const refused = await inject({ method: "PUT", url: "/api/company/onboarding", payload: { answers: { "fonctionnement.difficultes": ["tout"] } } });
+  assert.equal(refused.statusCode, 400);
+  assert.equal(JSON.parse(refused.body).details.field, "fonctionnement.difficultes");
 });

@@ -4482,6 +4482,19 @@ agentRoster.addEventListener("toggle", (event) => {
   }
 }, true);
 agentRoster.addEventListener("click", async (event) => {
+  // « Personnaliser » opens the agent's settings on its name, avatar and colour.
+  const personalise = event.target.closest?.("[data-personalise]");
+  if (personalise) {
+    const block = agentRoster.querySelector(`[data-settings-of="${CSS.escape(personalise.dataset.personalise)}"]`);
+    if (block) {
+      block.open = true;
+      teamView.open.add(personalise.dataset.personalise);
+      const fields = block.querySelector(".agent-persona");
+      fields?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      fields?.querySelector("[name='name']")?.focus({ preventScroll: true });
+    }
+    return;
+  }
   const toggle = event.target.closest?.("[data-agent-active]");
   if (toggle) {
     const on = toggle.dataset.agentActive === "on";
@@ -5290,6 +5303,7 @@ function teamCard(agent) {
         <div class="min-w-0 flex-1">
           <h3>${teamCardName(agent)}</h3>
           <p>${escapeHtml(agent.mission)}</p>
+          ${teamView.config.has(agent.id) ? `<button type="button" class="link-button agent-personalise" data-personalise="${escapeHtml(agent.id)}">${icon("pencil")}Personnaliser : nom, avatar, couleur</button>` : ""}
           ${roster?.parent ? `<small class="muted">↳ sous ${escapeHtml(roster.parent)}</small>` : ""}
         </div>
         ${teamView.responded.has(agent.id) ? '<span class="tag ok">a répondu</span>' : ""}

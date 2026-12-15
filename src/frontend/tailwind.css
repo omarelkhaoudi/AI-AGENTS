@@ -2964,12 +2964,25 @@
     @apply absolute inset-0 m-0 size-full cursor-pointer opacity-0;
   }
 
+  /* The series wears the colour chosen for the agent. */
+  .agent-avatars .avatar {
+    --c: inherit;
+  }
+
   .agent-avatars input:checked + .avatar {
     box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink);
   }
 
   .agent-avatars input:focus-visible + .avatar {
     @apply outline-2 outline-offset-4 outline-brand;
+  }
+
+  .agent-personalise {
+    @apply mt-1.5 inline-flex items-center gap-1.5 text-[12.5px];
+  }
+
+  .agent-personalise svg {
+    @apply size-3.5;
   }
 
   .agent-job {

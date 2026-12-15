@@ -78,6 +78,8 @@ test("the cockpit saves the name with the agent's settings and gives the names t
   const script = (await inject({ method: "GET", url: "/app/app.js" })).body;
   assert.match(script, /\/api\/agents\/personas/);
   assert.match(script, /Il reste présenté comme un agent IA/);
+  assert.match(script, /data-personalise=/, "each card says where to personalise its agent");
+  assert.match(script, /Personnaliser : nom, avatar, couleur/);
 });
 
 test("the direction gives an agent one of the drawn avatars; the cockpit draws every one the server accepts", async (t) => {

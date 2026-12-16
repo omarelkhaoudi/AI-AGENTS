@@ -6,7 +6,10 @@ export const DEFAULT_TVA_RATE = 0.2;
 export const MONEY_SCALE = 2;
 
 export function roundMoney(value) {
-  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+  // 1099.785 is held as 1099.78499999…: read to fifteen figures first, then
+  // rounded, the half away from zero on both sides.
+  const amount = Number(value);
+  return (Math.sign(amount) * Math.round(Number((Math.abs(amount) * 100).toPrecision(14)))) / 100 + 0;
 }
 
 // Rounds every term before adding, so a total is the sum of the amounts a

@@ -180,6 +180,26 @@ export const PLATFORM_MIGRATIONS = Object.freeze([
         ADD COLUMN promo_trial_days integer;
       CREATE INDEX platform_company_promo_code ON platform_company (promo_code);
     `
+  }),
+  // What the platform publishes of itself (site.js), and how many times a day
+  // its public page was seen (audience.js): counts, never a visitor.
+  Object.freeze({
+    id: "007_public_site",
+    sql: `
+      CREATE TABLE platform_setting (
+        key text PRIMARY KEY,
+        value jsonb NOT NULL,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE TABLE platform_daily_count (
+        day date NOT NULL,
+        name text NOT NULL,
+        language text NOT NULL,
+        source text NOT NULL,
+        count integer NOT NULL DEFAULT 0,
+        PRIMARY KEY (day, name, language, source)
+      );
+    `
   })
 ]);
 
@@ -339,7 +359,10 @@ export async function createPostgresPlatformStore({ connectionString, pool = nul
   let ownPool = null;
   if (!pool) {
     const { default: pg } = await import("pg");
-    ownPool = new pg.Pool({ connectionString, max: 5 });
+    ownPool = new pg.Pool({ connectionString, max: 5, connectionTimeoutMillis: 10_000 });
+    // A connection lost while it waits (the database restarts) is opened again
+    // at the next request: unheard, this event would stop the portal.
+    ownPool.on("error", (error) => console.error(`Base du portail : connexion perdue (${error.message}).`));
   }
   const db = pool ?? ownPool;
   await migratePlatformDatabase(db);
@@ -769,12 +792,50 @@ export async function createPostgresPlatformStore({ connectionString, pool = nul
       await db.query("INSERT INTO platform_event (type, account_id, metadata) VALUES ($1, $2, $3)", [type, accountId, JSON.stringify(metadata)]);
     },
 
-    async events({ accountId = null, type = null } = {}) {
+    async events({ accountId = null, type = null, since = null } = {}) {
       const rows = (await db.query(
-        "SELECT type, account_id, metadata, at FROM platform_event WHERE ($1::uuid IS NULL OR account_id = $1) AND ($2::text IS NULL OR type = $2) ORDER BY id",
-        [accountId, type]
+        "SELECT type, account_id, metadata, at FROM platform_event WHERE ($1::uuid IS NULL OR account_id = $1) AND ($2::text IS NULL OR type = $2) AND ($3::timestamptz IS NULL OR at >= $3) ORDER BY id",
+        [accountId, type, since]
       )).rows;
       return rows.map((row) => ({ type: row.type, accountId: row.account_id, metadata: row.metadata, at: iso(row.at) }));
+    },
+
+    // Entries older than a date, by type (retention.js): how many went.
+    async deleteEvents({ types, before }) {
+      return (await db.query("DELETE FROM platform_event WHERE type = ANY($1) AND at < $2", [types, before])).rowCount ?? 0;
+    },
+
+    // Sessions and one-time links past their date: they opened nothing more.
+    async deleteExpired(before) {
+      const sessions = await db.query("DELETE FROM platform_session WHERE expires_at < $1", [before]);
+      const tokens = await db.query("DELETE FROM platform_email_token WHERE expires_at < $1", [before]);
+      return (sessions.rowCount ?? 0) + (tokens.rowCount ?? 0);
+    },
+
+    async getSetting(key) {
+      return (await one("SELECT value FROM platform_setting WHERE key = $1", [key]))?.value ?? null;
+    },
+
+    async setSetting(key, value) {
+      await db.query(
+        "INSERT INTO platform_setting (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()",
+        [key, JSON.stringify(value)]
+      );
+    },
+
+    async addCount({ day, name, language, source }) {
+      await db.query(
+        "INSERT INTO platform_daily_count (day, name, language, source, count) VALUES ($1, $2, $3, $4, 1) ON CONFLICT (day, name, language, source) DO UPDATE SET count = platform_daily_count.count + 1",
+        [day, name, language, source]
+      );
+    },
+
+    async counts({ from, to }) {
+      const rows = (await db.query(
+        "SELECT to_char(day, 'YYYY-MM-DD') AS day, name, language, source, count FROM platform_daily_count WHERE day BETWEEN $1 AND $2 ORDER BY day, name, language, source",
+        [from, to]
+      )).rows;
+      return rows.map((row) => ({ ...row, count: Number(row.count) }));
     },
 
     async close() {

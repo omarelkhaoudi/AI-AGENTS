@@ -173,10 +173,12 @@ export function createProvisioningService({ store, clock = () => new Date(), gra
       // reactivation) was not queued, so it is caught up now.
       const now = await store.findCompanyById(company.id);
       const closed = now.status === "suspended" || now.status === "terminated";
-      if (job.kind === "suspend" && !closed) {
-        await store.enqueueJob({ companyId: now.id, kind: "resume" });
-      } else if (job.kind === "resume" && closed) {
+      // A change of offer does not say what the cockpit's state is: it is put
+      // as the company's is.
+      if (closed && job.kind !== "suspend") {
         await store.enqueueJob({ companyId: now.id, kind: "suspend" });
+      } else if (!closed && (job.kind === "suspend" || (job.kind === "plan" && job.createdAt && now.statusChangedAt > job.createdAt))) {
+        await store.enqueueJob({ companyId: now.id, kind: "resume" });
       }
       return now;
     },

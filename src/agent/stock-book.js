@@ -301,7 +301,7 @@ export function stockOverview(state, today, { recentDays = 30 } = {}) {
     // Weighted average of the entries that gave a price (coût moyen pondéré).
     const priced = own.filter((movement) => movement.kind === "entree" && movement.unitCost !== null);
     const pricedQuantity = priced.reduce((sum, movement) => sum + movement.quantity, 0);
-    const averageCost = pricedQuantity > 0 ? money(priced.reduce((sum, movement) => sum + movement.quantity * movement.unitCost, 0) / pricedQuantity) : null;
+    const averageCost = pricedQuantity > 0 ? priced.reduce((sum, movement) => sum + movement.quantity * movement.unitCost, 0) / pricedQuantity : null;
     const below = item.minimum !== null && onHand <= item.minimum;
     return {
       id: item.id,
@@ -312,7 +312,8 @@ export function stockOverview(state, today, { recentDays = 30 } = {}) {
       minimum: item.minimum,
       supplier: item.supplier,
       leadTimeDays: item.leadTimeDays,
-      averageCost,
+      averageCost: averageCost !== null ? money(averageCost) : null,
+      // From the exact average: 10 000 screws at 0,035 are 350, not 400.
       value: averageCost !== null ? money(Math.max(0, onHand) * averageCost) : null,
       status: below ? (onHand <= 0 ? "rupture" : "sous_minimum") : "ok",
       lastMovement: own.reduce((latest, movement) => (!latest || movement.day > latest ? movement.day : latest), null),

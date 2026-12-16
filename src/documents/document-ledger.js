@@ -194,7 +194,7 @@ export function checkInvoice(documents, document, { replaceExisting = false } = 
   const dossier = dossierOf([...others, proposed], { type: INVOICE, number });
   const previous = dossier.invoices.filter((entry) => entry !== proposed);
   const invoicedBefore = roundMoney(previous.reduce((sum, entry) => sum + (entry.totalTtc ?? 0), 0));
-  const exceeds = dossier.ceiling !== null && dossier.invoiced > dossier.ceiling + TOLERANCE;
+  const exceeds = dossier.ceiling !== null && roundMoney(dossier.invoiced - dossier.ceiling) > TOLERANCE;
   return Object.freeze({
     ok: !exceeds,
     dossier,
@@ -217,7 +217,7 @@ export function checkCreditNote(documents, document, { replaceExisting = false }
   const creditedBefore = roundMoney(previous.reduce((sum, entry) => sum + (entry.totalTtc ?? 0), 0));
   const invoiceTotal = invoice?.totalTtc ?? null;
   const total = Number(document.totals?.totalTtc ?? 0);
-  const fits = invoiceTotal !== null && roundMoney(creditedBefore + total) <= invoiceTotal + TOLERANCE;
+  const fits = invoiceTotal !== null && roundMoney(creditedBefore + total - invoiceTotal) <= TOLERANCE;
   return Object.freeze({
     ok: invoice !== null && fits,
     reason: invoice === null ? "invoice_not_issued" : invoiceTotal === null ? "invoice_amount_unknown" : fits ? null : "exceeds_invoice",

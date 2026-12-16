@@ -339,7 +339,9 @@ function subscriptionBook(book, clock, overrides) {
           const packs = (client.packs ?? []).filter((pack) => pack.month === previousMonth(period));
           const packsHt = roundMoney(packs.reduce((sum, pack) => sum + pack.mad, 0));
           // And the prorata of an offer moved up to the month before.
-          const prorata = (client.prorata ?? []).filter((entry) => entry.month === previousMonth(period));
+          // unless that month was invoiced at the new price already.
+          const before = state.invoices.find((invoice) => invoice.slug === client.slug && invoice.period === previousMonth(period) && invoice.cycle === "mensuel");
+          const prorata = (client.prorata ?? []).filter((entry) => entry.month === previousMonth(period) && !(before && before.subscriptionHt === client.priceHt && String(before.preparedAt ?? "").slice(0, 10) >= entry.day && entry.day));
           const prorataHt = roundMoney(prorata.reduce((sum, entry) => sum + entry.mad, 0));
           // A year already invoiced covers this month: only what was added to
           // it (packs, prorata) is invoiced, and nothing when there is none.

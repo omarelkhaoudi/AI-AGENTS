@@ -4,6 +4,7 @@ import { createPostgresPlatformStore } from "./platform/postgres-store.js";
 import { createPlatformMailer } from "./platform/mailer.js";
 import { buildPlatform } from "./platform/server.js";
 import { adminEmailsFrom } from "./platform/administration.js";
+import { applyRetention } from "./platform/retention.js";
 import { readFileSync } from "node:fs";
 import { generatePortalKeys, privateKeyFrom, publicBase64Of } from "./security/portal-token.js";
 
@@ -57,6 +58,12 @@ const app = buildPlatform({
 if (!databaseUrl) {
   console.log("Portail sans base de données : les comptes sont perdus à l'arrêt (PLATFORM_DATABASE_URL absent).");
 }
+
+// Once at start, then every day: what the portal no longer needs goes
+// (platform/retention.js). A failure waits for the next day.
+const clean = () => applyRetention({ store }).catch((error) => console.error(`Nettoyage du portail : ${error.message}`));
+clean();
+setInterval(clean, 24 * 3600 * 1000).unref();
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, async () => {

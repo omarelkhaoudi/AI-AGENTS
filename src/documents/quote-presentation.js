@@ -1,4 +1,5 @@
 import { HKIDS_DOCUMENT_TYPES } from "./document-schema.js";
+import { vatPercent } from "./document-labels.js";
 import { printedDocumentNumber } from "../company/company-profile.js";
 import { HKIDS_FIXED_IDENTITY, documentTitleFor } from "./hkids-template.js";
 import { discountRowLabel, formatMoney } from "./pdf-renderer.js";
@@ -118,7 +119,7 @@ export function createQuotePresentation(quote) {
       ]
       : []),
     ["TOTAL HT", formatMoney(totals.totalHt)],
-    [`TVA ${Math.round(Number(totals.tvaRate) * 100)} %`, formatMoney(totals.tva)],
+    [`TVA ${vatPercent({ totals })} %`, formatMoney(totals.tva)],
     ["TOTAL TTC", formatMoney(totals.totalTtc)]
   ];
 

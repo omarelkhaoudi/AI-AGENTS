@@ -70,6 +70,7 @@ export function materialNeeds(orders, overview) {
     }
     const { lines, nestingError } = sheetMaterials(sheet);
     const out = taken.get(String(order.number)) ?? [];
+    const claimed = new Map();
     known.push({
       number: order.number,
       client: order.client,
@@ -79,10 +80,16 @@ export function materialNeeds(orders, overview) {
       taken: out,
       lines: lines.map((line) => {
         const item = byName.get(plain(line.material)) ?? null;
-        const total = totals.get(plain(line.material)) ?? { material: line.material, item, orders: [], pieces: 0, panels: 0, panelsKnown: true };
+        const total = totals.get(plain(line.material)) ?? { material: line.material, item, orders: [], pieces: 0, panels: 0, taken: 0, panelsKnown: true };
         total.orders.push(order.number);
         total.pieces += line.pieces;
         total.panels += line.panels ?? 0;
+        // What already left the stock for this order is no longer to find.
+        const used = out.filter((entry) => plain(entry.name) === plain(line.material)).reduce((sum, entry) => sum + entry.quantity, 0);
+        const left = Math.max(0, used - (claimed.get(plain(line.material)) ?? 0));
+        const counted = Math.min(left, line.panels ?? 0);
+        claimed.set(plain(line.material), (claimed.get(plain(line.material)) ?? 0) + counted);
+        total.taken += counted;
         total.panelsKnown = total.panelsKnown && line.panels !== null;
         totals.set(plain(line.material), total);
         return { ...line, item };
@@ -104,7 +111,7 @@ export function materialNeeds(orders, overview) {
         pieces: total.pieces,
         panels: total.panelsKnown && total.panels > 0 ? total.panels : null,
         item: total.item,
-        missing: countable ? Math.max(0, round(total.panels - total.item.onHand)) : null
+        missing: countable ? Math.max(0, round(total.panels - total.taken - total.item.onHand)) : null
       };
     }).sort((a, b) => a.material.localeCompare(b.material, "fr")),
     alerts: overview?.alerts ?? [],

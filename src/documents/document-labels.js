@@ -74,3 +74,8 @@ const AR = Object.freeze({
 export function documentLabels(language = "fr") {
   return language === "ar" ? AR : FR;
 }
+
+// The rate a document was counted with, as it is written: 20, or 5,5.
+export function vatPercent(document) {
+  return String(Math.round(Number(document.totals?.tvaRate ?? document.tvaRate ?? 0.2) * 10_000) / 100).replace(".", ",");
+}

@@ -99,6 +99,7 @@ export function createAdministration({ store, clock = () => new Date(), adminEma
 
   return Object.freeze({
     isAdmin,
+    assertAdmin,
 
     // Screen 9: the offer of a company, for its direction.
     async offerOf(account, slug) {

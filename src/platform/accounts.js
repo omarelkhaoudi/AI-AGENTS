@@ -1,6 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { burnPasswordCheck, hashPassword, MIN_PASSWORD_LENGTH, PasswordError, verifyPassword } from "../security/password.js";
 import { isEmailAddress } from "../integrations/email-smtp.js";
+import { emailText } from "./email-texts.js";
+import { homeAddress, siteLanguage } from "./languages/index.js";
+import { cleanSource } from "./audience.js";
 
 // The people of the platform: one account per person, one password, whatever
 // the number of companies they belong to (cahier des charges, sections 2 and 3).
@@ -70,7 +73,9 @@ export function publicAccount(account) {
 }
 
 export function createAccountService({ store, mailer, clock = () => new Date(), baseUrl }) {
-  const link = (path, secret) => `${baseUrl.replace(/\/+$/, "")}/#/${path}?jeton=${encodeURIComponent(secret)}`;
+  // A link opens the portal in the language it was asked from.
+  const page = (path, language) => `${homeAddress(baseUrl, language)}#/${path}`;
+  const link = (path, secret, language) => `${page(path, language)}?jeton=${encodeURIComponent(secret)}`;
 
   async function issueToken(account, kind, hours) {
     await store.deleteTokens({ accountId: account.id, kind });
@@ -79,22 +84,9 @@ export function createAccountService({ store, mailer, clock = () => new Date(), 
     return secret;
   }
 
-  async function sendVerification(account) {
+  async function sendVerification(account, language) {
     const secret = await issueToken(account, VERIFY_EMAIL, VERIFY_HOURS);
-    await mailer.send({
-      to: account.email,
-      kind: VERIFY_EMAIL,
-      subject: "Confirmez votre adresse e-mail",
-      text: [
-        `Bonjour ${account.name},`,
-        "",
-        "Pour activer votre compte, confirmez votre adresse e-mail en ouvrant ce lien :",
-        link("verifier", secret),
-        "",
-        `Le lien est valable ${VERIFY_HOURS} heures et ne sert qu'une fois.`,
-        "Si vous n'avez rien demandé, ignorez ce message : aucun compte ne sera activé."
-      ].join("\n")
-    });
+    await mailer.send({ to: account.email, ...emailText(VERIFY_EMAIL, language, { name: account.name, link: link("verifier", secret, language), hours: VERIFY_HOURS }) });
   }
 
   async function openSession(account) {
@@ -107,7 +99,7 @@ export function createAccountService({ store, mailer, clock = () => new Date(), 
   return Object.freeze({
     minPasswordLength: MIN_PASSWORD_LENGTH,
 
-    async signUp({ name, email, password }) {
+    async signUp({ name, email, password, language, source }) {
       const cleanedName = cleanName(name);
       const cleanedEmail = cleanEmail(email);
       const passwordHash = await newHash(password);
@@ -115,24 +107,14 @@ export function createAccountService({ store, mailer, clock = () => new Date(), 
       if (!account) {
         // Already known: same answer as a new account, and its owner is told.
         const existing = await store.findAccountByEmail(cleanedEmail);
-        await mailer.send({
-          to: cleanedEmail,
-          kind: "signup_existing",
-          subject: "Une inscription avec votre adresse",
-          text: [
-            `Bonjour ${existing?.name ?? ""},`.trim(),
-            "",
-            "Quelqu'un vient d'essayer de créer un compte avec votre adresse e-mail, qui en a déjà un.",
-            "Si c'était vous, connectez-vous, ou demandez un nouveau mot de passe si vous l'avez oublié :",
-            `${baseUrl.replace(/\/+$/, "")}/#/oubli`,
-            "Sinon, vous n'avez rien à faire : votre compte n'a pas changé."
-          ].join("\n")
-        });
+        await mailer.send({ to: cleanedEmail, ...emailText("signup_existing", language, { name: existing?.name ?? "", link: page("oubli", language) }) });
         await store.record({ type: "signup_existing_email", accountId: existing?.id ?? null });
         return { ok: true };
       }
-      await store.record({ type: "account_created", accountId: account.id });
-      await sendVerification(account);
+      // The language and where the visit came from, for the count of the
+      // sign-ups (audience.js).
+      await store.record({ type: "account_created", accountId: account.id, metadata: { language: siteLanguage(language).code, source: cleanSource(source) } });
+      await sendVerification(account, language);
       return { ok: true };
     },
 
@@ -147,7 +129,7 @@ export function createAccountService({ store, mailer, clock = () => new Date(), 
     },
 
     // Only after the password is right: a wrong one says nothing of the account.
-    async resendVerification({ email, password }) {
+    async resendVerification({ email, password, language }) {
       const account = await store.findAccountByEmail(normalizeEmail(email));
       if (!account || !(await verifyPassword(password, account.passwordHash))) {
         if (!account) {
@@ -156,7 +138,7 @@ export function createAccountService({ store, mailer, clock = () => new Date(), 
         throw new AccountError("E-mail ou mot de passe incorrect.", "LOGIN_FAILED", 401);
       }
       if (!account.emailVerifiedAt) {
-        await sendVerification(account);
+        await sendVerification(account, language);
       }
       return { ok: true };
     },
@@ -203,24 +185,11 @@ export function createAccountService({ store, mailer, clock = () => new Date(), 
     },
 
     // Same answer whether or not the address has an account.
-    async requestPasswordReset({ email }) {
+    async requestPasswordReset({ email, language }) {
       const account = await store.findAccountByEmail(normalizeEmail(email));
       if (account && account.status === "active") {
         const secret = await issueToken(account, RESET_PASSWORD, RESET_HOURS);
-        await mailer.send({
-          to: account.email,
-          kind: RESET_PASSWORD,
-          subject: "Choisir un nouveau mot de passe",
-          text: [
-            `Bonjour ${account.name},`,
-            "",
-            "Pour choisir un nouveau mot de passe, ouvrez ce lien :",
-            link("nouveau-mot-de-passe", secret),
-            "",
-            `Le lien est valable ${RESET_HOURS} heure et ne sert qu'une fois.`,
-            "Si vous n'avez rien demandé, ignorez ce message : votre mot de passe ne change pas."
-          ].join("\n")
-        });
+        await mailer.send({ to: account.email, ...emailText(RESET_PASSWORD, language, { name: account.name, link: link("nouveau-mot-de-passe", secret, language), hours: RESET_HOURS }) });
         await store.record({ type: "password_reset_requested", accountId: account.id });
       }
       return { ok: true };

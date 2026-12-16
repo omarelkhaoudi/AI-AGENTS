@@ -12,8 +12,17 @@
 # beside it with its own database, which holds no business data, on its own
 # private network: no cockpit reaches it, and it reaches no cockpit's database.
 
+# The containers' logs turn over: their size is bounded, and what they hold
+# (the address of who asks, the page) does not stay for ever.
+x-logs: &logs
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   db:
+    logging: *logs
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
@@ -29,6 +38,7 @@ services:
       retries: 20
 
   app:
+    logging: *logs
     build: ..
     restart: unless-stopped
     # Time for the answers on their way to finish when a new version replaces
@@ -60,6 +70,7 @@ services:
       - edge
 
   platform-db:
+    logging: *logs
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
@@ -77,6 +88,7 @@ services:
       - platform
 
   portal:
+    logging: *logs
     # The same image as the cockpit, started on the portal's own entry point.
     # It does not build it: at an update, build first and start after
     # (docker compose build && docker compose up -d). In one "up -d --build"
@@ -130,6 +142,7 @@ services:
       - edge
 
   demo:
+    logging: *logs
     # The public demonstration (src/demo-server.js): the cockpit of an invented
     # company, open to anyone without an account, read only. The same image,
     # and nothing else: no database, no volume, no key — like the portal it
@@ -155,6 +168,7 @@ services:
       - edge
 
   caddy:
+    logging: *logs
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on:

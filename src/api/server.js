@@ -61,7 +61,7 @@ import { COMMERCIAL_RULE_LIMITS, commercialFacts, readCommercialRules } from "..
 import { StockBookError, createMemoryStockBook, stockFacts } from "../agent/stock-book.js";
 import { PRIVACY_REQUEST_KINDS, PrivacyBookError, createMemoryPrivacyBook, processingRegister } from "../agent/privacy-book.js";
 import { REPORT_KINDS, ReportError, composeReport, createMemoryReportBook, reportDue, reportPeriod } from "../agent/periodic-reports.js";
-import { activityModule, composeDayBrief } from "../agent/day-brief.js";
+import { activityModule, anomalyModule, composeDayBrief } from "../agent/day-brief.js";
 import { composeDemoAnswer } from "../agent/demo-answers.js";
 import { BUDGET_CATEGORIES, BudgetBookError, budgetFacts, budgetStatus, createMemoryBudgetBook } from "../agent/budget-book.js";
 import { QUALITY_GRID_MODELS, QualityError, createMemoryQualityGridBook } from "../agent/quality-control.js";
@@ -87,7 +87,7 @@ import { assignTask, recordFollowUp, updateTask } from "../agent/company-tools.j
 import { createOpenAiTranscriberFromEnv } from "../agent/transcriber.js";
 import { createOpenAiEmbedderFromEnv } from "../agent/semantic-search.js";
 import { WhatsAppCloudError, createWhatsAppCloudClient, loadWhatsAppCloudConfig, verifyWebhookSignature } from "../integrations/whatsapp-cloud.js";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { AuthenticationError, authenticatePrincipal, createPrincipal, extractBearerToken } from "../security/authentication.js";
 import { assertCapability, roleSatisfiesCapability } from "../security/authorization.js";
 import { DEFAULT_RATE_LIMITS, createSecurityConfig } from "../security/security-config.js";
@@ -568,21 +568,32 @@ export function buildApi({
     if (pattern === "/api/documents/preview" || pattern === "/api/documents/generate" || pattern === "/api/documents/from-quote") {
       const body = request.body ?? {};
       const quote = body.quoteReference ?? body.quoteNumber ?? null;
-      if (quote && !own.ownQuote(quote) && !own.ownClientName(body.client?.name)) {
+      // What was issued says whose it is; the client named in the request is
+      // read only for a document the cockpit never issued.
+      const issued = await hkidsDocuments.listIssued();
+      const kept = (type, number) => issued.find((entry) => entry.type === type && sameNumber(entry.number, number)) ?? null;
+      const keptQuote = quote ? kept("quote", quote) : null;
+      if (quote && !(keptQuote ? own.ownDocument(keptQuote) : own.ownQuote(quote) || own.ownClientName(body.client?.name))) {
         return { status: 404, code: "NOT_IN_SCOPE", error: `Le devis n° ${quote} n'est pas dans vos dossiers.` };
       }
-      if (body.replaceExisting === true && !own.ownDocument({ type: body.documentType, number: body.documentNumber, client: body.client?.name, quoteReference: quote })) {
+      const replaced = body.replaceExisting === true ? kept(body.documentType, body.documentNumber) ?? { type: body.documentType, number: body.documentNumber, client: body.client?.name, quoteReference: quote } : null;
+      if (replaced && !own.ownDocument(replaced)) {
         return { status: 404, code: "NOT_IN_SCOPE", error: "Ce document n'est pas dans vos dossiers." };
       }
     }
     if (pattern === "/api/commercial/quotes/:number/sent" || pattern === "/api/commercial/quotes/:number/follow-ups") {
-      const issued = (await hkidsDocuments.listIssued()).find((entry) => entry.type === "quote" && String(entry.number) === String(request.params.number));
+      const issued = (await hkidsDocuments.listIssued()).find((entry) => entry.type === "quote" && sameNumber(entry.number, request.params.number));
       return issued && !own.ownDocument(issued) ? { status: 404, code: "NOT_IN_SCOPE", error: "Devis introuvable." } : null;
     }
     return null;
   };
   // A record outside the person's own is answered as if it did not exist.
   const notYours = (reply, what = "Introuvable.") => reply.code(404).send({ error: what, details: { code: "NOT_IN_SCOPE" } });
+  // An anomaly is read by who may open the module it was found in.
+  const readableAnomaly = async (principal) => {
+    const allowed = await rightsOfPrincipal(principal);
+    return (anomaly) => !allowed || allowed.can(anomalyModule(anomaly));
+  };
   const rightsOfPrincipal = async (principal) => (principal?.companyRole ? rightsFor(await rights.state(), principal.companyRole) : null);
   const stock = stockBook ?? createMemoryStockBook({ clock });
   const privacy = privacyBook ?? createMemoryPrivacyBook({ clock });
@@ -970,6 +981,7 @@ export function buildApi({
   const voiceTranscriber = whatsAppTranscriber === undefined ? createOpenAiTranscriberFromEnv({ onUsage: (heard) => usage.recordTranscription(heard) }) : whatsAppTranscriber;
   const whatsApp = createWhatsAppGateway({
     config: whatsAppSettings,
+    suspended,
     // Meta failing for a moment is tried again (retry.js); a test's own
     // fetch is called as it is.
     client: createWhatsAppCloudClient({ config: whatsAppSettings, fetchImpl: whatsAppFetch ?? retryingFetch(globalThis.fetch, { onRetry: (error, attempt) => app.log.warn({ attempt, cause: error.message }, "WhatsApp: nouvelle tentative") }) }),
@@ -1287,6 +1299,12 @@ export function buildApi({
           throw new AuthenticationError("Invalid API token.", "OTHER_COMPANY");
         }
       } catch (error) {
+        // The database did not answer: the session may be good. Saying 401 here
+        // would sign everybody out.
+        if (!(error instanceof AuthenticationError)) {
+          request.log.error(error);
+          return reply.code(503).send({ error: "Le cockpit est momentanément indisponible. Réessayez dans un instant.", details: { code: "TEMPORARILY_UNAVAILABLE" } });
+        }
         await auditSecurityEvent(repository, {
           type: "authentication_failed",
           resourceType: "endpoint",
@@ -1364,13 +1382,15 @@ export function buildApi({
       }
 
       // A module the offer does not open is closed to everyone.
-      const routed = routeRight(request.method, request.url);
+      // The route the router chose, never the address as written: « %72ights »
+      // and « rights » are the same route, and the same right.
+      const routed = routeRight(request.method, routeIdentifier(request));
       if (routed && !moduleInPlan(routed.module)) {
         await auditSecurityEvent(repository, { type: "authorization_denied", actorUserId: request.principal?.userId ?? null, resourceType: "endpoint", resourceId: routeIdentifier(request), metadata: { code: "MODULE_NOT_IN_OFFER", module: routed.module } });
         return reply.code(403).send({ error: `Le module « ${RIGHT_MODULES[routed.module] ?? routed.module} » n'est pas inclus dans l'offre ${subscription?.label ?? ""} de l'entreprise. Voyez l'offre dans le portail.`, details: { code: "MODULE_NOT_IN_OFFER", module: routed.module } });
       }
       // A full storage takes no new file: an upload or a document to issue.
-      const sending = ["POST", "PUT"].includes(request.method) && (Number(request.headers["content-length"] ?? 0) > 64 * 1024 || /^\/api\/(documents\/generate|commercial-files)/.test(String(request.url)));
+      const sending = ["POST", "PUT"].includes(request.method) && (Number(request.headers["content-length"] ?? 0) > 64 * 1024 || /^\/api\/(documents\/generate|commercial-files)/.test(routeIdentifier(request)));
       if (sending && typeof subscription?.storageMb === "number" && storageFull(await storage.usage(), subscription.storageMb)) {
         return reply.code(507).send({ error: `L'espace de stockage de l'offre est plein (${subscription.storageMb} Mo). Exportez puis supprimez d'anciens fichiers, ou passez à une offre supérieure.`, details: { code: "STORAGE_FULL", limitMb: subscription.storageMb } });
       }
@@ -1660,8 +1680,10 @@ export function buildApi({
       if (!portalTickets.consume(claims.jti, claims.exp)) {
         return reply.code(401).send({ error: "Avis du portail déjà reçu.", details: { code: "PORTAL_NOTICE_USED" } });
       }
-      const user = await repository.getUser(`portail-${claims.sub}`);
-      if (!user || user.metadata?.portalAccountId !== claims.sub) {
+      // The account the portal made, or one the cockpit already had, tied to
+      // the portal at its first entry.
+      const user = await repository.findUserByPortalAccount(claims.sub);
+      if (!user) {
         return reply.code(200).send({ ok: true, closed: 0 });
       }
       await repository.upsertUser({ ...user, status: "disabled", metadata: { ...user.metadata, disabledBy: "portail", disabledAt: clock().toISOString() }, updatedAt: clock().toISOString() });
@@ -1684,20 +1706,20 @@ export function buildApi({
       timestamp: new Date().toISOString()
     }));
 
-    app.get("/", async (_request, reply) => serveFrontendAsset(reply, "/"));
-    app.get("/app/", async (_request, reply) => serveFrontendAsset(reply, "/app/"));
-    app.get("/app/app.js", async (_request, reply) => serveFrontendAsset(reply, "/app/app.js"));
-    app.get("/app/styles.css", async (_request, reply) => serveFrontendAsset(reply, "/app/styles.css"));
-    app.get("/app/interface-language.js", async (_request, reply) => serveFrontendAsset(reply, "/app/interface-language.js"));
-    app.get("/app/shell.js", async (_request, reply) => serveFrontendAsset(reply, "/app/shell.js"));
-    app.get("/app/charts.js", async (_request, reply) => serveFrontendAsset(reply, "/app/charts.js"));
-    app.get("/app/welcome.js", async (_request, reply) => serveFrontendAsset(reply, "/app/welcome.js"));
-    app.get("/app/avatars.js", async (_request, reply) => serveFrontendAsset(reply, "/app/avatars.js"));
-    app.get("/app/demo-tour.js", async (_request, reply) => serveFrontendAsset(reply, "/app/demo-tour.js"));
+    app.get("/", async (request, reply) => serveFrontendAsset(request, reply, "/"));
+    app.get("/app/", async (request, reply) => serveFrontendAsset(request, reply, "/app/"));
+    app.get("/app/app.js", async (request, reply) => serveFrontendAsset(request, reply, "/app/app.js"));
+    app.get("/app/styles.css", async (request, reply) => serveFrontendAsset(request, reply, "/app/styles.css"));
+    app.get("/app/interface-language.js", async (request, reply) => serveFrontendAsset(request, reply, "/app/interface-language.js"));
+    app.get("/app/shell.js", async (request, reply) => serveFrontendAsset(request, reply, "/app/shell.js"));
+    app.get("/app/charts.js", async (request, reply) => serveFrontendAsset(request, reply, "/app/charts.js"));
+    app.get("/app/welcome.js", async (request, reply) => serveFrontendAsset(request, reply, "/app/welcome.js"));
+    app.get("/app/avatars.js", async (request, reply) => serveFrontendAsset(request, reply, "/app/avatars.js"));
+    app.get("/app/demo-tour.js", async (request, reply) => serveFrontendAsset(request, reply, "/app/demo-tour.js"));
     // The client's follow-up page. The token in the address is read by the page
     // itself; nothing here tells whether it is valid.
-    app.get("/suivi/:token", async (_request, reply) => serveFrontendAsset(clientPageHeaders(reply), "/suivi/"));
-    app.get("/app/suivi.js", async (_request, reply) => serveFrontendAsset(reply, "/app/suivi.js"));
+    app.get("/suivi/:token", async (request, reply) => serveFrontendAsset(request, clientPageHeaders(reply), "/suivi/"));
+    app.get("/app/suivi.js", async (request, reply) => serveFrontendAsset(request, reply, "/app/suivi.js"));
 
     // Installed on a phone or a computer as an app (« Ajouter à l'écran
     // d'accueil »), under the company's own name. No service worker: the
@@ -1777,6 +1799,9 @@ export function buildApi({
         // recorded: its content as asked, its number still free. An approval
         // never stands without its document.
         const pending = await repository.getApproval(request.params.id);
+        if (isDiscountApproval(pending) && pending.metadata.requestedBy && pending.metadata.requestedBy === request.principal.userId) {
+          return reply.code(403).send({ error: "Une remise au-delà du seuil est acceptée par une autre personne que celle qui la demande.", details: { code: "DISCOUNT_SELF_APPROVAL" } });
+        }
         if (isDiscountApproval(pending) && pending.status === "pending") {
           try {
             await hkidsDocuments.preview(approvedContent(pending));
@@ -2761,12 +2786,12 @@ export function buildApi({
     });
 
     // --- Continuous improvement: anomalies, causes and rules ---------------
-    app.get("/api/improvement", readRouteOptions(), async (_request, reply) => {
+    app.get("/api/improvement", readRouteOptions(), async (request, reply) => {
       try {
         await syncAnomalies(await workshop.book());
         const { anomalies, rules } = await improvement.state();
         return {
-          anomalies: [...anomalies].reverse(),
+          anomalies: anomalies.filter(await readableAnomaly(request.principal)).reverse(),
           rules: [...rules].reverse(),
           labels: { anomalies: ANOMALY_STATUSES, rules: RULE_STATUSES, tasks: TASK_STATUSES, severities: SEVERITIES, owners: [...SPECIALIST_IDS, "director"] },
           analysis: agent.isConfigured()
@@ -2839,9 +2864,11 @@ export function buildApi({
     });
 
     // --- The team: each agent, the person behind it, its missions, its feed --
-    app.get("/api/team", readRouteOptions(), async (_request, reply) => {
+    app.get("/api/team", readRouteOptions(), async (request, reply) => {
       try {
-        const [members, activity, active, rules] = await Promise.all([teamFeed.members(), teamFeed.activity({ limit: 60 }), plans.list({ status: "active" }), improvement.activeRules()]);
+        const allowed = await rightsOfPrincipal(request.principal);
+        const [members, feed, active, rules] = await Promise.all([teamFeed.members(), teamFeed.activity({ limit: 60 }), plans.list({ status: "active" }), improvement.activeRules()]);
+        const activity = feed.filter((entry) => !allowed || allowed.can(activityModule(entry.kind)));
         return {
           agents: SPECIALIST_IDS.map((id) => ({
             id,
@@ -3039,6 +3066,11 @@ export function buildApi({
         if (decision === "refuser") {
           settled = await agentSettings.settleHeld(action.number, { status: "refusee", reason, by });
         } else {
+          // Taken first: a second « valider » or a « refuser » at the same
+          // moment finds it decided, and it runs once.
+          if (typeof agentSettings.claimHeld === "function") {
+            await agentSettings.claimHeld(action.number, { by });
+          }
           let result;
           try {
             result = typeof agent.runHeldAction === "function" ? await agent.runHeldAction(action, { userId: by }) : { ok: false, erreur: "Exécution indisponible." };
@@ -3357,6 +3389,10 @@ export function buildApi({
     // What the person said of receiving the company's offers (loi 09-08).
     app.post("/api/clients/:reference/consent", writeRouteOptions(), async (request, reply) => {
       try {
+        const own = await ownershipFor(request.principal);
+        if (own && !own.ownClient(await clients.get(request.params.reference))) {
+          return notYours(reply, "Fiche introuvable.");
+        }
         const client = await clients.setConsent(request.params.reference, { consent: request.body?.consent, source: typeof request.body?.source === "string" ? request.body.source : "", by: request.principal.userId ?? "direction" });
         return { client: (await clientViews())(client) };
       } catch (error) {
@@ -4522,7 +4558,13 @@ export function buildApi({
         } catch {
           return reply.code(400).send({ error: "Invalid JSON." });
         }
-        await social.receive(body).catch((error) => app.log.error(error));
+        // Not kept: Meta is told so, and sends it again.
+        try {
+          await social.receive(body);
+        } catch (error) {
+          app.log.error(error);
+          return reply.code(503).send({ error: "Not stored." });
+        }
         return reply.code(200).send({ ok: true });
       });
     });
@@ -4799,6 +4841,9 @@ export function buildApi({
           confidential: seesConfidential(request),
           // The agents use only the tools of the modules this person opens.
           rights: await rightsOfPrincipal(request.principal),
+          // An account of the cockpit itself has no company role: the same limit
+          // as the route that removes a sheet.
+          mayRemove: roleSatisfiesCapability(request.principal.role, "decide_approvals"),
           // « Ses propres dossiers »: the agents read the person's own records only.
           ownership: await ownershipFor(request.principal),
           // To one agent directly (CDC section 2), rather than the Director.
@@ -5027,6 +5072,14 @@ export function buildApi({
     app.post("/api/commercial-files/render", writeRouteOptions(), async (request, reply) => {
       try {
         const { deliverable, ...file } = request.body ?? {};
+        // The same limit as a document issued on its own.
+        const limit = (await rightsOfPrincipal(request.principal))?.discountLimit ?? null;
+        const { totals } = limit === null ? { totals: null } : (await commercialFiles.describe(file)).file;
+        const gross = Number(totals?.totalBrutHt ?? totals?.totalHt ?? 0);
+        const percent = gross > 0 ? (Number(totals.totalDiscount ?? 0) / gross) * 100 : 0;
+        if (limit !== null && percent > Number(limit) + 1e-9) {
+          return reply.code(403).send({ error: `Remise de ${Math.round(percent * 100) / 100} % au-delà de votre seuil de ${limit} % : préparez le document dans « Documents », il partira à l'accord de la direction.`, details: { code: "DISCOUNT_OVER_LIMIT", limit } });
+        }
         return reply.code(201).send(await commercialFiles.render(file, {
           deliverable,
           createdById: request.principal.userId
@@ -5268,6 +5321,12 @@ const PASSWORD_CHANGE_ROUTES = new Set(["POST /api/auth/password", "POST /api/au
 // it up, its own password, and signing out.
 const TWO_FACTOR_SETUP_ROUTES = new Set([...PASSWORD_CHANGE_ROUTES, "GET /api/auth/two-factor", "POST /api/auth/two-factor/setup", "POST /api/auth/two-factor/enable"]);
 
+// « 170 », « 170  » and « 0170 » are one number.
+function sameNumber(left, right) {
+  const bare = (value) => String(value ?? "").trim().replace(/^0+(?=\d)/, "");
+  return bare(left) === bare(right);
+}
+
 function routeIdentifier(request) {
   return request.routeOptions?.url ?? request.url;
 }
@@ -5417,7 +5476,7 @@ async function provisionDemoSession(repository) {
   });
 }
 
-async function serveFrontendAsset(reply, route) {
+async function serveFrontendAsset(request, reply, route) {
   const asset = FRONTEND_ASSETS[route];
   if (!asset) {
     return reply.code(404).send({ error: "Frontend asset not found." });
@@ -5427,8 +5486,14 @@ async function serveFrontendAsset(reply, route) {
     // Another company's instance shows its own name, not the pilot's.
     const content = brandPage(await readFile(join(FRONTEND_DIR, asset.file), "utf8"));
     // Asked again each time: after an update (git pull), the browser must not
-    // keep running the old cockpit with the new server.
-    return reply.type(asset.type).header("Cache-Control", "no-cache").send(content);
+    // keep running the old cockpit with the new server. It is sent only if it
+    // changed. Weak: the proxy compresses it on the way.
+    const etag = `W/"${createHash("sha1").update(content).digest("base64url")}"`;
+    reply.header("Cache-Control", "no-cache").header("ETag", etag);
+    if (String(request.headers["if-none-match"] ?? "").split(",").some((value) => value.trim() === etag)) {
+      return reply.code(304).send();
+    }
+    return reply.type(asset.type).send(content);
   } catch (error) {
     return reply.code(500).send(createErrorResponse("Frontend asset loading failed.", error));
   }

@@ -9,6 +9,8 @@
 // shows its dark disc and the name beside it. Without a public address to
 // load it from, the mark is the name's letter.
 
+import { siteLanguage } from "./languages/index.js";
+
 const INK = "#0b1430";
 const MUTED = "#5c6782";
 const LINE = "#e3e8f1";
@@ -20,10 +22,15 @@ const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial
 // keeps its links as plain links: a link a visitor wrote in a question is
 // never dressed as the platform's own button.
 const BUTTONS = Object.freeze({
-  verify_email: "Confirmer mon adresse",
-  reset_password: "Choisir un nouveau mot de passe",
-  invitation: "Rejoindre l'entreprise",
-  signup_existing: "Choisir un nouveau mot de passe"
+  verify_email: { fr: "Confirmer mon adresse", en: "Confirm my address", ar: "تأكيد عنواني" },
+  reset_password: { fr: "Choisir un nouveau mot de passe", en: "Choose a new password", ar: "اختيار كلمة مرور جديدة" },
+  invitation: { fr: "Rejoindre l'entreprise", en: "Join the company", ar: "الانضمام إلى الشركة" },
+  signup_existing: { fr: "Choisir un nouveau mot de passe", en: "Choose a new password", ar: "اختيار كلمة مرور جديدة" }
+});
+const FALLBACK = Object.freeze({
+  fr: "Si le bouton ne s'ouvre pas, copiez ce lien dans votre navigateur :",
+  en: "If the button does not open, copy this link into your browser:",
+  ar: "إذا لم يُفتح الزر، فانسخ هذا الرابط في متصفحك:"
 });
 
 const LINK = /^https:\/\/\S+$/;
@@ -40,18 +47,18 @@ export function brandInitial(name) {
   return (word.replace(/^l['’]/i, "").match(/\p{L}|\p{N}/u)?.[0] ?? "•").toUpperCase();
 }
 
-function button(href, label) {
+function button(href, label, language) {
   const url = escapeHtml(href);
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:22px 0 10px"><tr><td bgcolor="${BRAND}" style="border-radius:10px">`
     + `<a href="${url}" style="display:inline-block;padding:13px 24px;font-family:${FONT};font-size:15px;font-weight:600;line-height:20px;color:#ffffff;text-decoration:none;border-radius:10px">${escapeHtml(label)}</a>`
     + `</td></tr></table>`
-    + `<p style="margin:0 0 18px;font-family:${FONT};font-size:12px;line-height:18px;color:${MUTED}">Si le bouton ne s'ouvre pas, copiez ce lien dans votre navigateur :<br><a href="${url}" style="color:${BRAND};word-break:break-all">${url}</a></p>`;
+    + `<p style="margin:0 0 18px;font-family:${FONT};font-size:12px;line-height:18px;color:${MUTED}">${FALLBACK[language]}<br><a href="${url}" style="color:${BRAND};word-break:break-all">${url}</a></p>`;
 }
 
 // The text, paragraph by paragraph: an empty line parts two paragraphs, a
 // line that is a link alone becomes the button (or a plain link).
-function body(text, kind) {
-  const label = BUTTONS[kind] ?? null;
+function body(text, kind, language) {
+  const label = BUTTONS[kind]?.[language] ?? null;
   const paragraph = (lines) => (lines.length === 0 ? "" : `<p style="margin:0 0 14px;font-family:${FONT};font-size:15px;line-height:23px;color:${INK}">${lines.map(escapeHtml).join("<br>")}</p>`);
   const out = [];
   let lines = [];
@@ -60,7 +67,7 @@ function body(text, kind) {
     if (LINK.test(trimmed)) {
       out.push(paragraph(lines));
       lines = [];
-      out.push(label ? button(trimmed, label) : `<p style="margin:0 0 14px;font-family:${FONT};font-size:15px;line-height:23px"><a href="${escapeHtml(trimmed)}" style="color:${BRAND};word-break:break-all">${escapeHtml(trimmed)}</a></p>`);
+      out.push(label ? button(trimmed, label, language) : `<p style="margin:0 0 14px;font-family:${FONT};font-size:15px;line-height:23px"><a href="${escapeHtml(trimmed)}" style="color:${BRAND};word-break:break-all">${escapeHtml(trimmed)}</a></p>`);
     } else if (trimmed === "") {
       out.push(paragraph(lines));
       lines = [];
@@ -75,7 +82,8 @@ function body(text, kind) {
 // brand: the platform's name, as the sender shows it. site: the portal's
 // address (« https://legerant.ma »): shown at the foot and where the logo is
 // loaded from, or nothing.
-export function portalEmailHtml({ text, subject = "", kind = "", brand = "", site = "" }) {
+export function portalEmailHtml({ text, subject = "", kind = "", brand = "", site = "", language = "fr" }) {
+  const { code, dir } = siteLanguage(language);
   const name = String(brand ?? "").trim() || "Portail";
   const origin = String(site ?? "").trim().replace(/^(https?:\/\/[^/]+).*$/, "$1");
   const host = origin.replace(/^https?:\/\//, "");
@@ -84,10 +92,10 @@ export function portalEmailHtml({ text, subject = "", kind = "", brand = "", sit
     : escapeHtml(brandInitial(name));
   const mark = `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>`
     + `<td width="40" height="40" align="center" valign="middle" bgcolor="${BRAND}" style="width:40px;height:40px;border-radius:20px;font-family:${FONT};font-size:20px;font-weight:700;line-height:40px;color:#ffffff">${logo}</td>`
-    + `<td style="padding-left:12px;font-family:${FONT};font-size:17px;font-weight:700;line-height:22px;color:${INK}">${escapeHtml(name)}</td>`
+    + `<td style="padding-${dir === "rtl" ? "right" : "left"}:12px;font-family:${FONT};font-size:17px;font-weight:700;line-height:22px;color:${INK}">${escapeHtml(name)}</td>`
     + `</tr></table>`;
   return `<!DOCTYPE html>
-<html lang="fr">
+<html lang="${code}" dir="${dir}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -101,7 +109,7 @@ export function portalEmailHtml({ text, subject = "", kind = "", brand = "", sit
 <tr><td style="padding:0 6px 18px">${mark}</td></tr>
 <tr><td bgcolor="#ffffff" style="background:#ffffff;border:1px solid ${LINE};border-radius:16px;padding:28px 28px 14px">
 ${subject ? `<h1 style="margin:0 0 16px;font-family:${FONT};font-size:20px;font-weight:700;line-height:27px;color:${INK}">${escapeHtml(subject)}</h1>` : ""}
-${body(text, kind)}
+${body(text, kind, code)}
 </td></tr>
 <tr><td style="padding:16px 6px 0;font-family:${FONT};font-size:12px;line-height:18px;color:${MUTED}">${escapeHtml(name)}${host ? ` · <a href="https://${escapeHtml(host)}" style="color:${MUTED}">${escapeHtml(host)}</a>` : ""}<br>Message envoyé automatiquement par la plateforme.</td></tr>
 </table>

@@ -13,8 +13,17 @@
 # on the shared edge network a name H-KIDS uses would make Caddy, or a
 # cockpit, reach the wrong one.
 
+# The containers' logs turn over: their size is bounded, and what they hold
+# (the address of who asks, the page) does not stay for ever.
+x-logs: &logs
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   company-db:
+    logging: *logs
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
@@ -33,6 +42,7 @@ services:
       - private
 
   cockpit:
+    logging: *logs
     # The image H-KIDS' deployment builds (docker compose up -d --build in
     # deploy/): every company runs the same version.
     image: deploy-app:latest

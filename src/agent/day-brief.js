@@ -28,6 +28,9 @@ const ACTIVITY_MODULES = Object.freeze({
 // What is not work done: a setting changed, a person linked, an alert raised.
 const NOT_WORK = Object.freeze(["equipe", "alerte"]);
 export const activityModule = (kind) => ACTIVITY_MODULES[kind] ?? "pilotage";
+// And the module of an anomaly, by the book it was found in.
+const ANOMALY_MODULES = Object.freeze({ rh: "rh", administratif: "administratif", stock: "atelier", atelier: "atelier", commercial: "ventes", caisse: "finance", budget: "finance" });
+export const anomalyModule = (anomaly) => ANOMALY_MODULES[anomaly?.source] ?? "pilotage";
 
 // What an approval asks, in words, for the ones the cockpit names by a code.
 const APPROVAL_LABELS = Object.freeze({ publish_social_publication: "Publication Instagram / Facebook", reply_social_message: "Réponse Instagram / Facebook" });

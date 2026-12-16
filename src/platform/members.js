@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { isEmailAddress } from "../integrations/email-smtp.js";
 import { AccountError, hashSecret, normalizeEmail } from "./accounts.js";
+import { emailText, labelIn } from "./email-texts.js";
+import { homeAddress } from "./languages/index.js";
 import { COMPANY_ROLES } from "./companies.js";
 
 // The people of a company (cahier des charges plateforme, sections 2 and 7):
@@ -33,7 +35,8 @@ const newSecret = () => randomBytes(32).toString("base64url");
 const later = (now, days) => new Date(now.getTime() + days * 86_400_000).toISOString();
 
 export function createMemberService({ store, mailer, clock = () => new Date(), baseUrl, notifyCockpit = async () => false }) {
-  const link = (secret) => `${baseUrl.replace(/\/+$/, "")}/#/invitation?jeton=${encodeURIComponent(secret)}`;
+  // Written in the language of the person who invites.
+  const link = (secret, language) => `${homeAddress(baseUrl, language)}#/invitation?jeton=${encodeURIComponent(secret)}`;
 
   // The company and the role of the person acting, who must manage its team.
   async function managing(account, slug) {
@@ -85,21 +88,16 @@ export function createMemberService({ store, mailer, clock = () => new Date(), b
     return { used: members + waiting, max: offer?.maxUsers ?? null };
   }
 
-  async function sendInvitation(company, invitation, secret, inviter) {
+  async function sendInvitation(company, invitation, secret, inviter, language) {
     await mailer.send({
       to: invitation.email,
-      kind: "invitation",
-      subject: `Invitation à rejoindre ${company.tradeName}`,
-      text: [
-        "Bonjour,",
-        "",
-        `${inviter.name} vous invite à rejoindre l'espace de ${company.tradeName}, avec le rôle « ${COMPANY_ROLES[invitation.role]} ».`,
-        "Pour accepter, ouvrez ce lien, puis créez votre compte ou connectez-vous avec cette adresse e-mail :",
-        link(secret),
-        "",
-        `Le lien est valable ${INVITATION_DAYS} jours et ne sert qu'une fois.`,
-        "Si vous ne connaissez pas cette entreprise, ignorez ce message."
-      ].join("\n")
+      ...emailText("invitation", language, {
+        inviter: inviter.name,
+        company: company.tradeName,
+        role: labelIn(COMPANY_ROLES[invitation.role], language),
+        link: link(secret, language),
+        days: INVITATION_DAYS
+      })
     });
   }
 
@@ -149,7 +147,7 @@ export function createMemberService({ store, mailer, clock = () => new Date(), b
       };
     },
 
-    async invite(account, slug, { email, role } = {}) {
+    async invite(account, slug, { email, role, language } = {}) {
       const { company, role: actorRole } = await managing(account, slug);
       const address = normalizeEmail(email);
       if (!isEmailAddress(address)) {
@@ -167,13 +165,13 @@ export function createMemberService({ store, mailer, clock = () => new Date(), b
       }
       const secret = newSecret();
       const invitation = await store.createInvitation({ companyId: company.id, email: address, role: given, hash: hashSecret(secret), invitedBy: account.id, expiresAt: later(clock(), INVITATION_DAYS) });
-      await sendInvitation(company, invitation, secret, account);
+      await sendInvitation(company, invitation, secret, account, language);
       await store.record({ type: "invitation_sent", accountId: account.id, metadata: { slug: company.slug, role: given } });
       return { id: invitation.id, email: invitation.email, role: invitation.role, expiresAt: invitation.expiresAt };
     },
 
     // A new link, valid 7 days from now; the old one no longer opens.
-    async resend(account, slug, id) {
+    async resend(account, slug, id, { language } = {}) {
       const { company } = await managing(account, slug);
       const existing = await store.findInvitation(String(id ?? ""));
       if (!existing || existing.companyId !== company.id || existing.status !== "pending") {
@@ -184,7 +182,7 @@ export function createMemberService({ store, mailer, clock = () => new Date(), b
       if (!invitation) {
         throw new AccountError("Cette invitation n'existe plus.", "INVITATION_UNKNOWN", 404);
       }
-      await sendInvitation(company, invitation, secret, account);
+      await sendInvitation(company, invitation, secret, account, language);
       await store.record({ type: "invitation_resent", accountId: account.id, metadata: { slug: company.slug } });
       return { id: invitation.id, expiresAt: invitation.expiresAt };
     },
@@ -246,6 +244,11 @@ export function createMemberService({ store, mailer, clock = () => new Date(), b
         throw new AccountError("C'est le dernier propriétaire de l'entreprise : nommez d'abord un autre propriétaire.", "LAST_OWNER", 409);
       }
       await store.record({ type: "membership_set", accountId: account.id, metadata: { slug: company.slug, member: accountId, role: given } });
+      // The cockpit closes their sessions: the new rights come with the next
+      // entry, at once, rather than when the open one ends.
+      if (given !== member.role) {
+        await tellCockpit(company, accountId);
+      }
       return { role: given, roleLabel: COMPANY_ROLES[given] };
     },
 

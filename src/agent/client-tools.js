@@ -88,6 +88,10 @@ export async function runClientTool(name, args, context, by) {
         client = await clients.note(args.fiche, args.note, { by });
       } else if (args.action === "prospection_acceptee" || args.action === "prospection_refusee") {
         client = await clients.setConsent(args.fiche, { consent: args.action === "prospection_acceptee" ? "accepte" : "refuse", source: args.note, by });
+      } else if (args.action !== "retirer") {
+        return { ok: false, erreur: "Action inconnue : ouvrir, modifier, noter, retirer, prospection_acceptee ou prospection_refusee." };
+      } else if (context.mayRemove === false || (context.rights && !context.rights.can("clients", "supprimer"))) {
+        return { ok: false, erreur: "Le rôle de la personne qui demande ne permet pas de retirer une fiche client." };
       } else {
         client = await clients.remove(args.fiche, { by, reason: args.note });
         await context.books.team?.log({ agent: "commercial", kind: "client", text: `Fiche ${clientReference(client.number)} retirée.`, ref: `client:${client.number}`, by }).catch(() => {});

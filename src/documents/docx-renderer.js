@@ -12,7 +12,7 @@ import {
   invoiceBankLine,
   referenceLabelFor
 } from "./hkids-template.js";
-import { documentLabels } from "./document-labels.js";
+import { documentLabels, vatPercent } from "./document-labels.js";
 import { SETTLEMENT_WORDING, amountInWordsSentence, amountInWordsSentenceArabic, formatMoney, invoiceDiscountLabel, invoiceShowsLineTaxes } from "./pdf-renderer.js";
 import { createQuotePresentation } from "./quote-presentation.js";
 
@@ -189,12 +189,12 @@ function createDocumentXml(document) {
       [say("TOTAL BRUT HT"), formatMoney(document.totals.totalBrutHt)],
       [discountLabel, formatMoney(document.totals.totalDiscount)],
       [say("TOTAL NET HT"), formatMoney(document.totals.totalHt)],
-      [say("TOTAL TVA 20 %"), formatMoney(document.totals.tva)],
+      [say(`TOTAL TVA ${vatPercent(document)} %`), formatMoney(document.totals.tva)],
       [say("TOTAL TTC"), formatMoney(document.totals.totalTtc)]
     ]
     : [
       [say("TOTAL HT"), formatMoney(document.totals.totalHt)],
-      [say("TOTAL TVA 20 %"), formatMoney(document.totals.tva)],
+      [say(`TOTAL TVA ${vatPercent(document)} %`), formatMoney(document.totals.tva)],
       [say("TOTAL TTC"), formatMoney(document.totals.totalTtc)]
     ];
   const totals = totalRows.map((row, index) => tr(row, { bold: index === totalRows.length - 1 })).join("");

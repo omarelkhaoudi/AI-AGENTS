@@ -23,7 +23,7 @@ import {
 } from "./hkids-template.js";
 import { amountInArabicWords, amountInWords } from "./amount-in-words.js";
 import { hasArabic, visualRuns } from "./arabic-text.js";
-import { documentLabels } from "./document-labels.js";
+import { documentLabels, vatPercent } from "./document-labels.js";
 import { documentCurrency, printedDocumentNumber } from "../company/company-profile.js";
 import { computeInstalments, parseReferenceImage, purchaseOrderPaymentPlan } from "./purchase-order.js";
 
@@ -573,7 +573,7 @@ function cellValue(item, key) {
 function drawTotals(w, document) {
   const totals = document.totals;
   const discountLabel = invoiceDiscountLabel(document);
-  const tvaPercent = Math.round(Number(totals.tvaRate ?? document.tvaRate ?? 0.2) * 100);
+  const tvaPercent = vatPercent(document);
   const rows = discountLabel
     ? [[w.t.totalBrutHt, totals.totalBrutHt], [w.t.discount(discountLabel), totals.totalDiscount], [w.t.totalNetHt, totals.totalHt], [w.t.totalTva(tvaPercent), totals.tva]]
     : [[w.t.totalHt, totals.totalHt], [w.t.totalTva(tvaPercent), totals.tva]];

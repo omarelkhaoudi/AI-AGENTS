@@ -1,5 +1,6 @@
 import { AccountError, normalizeEmail } from "./accounts.js";
 import { isEmailAddress } from "../integrations/email-smtp.js";
+import { siteLanguage } from "./languages/index.js";
 
 // A question asked from the portal's public page, by someone who has no
 // account yet. It is kept in the portal's journal, where the platform's
@@ -44,7 +45,7 @@ function readMessage(input = {}) {
   if (message.length > MAX_MESSAGE) {
     throw new AccountError(`Le message ne doit pas dépasser ${MAX_MESSAGE} caractères.`, "MESSAGE_TOO_LONG");
   }
-  return { name, email, company, message };
+  return { name, email, company, message, language: siteLanguage(input.language).code };
 }
 
 export function createContactService({ store, mailer, clock = () => new Date(), adminEmails = [], log = () => {} }) {
@@ -59,7 +60,7 @@ export function createContactService({ store, mailer, clock = () => new Date(), 
       }
       const entry = readMessage(input);
       const since = clock().getTime() - DAY_MS;
-      const today = (await store.events({ type: CONTACT_MESSAGE })).filter((event) => new Date(event.at).getTime() > since).length;
+      const today = (await store.events({ type: CONTACT_MESSAGE, since: new Date(since).toISOString() })).length;
       if (today >= MAX_PER_DAY) {
         throw new AccountError("Beaucoup de messages sont arrivés aujourd'hui. Réessayez demain.", "CONTACT_FULL", 429);
       }
@@ -73,6 +74,7 @@ export function createContactService({ store, mailer, clock = () => new Date(), 
           text: [
             `De : ${entry.name} <${entry.email}>`,
             entry.company ? `Entreprise : ${entry.company}` : null,
+            entry.language === "fr" ? null : `Page lue en : ${siteLanguage(entry.language).label}`,
             "",
             entry.message,
             "",
@@ -90,7 +92,8 @@ export function createContactService({ store, mailer, clock = () => new Date(), 
         name: event.metadata?.name ?? "",
         email: event.metadata?.email ?? "",
         company: event.metadata?.company ?? "",
-        message: event.metadata?.message ?? ""
+        message: event.metadata?.message ?? "",
+        language: siteLanguage(event.metadata?.language).label
       }));
     }
   });

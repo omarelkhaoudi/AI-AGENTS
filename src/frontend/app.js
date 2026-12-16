@@ -688,6 +688,19 @@ async function enterFromPortal(token) {
   return { user: answer.payload.user, demo: false, portalUrl: answer.payload.portalUrl, rights: answer.payload.rights ?? null };
 }
 
+// The server restarting or the network gone for a moment does not sign anybody
+// out: the page says so and asks again.
+async function answered(ask) {
+  for (let wait = 2; ; wait = Math.min(wait * 2, 20)) {
+    const response = await ask().catch(() => null);
+    if (response && !(response.status >= 500)) {
+      return response;
+    }
+    showToast("Le cockpit ne répond pas pour le moment. Nouvel essai automatique…", "error");
+    await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+  }
+}
+
 // True when a session is open: one kept from an earlier visit that the server
 // still accepts, or a demo token. False means the sign-in has to be shown.
 async function ensureSession() {
@@ -700,7 +713,7 @@ async function ensureSession() {
   }
   apiToken ??= readStoredToken();
   if (apiToken) {
-    const me = await nativeFetch("/api/auth/me", { headers: { authorization: `Bearer ${apiToken}` } });
+    const me = await answered(() => nativeFetch("/api/auth/me", { headers: { authorization: `Bearer ${apiToken}` } }));
     if (me.ok) {
       const session = await me.json();
       if (session.mustChangePassword) {
@@ -720,7 +733,7 @@ async function ensureSession() {
     }
     forgetSession();
   }
-  const demo = await nativeFetch("/api/auth/demo-session");
+  const demo = await answered(() => nativeFetch("/api/auth/demo-session"));
   if (demo.ok) {
     const payload = await demo.json();
     keepSession(payload.token);
@@ -4772,10 +4785,21 @@ async function refreshHeldActions() {
   }
 }
 
+// A line of an order is an object: its words, not « [object Object] ».
+function heldValue(value) {
+  if (Array.isArray(value)) {
+    return value.map(heldValue).join(" ; ");
+  }
+  if (value && typeof value === "object") {
+    return Object.entries(value).filter(([, part]) => part !== "" && part !== null).map(([key, part]) => `${key.replace(/_/g, " ")} ${heldValue(part)}`).join(", ");
+  }
+  return String(value);
+}
+
 function heldArguments(args) {
   return Object.entries(args ?? {})
     .filter(([, value]) => value !== "" && value !== 0 && value !== false && value !== null && !(Array.isArray(value) && value.length === 0))
-    .map(([key, value]) => `<li><small>${escapeHtml(key.replace(/_/g, " "))}</small> ${escapeHtml(Array.isArray(value) ? value.join(", ") : String(value))}</li>`)
+    .map(([key, value]) => `<li><small>${escapeHtml(key.replace(/_/g, " "))}</small> ${escapeHtml(heldValue(value))}</li>`)
     .join("");
 }
 

@@ -607,7 +607,12 @@ function isValidDate(value) {
   if (typeof value !== "string") {
     return false;
   }
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) || /^\d{2}\/\d{2}\/\d{4}$/.test(value);
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const french = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value);
+  const [year, month, day] = iso ? iso.slice(1).map(Number) : french ? french.slice(1).reverse().map(Number) : [];
+  // A day of the calendar: a document of 31/11 is in no month's accounts.
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return Boolean(year) && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
 function text(value) {

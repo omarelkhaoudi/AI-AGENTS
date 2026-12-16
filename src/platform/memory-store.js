@@ -21,6 +21,8 @@ export function createMemoryPlatformStore({ clock = () => new Date() } = {}) {
   const offers = new Map(INITIAL_OFFERS.map((offer) => [offer.id, { ...offer }]));
   const jobs = [];
   const promoCodes = new Map();
+  const settings = new Map();
+  const dailyCounts = new Map();
   // A code with what was made of it: how many companies used it, and which.
   const promoWithUses = (code) => {
     const used = [...companies.values()].filter((company) => company.promoCode === code.code).map((company) => company.slug);
@@ -393,8 +395,49 @@ export function createMemoryPlatformStore({ clock = () => new Date() } = {}) {
       journal.push({ type, accountId, metadata: structuredClone(metadata), at: clock().toISOString() });
     },
 
-    async events({ accountId = null, type = null } = {}) {
-      return journal.filter((event) => (accountId === null || event.accountId === accountId) && (type === null || event.type === type)).map(copy);
+    async events({ accountId = null, type = null, since = null } = {}) {
+      return journal.filter((event) => (accountId === null || event.accountId === accountId) && (type === null || event.type === type) && (since === null || event.at >= since)).map(copy);
+    },
+
+    // Entries older than a date, by type (retention.js): how many went.
+    async deleteEvents({ types, before }) {
+      const kept = journal.filter((event) => !(types.includes(event.type) && event.at < before));
+      const gone = journal.length - kept.length;
+      journal.splice(0, journal.length, ...kept);
+      return gone;
+    },
+
+    // Sessions and one-time links past their date: they opened nothing more.
+    async deleteExpired(before) {
+      let gone = 0;
+      for (const records of [sessions, tokens]) {
+        for (const [key, record] of records) {
+          if (record.expiresAt < before) {
+            records.delete(key);
+            gone += 1;
+          }
+        }
+      }
+      return gone;
+    },
+
+    // What the platform publishes of itself (site.js).
+    async getSetting(key) {
+      return copy(settings.get(key) ?? null);
+    },
+
+    async setSetting(key, value) {
+      settings.set(key, copy(value));
+    },
+
+    // How many times a day the public page was seen (audience.js).
+    async addCount({ day, name, language, source }) {
+      const key = [day, name, language, source].join("\n");
+      dailyCounts.set(key, { day, name, language, source, count: (dailyCounts.get(key)?.count ?? 0) + 1 });
+    },
+
+    async counts({ from, to }) {
+      return [...dailyCounts.entries()].filter(([, entry]) => entry.day >= from && entry.day <= to).sort(([left], [right]) => (left < right ? -1 : 1)).map(([, entry]) => copy(entry));
     },
 
     async close() {}

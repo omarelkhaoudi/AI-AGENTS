@@ -43,14 +43,14 @@ export function createPlatformMailer({ env = process.env, inbox = createTestInbo
   return Object.freeze({
     mode: server ? "smtp" : "test",
     inbox,
-    async send({ to, subject, text, kind }) {
+    async send({ to, subject, text, kind, language = "fr" }) {
       if (!server) {
         await inbox.add({ to, kind, subject, text, mode: "test" });
         log(`E-mail « ${kind} » pour ${to} placé dans la boîte de test (SMTP non configuré).`);
         return;
       }
       // Sent as its text and as a page drawn from it (email-layout.js).
-      const html = portalEmailHtml({ text, subject, kind, brand: settings.fromName, site: env.PLATFORM_BASE_URL || "" });
+      const html = portalEmailHtml({ text, subject, kind, language, brand: settings.fromName, site: env.PLATFORM_BASE_URL || "" });
       const { messageId } = await server.send({ to, subject, text, html });
       await inbox.add({ to, kind, subject, mode: "smtp", messageId });
     }

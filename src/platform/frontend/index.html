@@ -6,14 +6,14 @@
     <meta name="color-scheme" content="light dark">
     <meta name="theme-color" content="#0a1230" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#070b18" media="(prefers-color-scheme: dark)">
-    <title>Le Gérant — ERP intelligent</title>
-    <meta name="description" content="Le Gérant, l'ERP intelligent : pilotez votre entreprise avec une équipe d'agents IA qui organise vos opérations, surveille vos finances et vous aide à décider.">
+    <!-- head -->
     <link rel="icon" href="/logo.svg?v=2" type="image/svg+xml">
-    <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/portail.css">
+    <script src="/entree.js"></script>
+    <!-- script -->
     <script src="/portail.js" defer></script>
   </head>
-  <body>
+  <body data-layout="public">
     <!-- The portal's icons (Lucide, ISC licence), drawn once and used by name. -->
     <svg class="sprite" aria-hidden="true" focusable="false">
       <symbol id="p-building" viewBox="0 0 24 24"><path d="M10 12h4" /><path d="M10 8h4" /><path d="M14 21v-3a2 2 0 0 0-4 0v3" /><path d="M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2" /><path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16" /></symbol>
@@ -68,6 +68,7 @@
           <a href="#/bienvenue?voir=contact">Contact</a>
         </nav>
         <div class="pubbar-actions">
+          <!-- languages -->
           <a class="pubbar-login" href="#/connexion" data-guest>Se connecter</a>
           <a class="button" href="#/inscription" data-guest>Créer mon entreprise</a>
           <a class="button" href="#/accueil" data-member hidden>Mes entreprises</a>
@@ -80,6 +81,7 @@
           <img class="brand-mark" src="/logo.svg?v=2" alt="" width="32" height="32">
           <span class="brand-name" data-platform-name>Le Gérant</span>
         </a>
+        <!-- languages -->
         <div class="account">
           <span class="account-avatar" data-account-initials aria-hidden="true"></span>
           <span class="account-text">
@@ -98,7 +100,7 @@
 
         <!-- The public page: what the platform does, its offers, and a question
              form, for someone who has no account yet. -->
-        <section class="landing" data-kind="public" data-view="bienvenue" hidden>
+        <section class="landing" data-kind="public" data-view="bienvenue">
           <!-- 1. What Le Gérant is, in one screen. -->
           <div class="land-hero">
             <div class="wrap land-hero-grid">
@@ -361,6 +363,7 @@
                   <label for="contact-website">Ne remplissez pas ce champ</label>
                   <input id="contact-website" name="website" tabindex="-1" autocomplete="off">
                 </div>
+                <p class="hint"><span>Ces informations servent à vous répondre.</span> <a href="/confidentialite">Vos données et vos droits</a></p>
                 <p class="message" role="alert" data-message></p>
                 <button type="submit"><svg class="i" aria-hidden="true"><use href="#p-mail"/></svg>Envoyer ma question</button>
               </form>
@@ -375,6 +378,8 @@
                 <a href="#/connexion">Se connecter</a>
                 <a href="#/inscription">Créer un compte</a>
                 <a href="#/bienvenue?voir=contact">Contact</a>
+                <a href="/mentions-legales">Mentions légales</a>
+                <a href="/confidentialite">Confidentialité</a>
               </nav>
             </div>
           </footer>
@@ -410,6 +415,7 @@
             <input id="signup-password" name="password" type="password" autocomplete="new-password" required>
             <p class="hint" data-password-hint>Au moins 10 caractères.</p>
             <p class="message" role="alert" data-message></p>
+            <p class="hint"><span>Ces informations servent à ouvrir et à gérer votre compte.</span> <a href="/confidentialite">Vos données et vos droits</a></p>
             <button type="submit">Créer mon compte</button>
           </form>
           <nav class="links"><a href="#/connexion">J'ai déjà un compte</a></nav>
@@ -574,11 +580,24 @@
           </form>
         </section>
 
-        <section class="card" data-kind="app" data-view="admin" hidden>
+        <!-- The platform's own screen stays in French. -->
+        <!-- fr -->
+        <section class="card" data-kind="app" data-view="admin" lang="fr" dir="ltr" hidden>
           <nav class="links back"><a href="#/accueil"><svg class="i" aria-hidden="true"><use href="#p-back"/></svg>Mes entreprises</a></nav>
           <h1>Administration de la plateforme</h1>
           <p class="lead">Les entreprises clientes et les offres. Chaque changement est noté au journal du portail.</p>
           <p class="message" role="alert" data-admin-message></p>
+
+          <div class="section-head">
+            <h2 class="section-title">Visites et inscriptions</h2>
+            <label>Période <select data-audience-days aria-label="Période"><option value="7">7 jours</option><option value="30" selected>30 jours</option><option value="90">90 jours</option></select></label>
+          </div>
+          <p class="hint">Sans cookie ni identifiant : un nombre par jour. Une visite est comptée une fois par onglet, et pas du tout si le navigateur demande à ne pas être suivi.</p>
+          <table class="funnel">
+            <thead><tr><th scope="col">Étape</th><th scope="col">Nombre</th><th scope="col">Part des visites</th><th scope="col">Période d'avant</th></tr></thead>
+            <tbody data-audience-steps></tbody>
+          </table>
+          <ul class="people" data-audience-origins></ul>
 
           <h2 class="section-title">Questions reçues de la page publique</h2>
           <ul class="people" data-admin-messages aria-live="polite"></ul>
@@ -594,6 +613,20 @@
 
           <h2 class="section-title">Entreprises</h2>
           <ul class="people" data-admin-companies aria-live="polite"></ul>
+
+          <h2 class="section-title">Site public</h2>
+          <form class="company-form" data-form="site" novalidate>
+            <h2>Mentions légales et moteurs de recherche</h2>
+            <p class="hint">Ces informations paraissent dans les pages « Mentions légales » et « Confidentialité ». Un champ vide n'y paraît pas.</p>
+            <p class="hint" data-site-missing></p>
+            <div class="fields" data-site-fields></div>
+            <label for="site-indexable">Moteurs de recherche</label>
+            <select id="site-indexable" name="indexable"><option value="non">Fermé : Google ne montre pas le site</option><option value="oui">Ouvert : Google peut montrer les pages publiques</option></select>
+            <p class="message" role="alert" data-message></p>
+            <div class="form-actions">
+              <button type="submit">Enregistrer</button>
+            </div>
+          </form>
 
           <h2 class="section-title">Codes promo</h2>
           <p class="hint">Un code donne un essai gratuit plus long à l'entreprise créée avec lui. L'offre, ses limites et son prix restent ceux qu'elle a choisis.</p>
@@ -650,6 +683,7 @@
             </div>
           </form>
         </section>
+        <!-- /fr -->
       </main>
     </div>
   </body>

@@ -124,7 +124,7 @@ test("a task given to a trade goes to the person linked to it, and the Director 
   const result = await assignTask({ anomalie: String(anomaly.number), agent: "finance", personne: "", telephone: "", echeance: "12/11/2026", gravite: "", consigne: "Relancer le client" }, { books: { improvement, team } }, "direction");
   assert.equal(result.ok, true);
   assert.equal(result.tache.tache.confiee_a, "Nadia");
-  assert.match(result.prevenu, /Nadia est prévenu\(e\) sur WhatsApp/);
+  assert.match(result.prevenu, /un message WhatsApp est demandé pour Nadia/);
   assert.equal((await improvement.state()).anomalies[0].task.phone, "212670000009");
 
   const unreadable = await assignTask({ anomalie: String(anomaly.number), agent: "finance", personne: "", telephone: "abc", echeance: "12/11/2026", gravite: "", consigne: "" }, { books: { improvement, team } }, "direction");
@@ -148,7 +148,7 @@ test("scenario 5: a grave anomaly is told, assigned, taken, resolved, then close
   // The direction gives it to Samir from the cockpit: he is told on WhatsApp.
   const assigned = await inject({ method: "POST", url: "/api/improvement/anomalies/1/assign", payload: { agent: "production", person: "Samir", phone: "06 70 00 00 04", dueDate: "12/11/2026", severity: "", instruction: "Trouver des charnières chez un autre fournisseur" } });
   assert.equal(assigned.statusCode, 200, assigned.body);
-  assert.match(assigned.json().notified, /Samir est prévenu/);
+  assert.match(assigned.json().notified, /un message WhatsApp est demandé pour Samir/);
   assert.equal(meta.sent.at(-1).to, SAMIR);
   assert.equal(meta.sent.at(-1).text, "Bonjour Samir, la direction vous confie la tâche n° 1 (gravité haute) : BC 171 (Client Exemple) : Assemblage bloquée : Charnières en rupture — Trouver des charnières chez un autre fournisseur. À régler avant le 12/11/2026. Répondez « tâche 1 prise en charge », puis « tâche 1 résolue : ce qui a été fait ».");
 

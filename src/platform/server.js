@@ -10,6 +10,11 @@ import { createAdministration } from "./administration.js";
 import { createSupportAccess } from "./support.js";
 import { billingKeyMatches, createBillingService } from "./billing.js";
 import { createContactService } from "./contact.js";
+import { createSiteService } from "./site.js";
+import { createAudienceService } from "./audience.js";
+import { createPublicPages, etagOf, notModified } from "./public-pages.js";
+import { LEGAL_PAGES } from "./legal-texts.js";
+import { SITE_LANGUAGES } from "./languages/index.js";
 import { signPortalNotice, signPortalTicket } from "../security/portal-token.js";
 
 // The portal: the one place where a person signs up, signs in and, later,
@@ -31,9 +36,13 @@ const SESSION_MAX_AGE = 30 * 24 * 3600;
 const FONTS_DIR = join(FRONTEND_DIR, "..", "..", "frontend", "fonts");
 const font = (file) => ({ file, dir: FONTS_DIR, type: "font/woff2", cache: "public, max-age=2592000" });
 const PAGES = Object.freeze({
-  "/": { file: "index.html", type: "text/html; charset=utf-8" },
   "/portail.css": { file: "portail.css", type: "text/css; charset=utf-8" },
   "/portail.js": { file: "portail.js", type: "text/javascript; charset=utf-8" },
+  "/entree.js": { file: "entree.js", type: "text/javascript; charset=utf-8" },
+  // What a shared link shows, a picture for each language.
+  "/partage-fr.png": { file: "partage-fr.png", type: "image/png", cache: "public, max-age=86400" },
+  "/partage-en.png": { file: "partage-en.png", type: "image/png", cache: "public, max-age=86400" },
+  "/partage-ar.png": { file: "partage-ar.png", type: "image/png", cache: "public, max-age=86400" },
   // The platform's logo: the picture the portal's e-mails load (email-layout.js).
   "/logo.png": { file: "logo.png", type: "image/png", cache: "public, max-age=86400" },
   "/logo.svg": { file: "logo.svg", type: "image/svg+xml", cache: "public, max-age=86400" },
@@ -112,6 +121,9 @@ export function buildPlatform({
   const support = createSupportAccess({ store, administration, signingKey, clock });
   const billing = createBillingService({ store, clock, signingKey, fetchImpl });
   const contact = createContactService({ store, mailer, clock, adminEmails, log: (line) => app.log.warn(line) });
+  const site = createSiteService({ store, clock, assertAdmin: administration.assertAdmin, log: (line) => app.log.warn(line) });
+  const audience = createAudienceService({ store, clock });
+  const pages = createPublicPages({ baseUrl, site });
   const origin = new URL(baseUrl).origin;
   const app = Fastify({ logger, bodyLimit: 64 * 1024, trustProxy });
 
@@ -131,11 +143,37 @@ export function buildPlatform({
       .header("X-Content-Type-Options", "nosniff")
       .header("X-Frame-Options", "DENY")
       .header("Referrer-Policy", "no-referrer")
-      .header("X-Robots-Tag", "noindex, nofollow")
       .header("Content-Security-Policy", CONTENT_SECURITY_POLICY);
+    // Search engines list the public pages alone, once the platform opened
+    // them (site.js); the rest of the portal, never.
+    if (!reply.hasHeader("X-Robots-Tag")) {
+      reply.header("X-Robots-Tag", "noindex, nofollow");
+    }
     if (request.url.startsWith("/api/")) {
       reply.header("Cache-Control", "no-store");
     }
+  });
+
+  // A document the browser keeps and asks about each time: it is sent again
+  // only if it changed.
+  const send = (request, reply, { type, content, cache = "no-cache" }) => {
+    const etag = etagOf(content);
+    reply.header("Cache-Control", cache).header("ETag", etag);
+    return notModified(request, etag) ? reply.code(304).send() : reply.type(type).send(content);
+  };
+  const sendPage = async (request, reply, content) => {
+    reply.header("X-Robots-Tag", (await site.read()).indexable ? "index, follow" : "noindex, nofollow");
+    return send(request, reply, { type: "text/html; charset=utf-8", content });
+  };
+
+  // An address that does not exist: said in the page's language to a person,
+  // in JSON to a script.
+  app.setNotFoundHandler(async (request, reply) => {
+    reply.code(404);
+    if (request.method === "GET" && !request.url.startsWith("/api/") && String(request.headers.accept ?? "").includes("text/html")) {
+      return reply.type("text/html; charset=utf-8").send(await pages.lost(request.url));
+    }
+    return reply.send({ error: "Introuvable.", details: { code: "NOT_FOUND" } });
   });
 
   // A change requested from another site is refused, whatever it carries.
@@ -182,8 +220,32 @@ export function buildPlatform({
     app.get("/health", async () => ({ status: "ok", service: "portail" }));
 
     for (const [path, page] of Object.entries(PAGES)) {
-      app.get(path, async (_request, reply) => reply.type(page.type).header("Cache-Control", page.cache ?? "no-cache").send(await readFile(join(page.dir ?? FRONTEND_DIR, page.file))));
+      app.get(path, async (request, reply) => send(request, reply, { type: page.type, cache: page.cache, content: await readFile(join(page.dir ?? FRONTEND_DIR, page.file)) }));
     }
+
+    // The portal and its legal pages, at an address for each language.
+    for (const { code, home } of Object.values(SITE_LANGUAGES)) {
+      app.get(home, async (request, reply) => {
+        reply.header("Vary", "Cookie");
+        return sendPage(request, reply, await pages.home(code, { signedIn: Boolean(sessionOf(request)) }));
+      });
+      app.get(LEGAL_PAGES.notice[code], async (request, reply) => sendPage(request, reply, await pages.notice(code)));
+      app.get(LEGAL_PAGES.privacy[code], async (request, reply) => sendPage(request, reply, await pages.privacy(code)));
+      if (code !== "fr") {
+        app.get(`/langues/${code}.js`, async (request, reply) => send(request, reply, { type: "text/javascript; charset=utf-8", content: pages.script(code) }));
+      }
+    }
+    app.get("/robots.txt", async (request, reply) => send(request, reply, { type: "text/plain; charset=utf-8", content: await pages.robots() }));
+    app.get("/sitemap.xml", async (request, reply) => {
+      if (!(await site.read()).indexable) {
+        throw new AccountError("Introuvable.", "NOT_FOUND", 404);
+      }
+      return send(request, reply, { type: "application/xml; charset=utf-8", content: pages.sitemap() });
+    });
+
+    // One more visit, demonstration opened or sign-up form opened: a count,
+    // with nothing of who it was (audience.js).
+    app.post("/api/audience", async (request, reply) => reply.code(202).send(await audience.count(body(request))));
 
     app.post("/api/auth/signup", async (request) => accounts.signUp(body(request)));
     app.post("/api/auth/verify-email", async (request) => ({ account: await accounts.verifyEmail(body(request)) }));
@@ -249,7 +311,7 @@ export function buildPlatform({
     const slugOf = (request) => request.params.slug;
     app.get("/api/companies/:slug/team", async (request) => members.team(await signedIn(request), slugOf(request)));
     app.post("/api/companies/:slug/invitations", async (request, reply) => reply.code(201).send({ invitation: await members.invite(await signedIn(request), slugOf(request), body(request)) }));
-    app.post("/api/companies/:slug/invitations/:id/resend", async (request) => ({ invitation: await members.resend(await signedIn(request), slugOf(request), request.params.id) }));
+    app.post("/api/companies/:slug/invitations/:id/resend", async (request) => ({ invitation: await members.resend(await signedIn(request), slugOf(request), request.params.id, body(request)) }));
     app.post("/api/companies/:slug/invitations/:id/cancel", async (request) => members.cancel(await signedIn(request), slugOf(request), request.params.id));
     app.post("/api/companies/:slug/members/:accountId/role", async (request) => members.setRole(await signedIn(request), slugOf(request), request.params.accountId, body(request).role));
     app.post("/api/companies/:slug/members/:accountId/status", async (request) => members.setStatus(await signedIn(request), slugOf(request), request.params.accountId, body(request).status));
@@ -293,8 +355,14 @@ export function buildPlatform({
       }
       // What was asked from the public page, newest first.
       overview.messages = await contact.recent();
+      overview.site = await site.settings(await signedIn(request));
       return overview;
     });
+    app.get("/api/admin/audience", async (request) => {
+      administration.assertAdmin(await signedIn(request));
+      return audience.report(request.query?.jours);
+    });
+    app.post("/api/admin/site", async (request) => ({ site: await site.save(await signedIn(request), body(request)) }));
     app.post("/api/admin/companies/:slug/status", async (request) => administration.setStatus(await signedIn(request), slugOf(request), body(request).status));
     app.post("/api/admin/companies/:slug/offer", async (request) => administration.changeOffer(await signedIn(request), slugOf(request), body(request).offerId));
     app.post("/api/admin/companies/:slug/requeue", async (request) => administration.requeue(await signedIn(request), slugOf(request)));
@@ -306,7 +374,9 @@ export function buildPlatform({
     app.post("/api/invitations/preview", async (request) => ({ invitation: await members.preview(body(request)) }));
     app.post("/api/invitations/accept", async (request) => ({ joined: await members.accept(await signedIn(request), body(request)) }));
 
-    app.get("/api/config", async () => ({ minPasswordLength: accounts.minPasswordLength, mail: mailer.mode, demoUrl: demoAddress, ...(await companies.choices()) }));
+    // « session »: a session's cookie came with the request. The page then asks
+    // who it is, and asks nothing for a visitor who never signed in.
+    app.get("/api/config", async (request) => ({ session: Boolean(sessionOf(request)), minPasswordLength: accounts.minPasswordLength, mail: mailer.mode, demoUrl: demoAddress, ...(await companies.choices()) }));
   });
 
   return app;

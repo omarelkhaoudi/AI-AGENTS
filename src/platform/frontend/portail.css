@@ -700,7 +700,7 @@ select:disabled { opacity: 0.6; cursor: not-allowed; }
 .offer input {
   position: absolute;
   top: 15px;
-  right: 14px;
+  inset-inline-end: 14px;
   width: 16px;
   height: 16px;
   min-height: 0;
@@ -710,7 +710,7 @@ select:disabled { opacity: 0.6; cursor: not-allowed; }
   box-shadow: none;
 }
 
-.offer-name { padding-right: 28px; color: var(--ink); font-size: 15px; font-weight: 650; }
+.offer-name { padding-inline-end: 28px; color: var(--ink); font-size: 15px; font-weight: 650; }
 .offer-price { color: var(--brand); font-size: 13.5px; font-weight: 600; }
 .offer-details { color: var(--muted); font-size: 12.5px; }
 
@@ -734,8 +734,8 @@ body[data-layout="public"] .pubbar {
 .pubnav { display: none; gap: 24px; }
 .pubnav a, .pubbar-login { color: color-mix(in srgb, var(--pine-ink) 78%, transparent); font-size: 14px; font-weight: 550; text-decoration: none; }
 .pubnav a:hover, .pubbar-login:hover { color: var(--pine-ink); }
-.pubbar-actions { display: flex; align-items: center; gap: 16px; margin-left: auto; }
-.pubbar .brand, .pubbar-actions a { white-space: nowrap; }
+.pubbar-actions { display: flex; align-items: center; gap: 16px; margin-inline-start: auto; }
+.pubbar .brand, .pubnav a, .pubbar-actions a { white-space: nowrap; }
 .pubbar a:focus-visible { outline-color: var(--pine-accent); }
 
 /* On the night blue: the button takes the accent, dark words on it. */
@@ -844,7 +844,7 @@ a.button.big { min-height: 48px; padding: 12px 20px; font-size: 15.5px; }
 .contact-form button { justify-self: start; margin-top: 14px; }
 
 /* The field no person sees (contact.js): out of the page, out of the tab order. */
-.trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.trap { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 .land-foot { padding: 28px 0; }
 .land-foot .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
@@ -898,7 +898,7 @@ a.button.big { min-height: 48px; padding: 12px 20px; font-size: 15.5px; }
 .talk .bubble { max-width: none; }
 .talk .bubble.me { max-width: 30ch; }
 .talk .bubble p { margin: 0; }
-.talk .bubble ul { display: grid; gap: 4px; margin: 8px 0 0; padding-left: 18px; font-size: 14px; }
+.talk .bubble ul { display: grid; gap: 4px; margin: 8px 0 0; padding-inline-start: 18px; font-size: 14px; }
 .talk-action { display: inline-flex; align-items: center; justify-self: start; gap: 8px; margin: 2px 0 0; padding: 6px 12px; border-radius: 999px; background: rgb(111 147 255 / 0.16); color: var(--pine-accent); font-size: 12.5px; font-weight: 600; }
 .asks { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 0; padding: 0; list-style: none; }
 .asks li { padding: 8px 14px; border: 1px solid var(--pine-line); border-radius: 999px; color: color-mix(in srgb, var(--pine-ink) 86%, transparent); font-size: 13.5px; }
@@ -933,7 +933,7 @@ a.button.big { min-height: 48px; padding: 12px 20px; font-size: 15.5px; }
   @keyframes land-rise { from { opacity: 0; transform: translateY(12px); } }
 }
 
-@media (min-width: 760px) {
+@media (min-width: 960px) {
   .pubnav { display: flex; }
 }
 
@@ -968,4 +968,47 @@ a.button.big { min-height: 48px; padding: 12px 20px; font-size: 15.5px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* The first drawing, before the script runs: an account page or an open
+   session (entree.js, the server) does not show the public page first. */
+html[data-entry] .pubbar, html[data-entry] .landing { display: none; }
+
+/* The other languages. */
+.languages { display: flex; align-items: center; gap: 2px; }
+.languages a { min-width: 32px; padding: 6px 7px; border-radius: 8px; color: inherit; font-size: 13px; font-weight: 600; line-height: 1.3; text-align: center; text-decoration: none; opacity: 0.75; }
+.languages a:hover, .languages a:focus-visible { opacity: 1; text-decoration: underline; }
+.languages a[aria-current] { opacity: 1; background: rgb(127 145 190 / 0.22); }
+
+.topbar .languages { margin-inline-start: auto; }
+[data-site-fields] { display: grid; gap: 12px; }
+
+/* Read from right to left: the corners of the speech and the arrows turn. */
+[dir="rtl"] .bubble { border-radius: 14px 14px 4px 14px; }
+[dir="rtl"] .bubble.me { border-radius: 14px 14px 14px 4px; }
+[dir="rtl"] svg:has(use:is([href="#p-forward"], [href="#p-back"])):not([dir="ltr"] *) { transform: scaleX(-1); }
+/* Arabic letters are joined: space between them breaks the words. */
+[lang="ar"] :not([dir="ltr"], [dir="ltr"] *) { letter-spacing: 0; }
+
+/* The legal pages. */
+.legal { padding: 40px 0 72px; }
+.legal .wrap { max-width: 780px; }
+.legal h1 { margin: 0 0 20px; font-size: clamp(28px, 5vw, 38px); }
+.legal h2 { margin: 32px 0 8px; font-size: 20px; }
+.legal p, .legal li { color: var(--ink-2); line-height: 1.65; overflow-wrap: anywhere; }
+.legal ul { display: grid; gap: 8px; margin: 10px 0; padding-inline-start: 20px; }
+.legal dl { display: grid; gap: 8px; margin: 10px 0; }
+.legal dl div { display: grid; gap: 2px; }
+.legal dt { color: var(--muted); font-size: 14px; }
+.legal dd { margin: 0; color: var(--ink); }
+
+/* The visits that became companies, in the administration. */
+.section-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; }
+.section-head select { width: auto; }
+.funnel { width: 100%; margin: 12px 0; border-collapse: collapse; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.funnel th, .funnel td { padding: 9px 8px; border-bottom: 1px solid var(--line); text-align: end; }
+.funnel th:first-child { text-align: start; font-weight: 500; }
+.funnel thead th { color: var(--muted); font-size: 13px; font-weight: 600; }
+@media (max-width: 620px) {
+  .pubbar .languages a { min-width: 28px; padding: 6px 4px; }
 }

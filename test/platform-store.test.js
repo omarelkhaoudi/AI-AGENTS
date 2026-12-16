@@ -87,7 +87,7 @@ async function contract(store) {
 
   // The offers: the limits come back as numbers, « no limit » as null.
   const offerId = `essai-${Math.random().toString(36).slice(2, 10)}`;
-  const offer = { id: offerId, label: "Essai", priceMad: 999, agentScope: "team", maxUsers: 5, maxAgents: null, aiBudgetUsd: 12.5, trialDays: 14, open: true, position: 9 };
+  const offer = { id: offerId, label: "Essai", priceMad: 999, agentScope: "team", maxUsers: 5, maxAgents: null, aiBudgetUsd: 12.5, trialDays: 14, open: true, position: 9, modules: null, storageMb: null };
   assert.deepEqual(await store.saveOffer(offer), offer);
   assert.deepEqual(await store.saveOffer({ ...offer, maxUsers: null, open: false }), { ...offer, maxUsers: null, open: false });
   assert.deepEqual(await store.findOffer(offerId), { ...offer, maxUsers: null, open: false });
@@ -142,6 +142,20 @@ async function contract(store) {
   await store.record({ type: "essai", accountId: account.id, metadata: { n: 1 } });
   const events = await store.events({ accountId: account.id });
   assert.deepEqual(events.map((event) => [event.type, event.metadata]), [["essai", { n: 1 }]]);
+
+  // The public site: its settings, its counted visits, and what goes in time.
+  assert.deepEqual((await store.events({ type: "essai", since: new Date(Date.now() + 60_000).toISOString() })), []);
+  const setting = `essai-${slug}`;
+  assert.equal(await store.getSetting(setting), null);
+  await store.setSetting(setting, { open: false });
+  await store.setSetting(setting, { open: true });
+  assert.deepEqual(await store.getSetting(setting), { open: true });
+  const visit = { day: "2001-02-03", name: "visit", language: "fr", source: slug };
+  await Promise.all([store.addCount(visit), store.addCount(visit)]);
+  assert.deepEqual((await store.counts({ from: "2001-02-03", to: "2001-02-03" })).filter((entry) => entry.source === slug), [{ ...visit, count: 2 }]);
+  assert.equal(await store.deleteEvents({ types: ["essai"], before: new Date(Date.now() - 60_000).toISOString() }), 0);
+  assert.ok(await store.deleteEvents({ types: ["essai"], before: new Date(Date.now() + 60_000).toISOString() }) >= 1);
+  assert.deepEqual(await store.events({ accountId: account.id, type: "essai" }), []);
 }
 
 test("the memory store keeps the portal's contract", async () => {

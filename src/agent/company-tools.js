@@ -474,7 +474,7 @@ export async function assignTask(args, { books }, by) {
     return {
       ok: true,
       tache: describeAnomaly(anomaly),
-      prevenu: phone ? `${person || "la personne"} est prévenu(e) sur WhatsApp` : "personne n'est prévenu sur WhatsApp : aucun numéro (relier le métier à une personne avec son numéro, ou donner le numéro)"
+      prevenu: phone ? `un message WhatsApp est demandé pour ${person || "la personne"} ; son envoi se vérifie dans la vue WhatsApp, ne le présente pas comme reçu` : "personne n'est prévenu sur WhatsApp : aucun numéro (relier le métier à une personne avec son numéro, ou donner le numéro)"
     };
   } catch (error) {
     return bookError(error);

@@ -81,7 +81,9 @@ function emailInbox(book, files, clock) {
     async receive(parsed, { uid = null, client = null, tooLarge = false } = {}) {
       const state = await book.load();
       const messageId = text(parsed.messageId, 300);
-      const known = state.messages.find((entry) => (messageId && entry.messageId === messageId) || (uid !== null && entry.uid === uid));
+      // Its own identifier first. The mailbox's number only when there is none:
+      // another mailbox starts its numbers again.
+      const known = state.messages.find((entry) => (messageId && entry.messageId ? entry.messageId === messageId : uid !== null && entry.uid === uid));
       if (known) {
         return { entry: publicEntry(known), added: false };
       }

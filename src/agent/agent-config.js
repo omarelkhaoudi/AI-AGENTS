@@ -48,6 +48,7 @@ const MAX_HELD = 300;
 // automations. H-KIDS keeps the settings it always had. Sending, publishing,
 // issuing a document and the bank details have their own validation anyway.
 export const DEFAULT_HELD_TOOLS = Object.freeze(["annuler_mouvement_caisse", "annuler_mouvement_stock", "corriger_rh", "creer_automatisation", "decider_conge", "fixer_budget"]);
+export const defaultHeldTools = () => (isPilotCompany() ? [] : [...DEFAULT_HELD_TOOLS]);
 
 export { actionAmount, needsValidation, toolHasAmount } from "./held-actions.js";
 
@@ -69,7 +70,7 @@ export const AGENT_COLORS = Object.freeze(["#1f4fff", "#2c6e9b", "#2f8a87", "#3f
 export const AGENT_AVATARS = Object.freeze(["p01", "p02", "p03", "p04", "p05", "p06", "p07", "p08", "p09", "p10", "r01", "r02"]);
 const AGENT_NAME = /^[\p{L}\p{N}][\p{L}\p{N} .'’-]*$/u;
 
-export const HELD_STATUSES = Object.freeze({ en_attente: "en attente de validation", executee: "validée et exécutée", refusee: "refusée", echouee: "validée, exécution en échec" });
+export const HELD_STATUSES = Object.freeze({ en_attente: "en attente de validation", executee: "validée et exécutée", en_cours: "validée, en cours d'exécution", refusee: "refusée", echouee: "validée, exécution en échec" });
 
 export class AgentConfigError extends Error {
   constructor(message, code) {
@@ -277,7 +278,9 @@ function createAgentConfig({ book, texts, vectors = null, clock, agents, templat
     // An agent called a tool the direction wants to validate: the call is kept
     // with its arguments and runs only once the direction says yes.
     async holdAction(agent, { tool, args = {}, mission = "", by = agent }) {
-      known(agent);
+      if (agent !== "director") {
+        known(agent);
+      }
       return book.change((state) => {
         const held = (state.held ??= []);
         const action = { id: randomUUID(), number: held.reduce((max, entry) => Math.max(max, entry.number), 0) + 1, agent, tool: String(tool), args, mission: String(mission ?? "").slice(0, 400), status: "en_attente", by: String(by), at: clock().toISOString() };
@@ -304,6 +307,21 @@ function createAgentConfig({ book, texts, vectors = null, clock, agents, templat
       return action;
     },
 
+    // « Valider » takes the action before running it: only one taker.
+    async claimHeld(number, { by = "direction" } = {}) {
+      return book.change((state) => {
+        const action = (state.held ?? []).find((entry) => String(entry.number) === String(number));
+        if (!action) {
+          throw new AgentConfigError(`Aucune action n° ${number} en attente de validation.`, "AGENT_HELD_NOT_FOUND");
+        }
+        if (action.status !== "en_attente") {
+          throw new AgentConfigError(`L'action n° ${action.number} est déjà ${HELD_STATUSES[action.status]}.`, "AGENT_HELD_DECIDED");
+        }
+        Object.assign(action, { status: "en_cours", decidedBy: by, decidedAt: clock().toISOString() });
+        return Object.freeze({ ...action });
+      });
+    },
+
     // The direction's decision, with what running it gave.
     async settleHeld(number, { status, result = null, reason = "", by = "direction" }) {
       if (!["executee", "refusee", "echouee"].includes(status)) {
@@ -314,7 +332,7 @@ function createAgentConfig({ book, texts, vectors = null, clock, agents, templat
         if (!action) {
           throw new AgentConfigError(`Aucune action n° ${number} en attente de validation.`, "AGENT_HELD_NOT_FOUND");
         }
-        if (action.status !== "en_attente") {
+        if (action.status !== "en_attente" && !(action.status === "en_cours" && status !== "refusee")) {
           throw new AgentConfigError(`L'action n° ${action.number} est déjà ${HELD_STATUSES[action.status]}.`, "AGENT_HELD_DECIDED");
         }
         Object.assign(action, { status, result, reason: String(reason ?? "").slice(0, 400), decidedBy: by, decidedAt: clock().toISOString() });
@@ -559,7 +577,7 @@ function settingsOf(state, agent) {
   const saved = state.agents[agent] ?? {};
   // Never saved: the defaults of a new company (DEFAULT_HELD_TOOLS), none for
   // H-KIDS.
-  const heldTools = saved.heldTools ?? (isPilotCompany() ? [] : [...DEFAULT_HELD_TOOLS]);
+  const heldTools = saved.heldTools ?? (defaultHeldTools());
   return { instructions: saved.instructions ?? "", forbiddenTools: saved.forbiddenTools ?? [], heldTools, heldThresholds: saved.heldThresholds ?? {}, tone: saved.tone ?? "", name: saved.name ?? "", color: saved.color ?? "", avatar: saved.avatar ?? "", tests: saved.tests ?? [], updatedAt: saved.updatedAt ?? null, updatedBy: saved.updatedBy ?? null };
 }
 

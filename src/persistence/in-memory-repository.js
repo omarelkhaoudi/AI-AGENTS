@@ -58,6 +58,11 @@ export class InMemoryRepository extends AgentPlatformRepository {
     return record;
   }
 
+  // The account of a person of the portal; not the support's temporary one.
+  findUserByPortalAccount(accountId) {
+    return [...this.#users.values()].find((user) => user.metadata?.portalAccountId === accountId && user.metadata?.support !== true) ?? null;
+  }
+
   getUser(userId) {
     return this.#users.get(userId) ?? null;
   }

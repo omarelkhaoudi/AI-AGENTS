@@ -55,6 +55,12 @@ export class PrismaRepository extends AgentPlatformRepository {
     });
   }
 
+  // The account of a person of the portal; not the support's temporary one.
+  async findUserByPortalAccount(accountId) {
+    const users = await this.prisma.user.findMany({ where: { metadata: { path: ["portalAccountId"], equals: accountId } } });
+    return users.find((user) => user.metadata?.support !== true) ?? null;
+  }
+
   async getUser(userId) {
     return this.prisma.user.findUnique({ where: { id: userId } });
   }

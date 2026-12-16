@@ -46,6 +46,7 @@ test("a question from the public page needs no account: it is kept, tidied, and 
   assert.deepEqual(event.metadata, {
     name: "Salma Idrissi",
     email: "salma@exemple.ma",
+    language: "fr",
     company: "Menuiserie Exemple",
     message: "Bonjour,\n\nPeut-on essayer avant de choisir une offre ?"
   });
@@ -140,12 +141,12 @@ test("the platform's administration reads the questions, newest first; no one el
   const context = setUp();
   await context.post("/api/contact", QUESTION);
   context.advance(1);
-  await context.post("/api/contact", { name: "Karim Tazi", email: "karim@exemple.ma", message: "Quel est le prix pour dix personnes ?" });
+  await context.post("/api/contact", { name: "Karim Tazi", email: "karim@exemple.ma", message: "Quel est le prix pour dix personnes ?", language: "Français" });
 
   const admin = await context.person("Admin Plateforme", ADMIN);
   const overview = (await context.get("/api/admin/overview", admin)).json();
   assert.deepEqual(overview.messages.map((message) => message.name), ["Karim Tazi", "Salma Idrissi"]);
-  assert.deepEqual(overview.messages[0], { at: "2026-12-13T10:00:00.000Z", name: "Karim Tazi", email: "karim@exemple.ma", company: "", message: "Quel est le prix pour dix personnes ?" });
+  assert.deepEqual(overview.messages[0], { at: "2026-12-13T10:00:00.000Z", name: "Karim Tazi", email: "karim@exemple.ma", company: "", message: "Quel est le prix pour dix personnes ?", language: "Français" });
 
   const other = await context.person("Sara Benali", "sara@atelier.ma");
   assert.equal((await context.get("/api/admin/overview", other)).statusCode, 403);
@@ -157,7 +158,7 @@ test("the public page is the portal's first page: what it does, its offers and i
   const [page, script, sheet] = await Promise.all(["/", "/portail.js", "/portail.css"].map(async (url) => (await context.get(url)).payload));
 
   // The page a person lands on, and the three places it leads to.
-  assert.match(page, /<section class="landing" data-kind="public" data-view="bienvenue" hidden>/);
+  assert.match(page, /<section class="landing" data-kind="public" data-view="bienvenue">/);
   assert.match(script, /path: path \|\| "bienvenue"/, "no address after the #: the public page");
   for (const address of ["#/inscription", "#/connexion", "#/bienvenue?voir=offres", "#/bienvenue?voir=contact", "#/bienvenue?voir=fonctions"]) {
     assert.ok(page.includes(`href="${address}"`), address);
@@ -175,10 +176,12 @@ test("the public page is the portal's first page: what it does, its offers and i
   const form = page.slice(page.indexOf('data-form="contact"'), page.indexOf("</form>", page.indexOf('data-form="contact"')));
   assert.deepEqual([...form.matchAll(/ name="([a-z]+)"/g)].map((match) => match[1]), ["name", "email", "company", "message", "website"]);
   assert.match(form, /<div class="trap" aria-hidden="true">[\s\S]*name="website" tabindex="-1" autocomplete="off"/);
-  assert.match(sheet, /\.trap \{ position: absolute; left: -9999px;/);
-  assert.match(script, /call\("\/api\/contact", data\)/);
+  assert.match(sheet, /\.trap \{ position: absolute; width: 1px; height: 1px;/);
+  assert.match(script, /call\("\/api\/contact", \{ \.\.\.data, language \}\)/);
 
   // Still nothing from elsewhere, and no style written in the page.
-  assert.doesNotMatch(page, /https?:\/\//);
+  // Its own address apart: the canonical one, the languages, the shared card.
+  const ours = /<link rel="(?:canonical|alternate)"[^>]*>|<meta property="og:[^>]*>|<meta name="twitter:[^>]*>|<script type="application\/ld\+json">.*?<\/script>/gs;
+  assert.doesNotMatch(page.replace(ours, ""), /https?:\/\//);
   assert.doesNotMatch(page, /\sstyle="|<style[\s>]/);
 });

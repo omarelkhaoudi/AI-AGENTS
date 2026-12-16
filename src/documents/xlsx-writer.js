@@ -21,6 +21,11 @@ export function parseFigure(value) {
   if (!match) {
     return null;
   }
+  // « 0.333 », « 62.125 »: one dot alone is a decimal point, unless the amount
+  // says its currency (« 1.250 DH »). Several, or a comma after, are thousands.
+  if (/^\d+\.\d+$/.test(match[2]) && !match[3] && !match[4]) {
+    return { value: Number(`${match[1]}${match[2]}`), percent: false };
+  }
   const number = Number(`${match[1]}${match[2].replace(/[ .]/g, "")}${match[3] ? `.${match[3]}` : ""}`);
   const percent = match[4] === "%";
   return { value: percent ? number / 100 : number, percent };

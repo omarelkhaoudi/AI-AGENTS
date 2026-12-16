@@ -254,7 +254,14 @@ const SCOPED_TOOLS = new Set([
   "chercher_document", "consulter_document", "preparer_document", "enregistrer_relance", "chercher_catalogue", "joindre_pdf",
   "carnet_atelier"
 ]);
+// What anyone who speaks to the Director may have it do: pass the question to
+// an agent (who keeps to the person's rights), report what is wrong, put an
+// answer in a file. Plans, tasks and who is in charge need « modifier ».
+const COORDINATION_TOOLS = new Set(["deleguer_a_un_agent", "deleguer_bureau_etudes", "signaler_anomalie", "exporter_excel", "besoins_matieres", "creances", "commandes_fournisseur"]);
 const COMPANY_FIGURES = new Set(["point_entreprise", "rapport_periodique", "mesurer_objectif", "verifier_coherence"]);
+
+// Whether a tool only reads: nothing to validate, nothing to do twice.
+export const readsOnlyTool = (name) => READING_TOOLS.has(name) || ["deleguer_a_un_agent", "deleguer_bureau_etudes", "exporter_excel", "besoins_matieres", "creances", "commandes_fournisseur", "documents_reference"].includes(name);
 
 export function toolModule(name) {
   return MODULE_OF_TOOL.get(name) ?? "pilotage";
@@ -306,7 +313,7 @@ export function rightsFor(state, companyRole) {
       if ((rights.scope === "propres" || rights.scope === "equipe") && (COMPANY_FIGURES.has(name) || (["clients", "ventes", "atelier"].includes(module) && !SCOPED_TOOLS.has(name)))) {
         return false;
       }
-      return can(module, "consulter") && (READING_TOOLS.has(name) || module === "pilotage" || can(module, "modifier"));
+      return can(module, "consulter") && (READING_TOOLS.has(name) || COORDINATION_TOOLS.has(name) || can(module, "modifier"));
     }
   });
 }

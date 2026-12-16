@@ -87,6 +87,17 @@ export function decisionWord(text) {
 // « valide 172 K7QM-4XPA »: a recovery code, which only opens the cockpit.
 const RECOVERY_LIKE = /\b[A-Za-z0-9]{4}-[A-Za-z0-9]{4}\b/g;
 const VALIDATION_START = /^\W*(?:(?:ok|oui)\W+)?(?:je\s+)?valid/i;
+async function keptFor(write, waits = [500, 2000, 5000]) {
+  for (const wait of waits) {
+    try {
+      return await write();
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+  return write();
+}
+
 export function looksLikeRecoveryValidation(text) {
   const said = String(text ?? "");
   return VALIDATION_START.test(said) && [...said.matchAll(RECOVERY_LIKE)].some(([found]) => /[A-Za-z]/.test(found));
@@ -161,7 +172,7 @@ function firstName(name) {
 // gets nothing.
 // clients: the clients' sheets (client-book.js); an unknown number that writes
 // gets its prospect sheet.
-export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, workshop = null, recordFollowUp = null, tasks = null, transcriber = null, documents = null, secondFactor = null, identity = null, clients = null, clock = () => new Date(), log = () => {} }) {
+export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, workshop = null, recordFollowUp = null, tasks = null, transcriber = null, documents = null, secondFactor = null, identity = null, clients = null, suspended = false, clock = () => new Date(), log = () => {} }) {
   const wrongCodes = new Map();
   // One number's messages are handled in the order they came.
   const lanes = new Map();
@@ -671,7 +682,9 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     const drafter = owner || team ? null : await orderPersonOf(message.from);
     const taskPerson = owner || team || drafter || !tasks ? null : await tasks.personOf(message.from);
     const sender = owner ? "direction" : team || drafter || taskPerson ? "equipe" : "contact";
-    const recorded = await inbox.receive({
+    // Meta was answered already and sends it only once: a book that does not
+    // write for a moment is asked again.
+    const recorded = await keptFor(() => inbox.receive({
       metaId: message.id,
       number: message.from,
       name: team?.member.name ?? drafter?.name ?? taskPerson?.name ?? message.name,
@@ -680,8 +693,10 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       type: message.type,
       text: owner ? withoutCode(message.text) : message.text,
       at: message.at
-    });
-    if (!recorded) {
+    }));
+    // A suspended company keeps what it receives; nothing is written nor asked
+    // of the agents from there, as in its cockpit.
+    if (!recorded || suspended) {
       return;
     }
     await deliverHeld(message.from).catch(log);
@@ -844,10 +859,14 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     async taskReminders(anomalies) {
       for (const anomaly of anomalies) {
         const { task } = anomaly;
+        let reminded = false;
         if (client && task.phone) {
-          await send({ to: task.phone, text: `Rappel : la tâche n° ${anomaly.number} (${anomaly.fact}) devait être réglée le ${frenchDate(task.dueDate)}. Où en êtes-vous ? Répondez « tâche ${anomaly.number} résolue : … » une fois réglée.`, name: task.person, by: "director", kind: "tache" }).catch(log);
+          reminded = await send({ to: task.phone, text: `Rappel : la tâche n° ${anomaly.number} (${anomaly.fact}) devait être réglée le ${frenchDate(task.dueDate)}. Où en êtes-vous ? Répondez « tâche ${anomaly.number} résolue : … » une fois réglée.`, name: task.person, by: "director", kind: "tache" }).then(() => true, (error) => {
+            log(error);
+            return false;
+          });
         }
-        await teamBook.log({ agent: SPECIALISTS[task.agent] ? task.agent : anomaly.owner, kind: "amelioration", text: `Tâche n° ${anomaly.number} en retard (échéance ${frenchDate(task.dueDate)}) : rappel ${task.phone ? `envoyé à ${task.person || task.phone}` : "impossible, aucun numéro"}.`, by: "director" });
+        await teamBook.log({ agent: SPECIALISTS[task.agent] ? task.agent : anomaly.owner, kind: "amelioration", text: `Tâche n° ${anomaly.number} en retard (échéance ${frenchDate(task.dueDate)}) : rappel ${!task.phone ? "impossible, aucun numéro" : reminded ? `envoyé à ${task.person || task.phone}` : `non envoyé à ${task.person || task.phone} (WhatsApp indisponible)`}.`, by: "director" });
       }
     },
 

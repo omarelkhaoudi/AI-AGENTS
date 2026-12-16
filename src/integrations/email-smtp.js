@@ -138,6 +138,9 @@ async function deliver(settings, { from, to, message }, connect) {
   } finally {
     reader.stop();
     socket.end();
+    // The exchange is over: an error that comes after it changes nothing, and
+    // unheard it would stop the whole server.
+    socket.on("error", () => {});
   }
 }
 

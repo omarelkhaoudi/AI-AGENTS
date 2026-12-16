@@ -39,7 +39,7 @@ test("what is on hand is the sum of the movements; an exit never makes it negati
   const line = overview.items.find((item) => item.name === "MDF 18 mm");
   assert.equal(line.onHand, 36);
   assert.equal(line.averageCost, 310.17, "weighted on the priced entries: (20 × 300 + 10 × 330,5) / 30");
-  assert.equal(line.value, 11166.12);
+  assert.equal(line.value, 11166);
   assert.equal(line.status, "ok");
   assert.deepEqual(overview.consumption, [{ orderNumber: "164", lines: [{ name: "MDF 18 mm", unit: "panneau", quantity: 6 }] }]);
   assert.equal(overview.unpriced, 0, "the hinges have none on hand: nothing to price");

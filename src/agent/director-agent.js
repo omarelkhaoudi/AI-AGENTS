@@ -21,7 +21,9 @@ import { createMemoryImprovementBook } from "./improvement-book.js";
 import { createMemoryTeamBook } from "./team-book.js";
 import { createMemoryFollowUpBook } from "./sales-book.js";
 import { brandKitTools, socialTools } from "./social-tools.js";
-import { toolHasAmount } from "./held-actions.js";
+import { needsValidation, toolHasAmount } from "./held-actions.js";
+import { defaultHeldTools } from "./agent-config.js";
+import { readsOnlyTool } from "../security/rights.js";
 import { configTools } from "./config-tools.js";
 import { COMPANY, brandPayload, isPilotCompany } from "../company/company-profile.js";
 import { AUTOMATION_TOOL_NAMES, CREATE_AUTOMATION_TOOL, LIST_AUTOMATIONS_TOOL, runAutomationTool } from "./automation-tools.js";
@@ -110,6 +112,9 @@ export function recentTurns(items) {
 }
 const MAX_PHOTOS_PER_MESSAGE = 4;
 const TVA_RATE = 0.2;
+// Six decimals on a price without tax taken from one with tax: at two, three
+// pieces of 1 000 DH came to 2 999,99. The amounts stay at two.
+const unitPrice = (value) => Math.round(value * 1e6) / 1e6;
 
 const DOCUMENT_TYPES = Object.freeze({
   devis: HKIDS_DOCUMENT_TYPES.QUOTE,
@@ -1067,10 +1072,13 @@ export function createDirectorAgent({
     // An action an agent left for validation, run once the direction said
     // yes, with the books as they are now and the direction's rights.
     async runHeldAction(action, { userId = null } = {}) {
+      const context = baseContext(freshOutcome(), userId, true);
+      if (action.agent === "director") {
+        return runTool({ name: action.tool, arguments: JSON.stringify(action.args ?? {}) }, { ...context, validated: true });
+      }
       if (!SPECIALISTS[action.agent]) {
         throw new DirectorAgentError(`Agent inconnu : ${action.agent}.`, "AGENT_UNKNOWN");
       }
-      const context = baseContext(freshOutcome(), userId, true);
       const entry = agentToolParams(action.agent, context).extraTools.find((candidate) => candidate.tool.name === action.tool);
       if (!entry) {
         return { ok: false, erreur: `L'outil ${action.tool} n'est plus disponible pour l'agent ${SPECIALISTS[action.agent].label}.` };
@@ -1129,7 +1137,7 @@ export function createDirectorAgent({
     // agents then use only the tools of those modules. Null: everything.
     // ownership: for a person held to « ses propres dossiers », what is theirs
     // (security/ownership.js); the agents then read only that.
-    async chat({ message, photos = [], files = [], conversationId = null, userId = null, confidential = true, channel = "cockpit", agent = null, author = "", rights = null, ownership = null, secondFactor = null } = {}) {
+    async chat({ message, photos = [], files = [], conversationId = null, userId = null, confidential = true, channel = "cockpit", agent = null, author = "", rights = null, mayRemove = true, ownership = null, secondFactor = null } = {}) {
       const direct = agent && agent !== "director" ? String(agent) : null;
       if (direct && !SPECIALISTS[direct]) {
         throw new DirectorAgentError(`Agent inconnu : ${direct}.`, "AGENT_UNKNOWN");
@@ -1177,6 +1185,7 @@ export function createDirectorAgent({
       const outcome = freshOutcome(conversationPhotos);
       const context = baseContext(outcome, userId, confidential !== false);
       context.rights = rights;
+      context.mayRemove = mayRemove;
       // "missing" on WhatsApp when the message carried no accepted code;
       // "verified" when it did; null in the cockpit.
       context.secondFactor = secondFactor;
@@ -1203,8 +1212,9 @@ export function createDirectorAgent({
       }
       const briefing = [...await directorBriefing(context), await activeTeamNote(agentConfig), ...(channel === "whatsapp" ? [WHATSAPP_CHANNEL_NOTE] : []), darijaAmountNote(typed)].filter(Boolean);
       let reply = "";
+      const done = [];
       for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
-        const response = await askModel(resolvedClient, {
+        const payload = {
           model,
           instructions: instructions(formatDate(clock()), briefing),
           input: items,
@@ -1212,7 +1222,21 @@ export function createDirectorAgent({
           // The last round answers with what was gathered, instead of asking
           // for one more tool and leaving the direction with no answer.
           ...(round === MAX_TOOL_ROUNDS ? { tool_choice: "none" } : {})
-        }, { aiUsage, agent: "director" });
+        };
+        let response;
+        try {
+          response = await askModel(resolvedClient, payload, { aiUsage, agent: "director" });
+        } catch (error) {
+          // Nothing was done yet: the person sends the message again. After an
+          // action, sending it again would do it twice: what was done is said,
+          // and the conversation kept.
+          if (done.length === 0) {
+            throw error;
+          }
+          reply = `L'IA s'est interrompue avant la fin de ma réponse. Avant cela, ces actions ont déjà été lancées : ${[...new Set(done)].join(", ")}. Vérifiez-les avant de renvoyer votre message, pour ne pas les faire deux fois.`;
+          items.push({ role: "assistant", content: reply });
+          break;
+        }
         const output = Array.isArray(response.output) ? response.output : [];
         items.push(...output);
         const calls = output.filter((item) => item.type === "function_call");
@@ -1221,6 +1245,7 @@ export function createDirectorAgent({
           break;
         }
         const results = await Promise.all(calls.map((call) => runTool(call, context)));
+        done.push(...calls.filter((call, index) => !readsOnlyTool(call.name) && results[index]?.ok !== false).map((call) => call.name.replace(/_/g, " ")));
         calls.forEach((call, index) => {
           items.push({ type: "function_call_output", call_id: call.call_id, output: JSON.stringify(results[index]) });
         });
@@ -1480,6 +1505,24 @@ function personForbids(list, rights) {
   return rights ? { includes: (name) => list.includes(name) || !rights.allowsTool(name) } : list;
 }
 
+// An action the direction wants to validate waits for it, whoever carries it:
+// the specialist whose tool it is has the setting; a tool that is the
+// Director's alone follows the new company's defaults.
+async function heldForDirection(tool, args, context) {
+  const { agentConfig } = context;
+  if (!agentConfig || context.validated || typeof agentConfig.holdAction !== "function" || readsOnlyTool(tool)) {
+    return null;
+  }
+  const carrier = SPECIALIST_IDS.find((id) => agentToolParams(id, context).extraTools.some((entry) => entry.tool.name === tool)) ?? null;
+  const settings = carrier ? await agentConfig.settings(carrier) : { heldTools: defaultHeldTools(), heldThresholds: {} };
+  if (!needsValidation(settings, tool, args)) {
+    return null;
+  }
+  const action = await agentConfig.holdAction(carrier ?? "director", { tool, args, mission: "Demandé au Gérant", by: context.userId ?? "director" });
+  await context.books?.team.log({ agent: carrier ?? "director", kind: "validation", text: `Action « ${tool} » gardée pour la validation de la direction (n° ${action.number}).`, ref: `validation:${action.number}`, by: "director" });
+  return { ok: true, en_attente: `Action n° ${action.number} gardée pour la validation de la direction : elle ne s'exécutera qu'après son accord (vue Équipe IA). Ne la présente pas comme faite.` };
+}
+
 async function runTool(call, context) {
   let args;
   try {
@@ -1496,6 +1539,10 @@ async function runTool(call, context) {
     return refused;
   }
   try {
+    const held = await heldForDirection(call.name, args, context);
+    if (held) {
+      return held;
+    }
     if (AUTOMATION_TOOL_NAMES.includes(call.name)) {
       return await runAutomationTool(call.name, args, context, context.userId ?? "director");
     }
@@ -1687,11 +1734,18 @@ async function prepareDocument(args, { documentService, clock, outcome, books, o
     return { ok: false, erreur: `Aucun ${args.type.replace(/_/g, " ")} n° ${number} n'a été généré : rien à corriger. Vérifier le numéro, ou préparer un nouveau document (remplace = false).` };
   }
 
+  // This tool writes no rebate and one tax rate: correcting such a document
+  // here would lose them, and raise the price without a word.
+  const before = issued?.input;
+  if (before && (before.discount || (before.items ?? []).some((item) => item.discountPercent || item.discountAmount) || (before.tvaRate !== undefined && Number(before.tvaRate) !== (receipt ? 0 : TVA_RATE)))) {
+    return { ok: false, erreur: `Le document n° ${number} porte une remise ou un taux de TVA particulier, que cet outil ne sait pas reprendre. Dis à la direction de le corriger dans la vue Documents.` };
+  }
+
   // A receipt records money received: no tax, the amount is the amount.
   const tvaRate = receipt ? 0 : TVA_RATE;
   const items = (Array.isArray(args.lignes) ? args.lignes : []).map((line) => {
     const price = Number(line.prix_unitaire);
-    const unitPriceHt = receipt || line.prix_ttc === false ? roundMoney(price) : roundMoney(price / (1 + TVA_RATE));
+    const unitPriceHt = receipt || line.prix_ttc === false ? unitPrice(price) : unitPrice(price / (1 + TVA_RATE));
     return {
       designation: text(line.designation),
       unit: "U",
@@ -2657,6 +2711,7 @@ async function consultDocument(args, { documentService }) {
     objet: input.object ?? "",
     lignes: (input.items ?? []).map((item) => ({ designation: item.designation, quantite: item.quantity, prix_unitaire: item.unitPriceHt, prix_ttc: false })),
     total_ttc: input.totals?.totalTtc ?? null,
+    remise: input.discount ?? (input.items ?? []).filter((item) => item.discountPercent || item.discountAmount).map((item) => ({ designation: item.designation, pourcentage: item.discountPercent ?? null, montant: item.discountAmount ?? null })),
     caracteristiques: input.specifications ?? [],
     conditions_paiement: conditions,
     reference_devis: input.quoteReference ?? "",

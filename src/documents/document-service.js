@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { FILE_TAG, defaultVatRate, firstDocumentNumber, isPilotCompany, missingForIssue } from "../company/company-profile.js";
-import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import { readWordText } from "../agent/chat-attachments.js";
@@ -32,6 +32,8 @@ export class HkidsDocumentService {
   // writing the files must not be interleaved with another issue, or two
   // documents could take one number and the second overwrite the first.
   #issuing = Promise.resolve();
+  // The issues a stop cut in the middle, finished or dropped once per start.
+  #recovered = null;
 
   constructor({ repository, outputDir = null } = {}) {
     this.repository = repository;
@@ -118,6 +120,8 @@ export class HkidsDocumentService {
   }
 
   async #issue(input, { createdById, replaceExisting }) {
+    this.#recovered = this.#finishInterrupted();
+    await this.#recovered;
     const document = validateAndPrepareDocument(input, { requireConfirmation: true });
     const template = await templateFor(document.documentType);
     const expectedHash = this.#previewTokens.get(document.previewToken);
@@ -140,20 +144,37 @@ export class HkidsDocumentService {
 
     const pdfBuffer = await renderHkidsPdf(document);
     const docxBuffer = await renderHkidsDocx(document);
-    await mkdir(this.outputDir, { recursive: true });
-    if (replaceExisting) {
-      await this.#archiveIssued(document);
-    }
     const stem = safeFileStem(document);
     const pdfStorageKey = resolve(this.outputDir, `${stem}.pdf`);
     const docxStorageKey = resolve(this.outputDir, `${stem}.docx`);
-    await writeFile(pdfStorageKey, pdfBuffer);
-    await writeFile(docxStorageKey, docxBuffer);
-    // What the document says, kept beside its files so that an agent asked to
-    // correct it later starts from its exact content, visual included.
-    await writeFile(resolve(this.outputDir, `${stem}.json`), JSON.stringify(issuedContent(input), null, 2));
-    this.#summaries.delete(stem);
+    // Written aside first. The files take their place, and the number with
+    // them, only once the database has recorded the document: a failure before
+    // that leaves the number free and the version being replaced untouched.
+    const staging = join(this.outputDir, STAGING_DIR, stem);
+    await rm(staging, { recursive: true, force: true });
+    await mkdir(staging, { recursive: true });
+    let pdf;
+    let docx;
+    try {
+      await writeFile(join(staging, `${stem}.pdf`), pdfBuffer);
+      await writeFile(join(staging, `${stem}.docx`), docxBuffer);
+      // What the document says, kept beside its files so that an agent asked to
+      // correct it later starts from its exact content, visual included.
+      await writeFile(join(staging, `${stem}.json`), JSON.stringify(issuedContent(input), null, 2));
+      ({ pdf, docx } = await this.#record({ document, template, createdById, stem, pdfBuffer, docxBuffer, pdfStorageKey, docxStorageKey }));
+      // From here the document is issued: a stop is made good at the next start.
+      await writeFile(join(staging, STAGED_MARK), JSON.stringify({ documentType: document.documentType, documentNumber: document.documentNumber, stem }));
+    } catch (error) {
+      await this.#clear(staging).catch(() => {});
+      throw error;
+    }
+    await this.#release(staging);
 
+    this.#previewTokens.delete(document.previewToken);
+    return { document, template, pdf, docx };
+  }
+
+  async #record({ document, template, createdById, stem, pdfBuffer, docxBuffer, pdfStorageKey, docxStorageKey }) {
     const pdf = await this.repository.createDocument({
       requestId: null,
       uploadedById: createdById,
@@ -174,9 +195,51 @@ export class HkidsDocumentService {
       sizeBytes: docxBuffer.length,
       metadata: { documentType: document.documentType, documentNumber: document.documentNumber, template: publicTemplateInfo(template), format: "docx" }
     });
+    return { pdf, docx };
+  }
 
-    this.#previewTokens.delete(document.previewToken);
-    return { document, template, pdf, docx };
+  // Puts the files of a recorded document in place, each one after archiving
+  // the version it replaces. Started again after a stop, it goes on from the
+  // files still waiting.
+  async #release(staging) {
+    const { documentType, documentNumber, stem } = JSON.parse(await readFile(join(staging, STAGED_MARK), "utf8"));
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const waiting = await readdir(staging);
+    for (const extension of ["pdf", "docx", "json"]) {
+      const name = `${stem}.${extension}`;
+      if (!waiting.includes(name)) {
+        continue;
+      }
+      const replaced = issuedAmong(await readdir(this.outputDir), documentType, documentNumber).filter((entry) => entry.endsWith(`.${extension}`));
+      if (replaced.length > 0) {
+        await mkdir(join(this.outputDir, ARCHIVE_DIR), { recursive: true });
+      }
+      for (const old of replaced) {
+        await rename(join(this.outputDir, old), join(this.outputDir, ARCHIVE_DIR, `remplace-${stamp}_${old}`));
+      }
+      await rename(join(staging, name), join(this.outputDir, name));
+    }
+    this.#summaries.delete(stem);
+    await this.#clear(staging).catch(() => {});
+  }
+
+  // The waiting folder goes with its last document.
+  async #clear(staging) {
+    await rm(staging, { recursive: true, force: true });
+    await rmdir(join(this.outputDir, STAGING_DIR)).catch(() => {});
+  }
+
+  // An issue cut by a stop: recorded, its files take their place; not yet
+  // recorded, it never happened. What cannot be finished now is tried again at
+  // the next issue.
+  async #finishInterrupted() {
+    const root = join(this.outputDir, STAGING_DIR);
+    const names = await readdir(root).catch(() => []);
+    for (const name of names) {
+      const staging = join(root, name);
+      const mark = await readFile(join(staging, STAGED_MARK), "utf8").then((text) => JSON.parse(text)).catch(() => null);
+      await (mark ? this.#release(staging) : this.#clear(staging)).catch(() => {});
+    }
   }
 
   async nextPurchaseOrderNumber() {
@@ -238,6 +301,8 @@ export class HkidsDocumentService {
   }
 
   async #outputNames() {
+    this.#recovered ??= this.#finishInterrupted();
+    await this.#recovered;
     try {
       return await readdir(this.outputDir);
     } catch (error) {
@@ -251,27 +316,14 @@ export class HkidsDocumentService {
   // Generated orders are read back from the output directory, which survives a
   // restart, so a number handed out once is never handed out again.
   async #generatedPurchaseOrderNumbers() {
-    let names = [];
-    try {
-      names = await readdir(this.outputDir);
-    } catch (error) {
-      if (error.code !== "ENOENT") {
-        throw error;
-      }
-    }
-    return names
+    return (await this.#outputNames())
       .map((name) => new RegExp(`^${PURCHASE_ORDER_FILE_PREFIX}_${FILE_TAG}_(\\d+)_`).exec(name)?.[1])
       .filter(Boolean);
   }
 
   // The files of an issued document, found by type and number whatever its date.
   async #issuedFiles(documentType, documentNumber) {
-    const prefix = FILE_PREFIXES[documentType];
-    if (!prefix) {
-      return [];
-    }
-    const pattern = new RegExp(`^${prefix}_${FILE_TAG}_${String(documentNumber).replace(/[^a-zA-Z0-9_-]+/g, "_")}_.+\\.(pdf|docx|json)$`);
-    return (await this.#outputNames()).filter((name) => pattern.test(name));
+    return issuedAmong(await this.#outputNames(), documentType, documentNumber);
   }
 
   // A number already printed on a generated document is never printed on
@@ -292,15 +344,6 @@ export class HkidsDocumentService {
         field: "documentNumber",
         documentNumber: document.documentNumber
       });
-    }
-  }
-
-  async #archiveIssued(document) {
-    const archive = join(this.outputDir, ARCHIVE_DIR);
-    await mkdir(archive, { recursive: true });
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    for (const name of await this.#issuedFiles(document.documentType, document.documentNumber)) {
-      await rename(join(this.outputDir, name), join(archive, `remplace-${stamp}_${name}`));
     }
   }
 
@@ -593,6 +636,10 @@ const PURCHASE_ORDER_FILE_PREFIX = "bon_commande";
 // Where a replaced document goes. Inside the output folder, so it stays out of
 // the repository, and a folder, so its files never count as issued numbers.
 const ARCHIVE_DIR = "annules";
+// Where the files of a document wait while it is being issued, and the note
+// that says the database has recorded it.
+const STAGING_DIR = "en-cours";
+const STAGED_MARK = "enregistre.json";
 
 function issuedContent(input) {
   const { previewToken, userConfirmation, ...content } = input;
@@ -636,6 +683,15 @@ const ISSUED_FILE = new RegExp(`^(devis|facture|bon_livraison|bon_commande|avoir
 // Another company starts with none: its first number is the one its direction
 // gives.
 const ISSUED_BY_HAND = Object.freeze(isPilotCompany() ? { [HKIDS_DOCUMENT_TYPES.QUOTE]: 163 } : {});
+
+function issuedAmong(names, documentType, documentNumber) {
+  const prefix = FILE_PREFIXES[documentType];
+  if (!prefix) {
+    return [];
+  }
+  const pattern = new RegExp(`^${prefix}_${FILE_TAG}_${String(documentNumber).replace(/[^a-zA-Z0-9_-]+/g, "_")}_.+\\.(pdf|docx|json)$`);
+  return names.filter((name) => pattern.test(name));
+}
 
 function safeFileStem(document) {
   const prefix = FILE_PREFIXES[document.documentType] ?? "document";

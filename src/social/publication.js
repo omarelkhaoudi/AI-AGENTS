@@ -11,6 +11,9 @@ export const PUBLICATION_STATUSES = Object.freeze([
   "pending_approval",
   "approved",
   "scheduled",
+  // Being sent: written before the network is called, so that a process that
+  // stops in the middle never sends the post a second time.
+  "publishing",
   "published",
   "failed",
   "rejected",
@@ -27,7 +30,9 @@ export const PUBLICATION_TRANSITIONS = Object.freeze({
   prepared: Object.freeze(["draft", "pending_approval", "cancelled"]),
   pending_approval: Object.freeze(["approved", "rejected", "cancelled"]),
   approved: Object.freeze(["scheduled", "cancelled"]),
-  scheduled: Object.freeze(["published", "failed", "cancelled"]),
+  scheduled: Object.freeze(["publishing", "published", "failed", "cancelled"]),
+  // On its way: it is out or it failed, it is no longer anyone's to cancel.
+  publishing: Object.freeze(["published", "failed"]),
   published: Object.freeze([]),
   // A failed send may be scheduled again: the approved content has not changed,
   // so the decision that covered it still covers the retry.
@@ -41,7 +46,7 @@ export const PUBLICATION_TRANSITIONS = Object.freeze({
 // Statuses a publication cannot hold without an approval decision recorded on
 // it. Human validation stays the guard: this is what makes it impossible to
 // jump straight to APPROVED, SCHEDULED or PUBLISHED.
-export const PUBLICATION_STATUSES_REQUIRING_APPROVAL = Object.freeze(["approved", "scheduled", "published"]);
+export const PUBLICATION_STATUSES_REQUIRING_APPROVAL = Object.freeze(["approved", "scheduled", "publishing", "published"]);
 
 // Fields a transition may carry. Anything else is refused rather than silently
 // dropped, and identity fields stay out on purpose.

@@ -139,6 +139,8 @@ export function dossierOf(documents, { type, number }) {
   // What remains invoiced once the credit notes are taken off.
   const invoiced = roundMoney(invoicedGross - credited);
   const received = roundMoney(receipts.reduce((sum, entry) => sum + (entry.totalTtc ?? 0), 0));
+  const creditedOff = ceiling === null ? 0 : creditedOffSale(billed, credits, ceiling);
+  const payable = ceiling === null ? null : roundMoney(ceiling - creditedOff);
   if (billed.some((entry) => entry.totalTtc === null)) {
     anomalies.push("Le montant d'une facture du dossier n'a pas pu être lu : le total facturé est incomplet.");
   }
@@ -161,11 +163,41 @@ export function dossierOf(documents, { type, number }) {
     invoiced,
     remaining: ceiling === null ? null : roundMoney(Math.max(0, ceiling - invoiced)),
     received,
+    // What the credit notes take off the sale, and what the client has to pay
+    // for it in all once they are.
+    creditedOff,
+    payable,
     // What the client still owes on the sale, whatever has been invoiced.
-    remainingToPay: ceiling === null ? null : roundMoney(Math.max(0, ceiling - received)),
-    stage: stageOf({ quoteNumber, orders, deliveryNotes, invoiced, ceiling, received }),
+    remainingToPay: payable === null ? null : roundMoney(Math.max(0, payable - received)),
+    stage: stageOf({ quoteNumber, orders, deliveryNotes, invoiced, ceiling, payable, received }),
     anomalies: Object.freeze(anomalies)
   });
+}
+
+// What the credit notes take off what the client has to pay. Once a sale was
+// invoiced in full, a credit note lowers its price, until the amount is
+// invoiced again. Before that (a deposit credited then redone), the amount
+// only waits for the next invoice: the price of the sale has not moved.
+function creditedOffSale(invoices, credits, ceiling) {
+  const dayOf = (entry) => String(entry.date ?? "").split("/").reverse().join("-");
+  const byDay = (a, b) => dayOf(a).localeCompare(dayOf(b)) || Number(a.number) - Number(b.number) || 0;
+  const events = [...invoices].sort(byDay).map((entry) => ({ entry, day: dayOf(entry), amount: entry.totalTtc ?? 0 }));
+  for (const credit of [...credits].sort(byDay)) {
+    const day = dayOf(credit);
+    // Of the same day, a credit note comes after the invoice it corrects and
+    // before any other: that one is most often the corrected invoice.
+    const own = events.findIndex((event) => event.amount >= 0 && event.entry.number === credit.invoiceReference);
+    const later = events.findIndex((event, index) => index > own && (event.day > day || (event.day === day && event.amount >= 0)));
+    events.splice(later < 0 ? events.length : later, 0, { entry: credit, day, amount: -(credit.totalTtc ?? 0) });
+  }
+  let net = 0;
+  let invoicedInFull = false;
+  for (const { amount } of events) {
+    net = roundMoney(net + amount);
+    invoicedInFull ||= net > 0 && net >= ceiling - TOLERANCE;
+  }
+  const off = invoicedInFull ? roundMoney(Math.min(ceiling, Math.max(0, ceiling - net))) : 0;
+  return off > TOLERANCE ? off : 0;
 }
 
 // The documents of one type, one per number: the latest copy of each.
@@ -256,7 +288,7 @@ export function checkReceipt(documents, document, { replaceExisting = false } = 
     dossier,
     previous: Object.freeze(previous),
     receivedBefore,
-    remainingToPayBefore: dossier === null || dossier.ceiling === null ? null : roundMoney(Math.max(0, dossier.ceiling - receivedBefore))
+    remainingToPayBefore: dossier === null || dossier.payable === null ? null : roundMoney(Math.max(0, dossier.payable - receivedBefore))
   });
 }
 
@@ -275,7 +307,7 @@ export function dossierNotices(document, { dossier, previous = [], invoicedBefor
     const before = previous.length > 0 ? ` (reçu n° ${numbers(previous)})` : "";
     notices.push(dossier.ceiling === null
       ? `Montant de la vente inconnu : vérifiez que ce paiement n'est pas déjà enregistré. Déjà reçu : ${formatAmount(receivedBefore)}${before}.`
-      : `Vente de ${formatAmount(dossier.ceiling)} TTC (selon le ${dossier.ceilingFrom}) : déjà reçu ${formatAmount(receivedBefore)}${before} ; après ce reçu, reste à payer ${formatAmount(Math.max(0, roundMoney(remainingToPayBefore - total)))}.`);
+      : `Vente de ${formatAmount(dossier.ceiling)} TTC (selon le ${dossier.ceilingFrom})${dossier.creditedOff > 0 ? `, moins ${formatAmount(dossier.creditedOff)} d'avoir` : ""} : déjà reçu ${formatAmount(receivedBefore)}${before} ; après ce reçu, reste à payer ${formatAmount(Math.max(0, roundMoney(remainingToPayBefore - total)))}.`);
   }
   if (document.documentType === PURCHASE_ORDER && document.quoteReference) {
     notices.push(`Issu du devis n° ${document.quoteReference} : à la validation, le devis passe à « accepté ».`);
@@ -291,8 +323,8 @@ export function dossierNotices(document, { dossier, previous = [], invoicedBefor
   return Object.freeze(notices);
 }
 
-function stageOf({ quoteNumber, orders, deliveryNotes, invoiced, ceiling, received = 0 }) {
-  if (ceiling !== null && received > 0 && received >= ceiling - TOLERANCE) {
+function stageOf({ quoteNumber, orders, deliveryNotes, invoiced, ceiling, payable = ceiling, received = 0 }) {
+  if (ceiling !== null && received > 0 && received >= payable - TOLERANCE) {
     return "payé en totalité";
   }
   if (ceiling !== null && invoiced >= ceiling - TOLERANCE && invoiced > 0) {

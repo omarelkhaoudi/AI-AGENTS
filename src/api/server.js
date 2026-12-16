@@ -2078,6 +2078,8 @@ export function buildApi({
       city: COMPANY.city,
       // The company's own payment plans, when it set them; null for the pilot's.
       paymentPlans: COMPANY.paymentPlans ? COMPANY.paymentPlans.map((plan) => ({ id: plan.id, label: plan.label, standard: plan.standard })) : null,
+      // The VAT rates of its sheet, the usual one first.
+      vatRates: COMPANY.vatRates?.length ? [...COMPANY.vatRates] : [20],
       plan: subscription ? { ...subscription, usersUsed: typeof repository.countSignInUsers === "function" ? await repository.countSignInUsers() : null, storage: await storage.usage() } : null,
       suspended,
       // The public demonstration: the page says so and offers the way to an

@@ -1,3 +1,4 @@
+import { owedOn } from "./business-analysis.js";
 import { dayBalance, localDay } from "./cash-book.js";
 import { taskBoard } from "./improvement-book.js";
 import { DELIVERY_STEP } from "./workshop-capacity.js";
@@ -100,7 +101,10 @@ export function composeDayBrief(books = {}, { today = new Date(), agentLabel = (
   const toLaunch = open.filter((order) => order.status === "à lancer");
   const installed = (orders ?? []).filter((order) => order.finished);
   const toInvoice = installed.filter((order) => order.remaining > 0);
-  const owing = (orders ?? []).filter((order) => order.remainingToPay > 0);
+  // Read as the receivables are: receipts or cash, whichever says more, credit
+  // notes taken off.
+  const owedBy = (order) => owedOn(order, entries ?? []);
+  const owing = (orders ?? []).filter((order) => owedBy(order) > 0);
   const due = owing.filter((order) => order.finished);
   const endOfWeek = addDays(day, (7 - new Date(`${day}T00:00:00Z`).getUTCDay()) % 7);
   const deliveries = open
@@ -211,7 +215,7 @@ export function composeDayBrief(books = {}, { today = new Date(), agentLabel = (
       prompt: `Prépare la facture de solde ${toInvoice.length > 1 ? "des commandes" : "de la commande"} ${enumerate(toInvoice.map((order) => `BC n° ${order.number}`), 6)}.`
     }) : null,
     due.length > 0 ? line("encaisser", {
-      title: `Encaisser le solde de ${count(due.length, "commande livrée", "commandes livrées")} (${briefMoney(sum(due, (order) => order.remainingToPay))})`,
+      title: `Encaisser le solde de ${count(due.length, "commande livrée", "commandes livrées")} (${briefMoney(sum(due, owedBy))})`,
       detail: `${enumerate(due.map(orderName))} : la commande est livrée, le client n'a pas tout réglé.`,
       tone: "warn", view: "orders", filter: "done", agent: "finance",
       prompt: `Prépare un message de relance de paiement pour ${enumerate(due.map(orderName), 6)}.`
@@ -310,7 +314,7 @@ export function composeDayBrief(books = {}, { today = new Date(), agentLabel = (
       tone: "warn", view: "orders", filter: "done", agent: "finance", prompt: advice.find((entry) => entry.id === "facturer")?.prompt ?? null
     }) } : null,
     due.length > 0 ? { score: 70, entry: line("p:encaisser", {
-      title: `Encaisser le solde de ${count(due.length, "commande livrée", "commandes livrées")} (${briefMoney(sum(due, (order) => order.remainingToPay))})`,
+      title: `Encaisser le solde de ${count(due.length, "commande livrée", "commandes livrées")} (${briefMoney(sum(due, owedBy))})`,
       detail: `${enumerate(due.map(orderName), 2)} : le client n'a pas tout réglé.`,
       tone: "warn", view: "orders", filter: "done", agent: "finance", prompt: advice.find((entry) => entry.id === "encaisser")?.prompt ?? null
     }) } : null,
@@ -328,7 +332,7 @@ export function composeDayBrief(books = {}, { today = new Date(), agentLabel = (
   // An empty book gives no figure: a row of zeros says nothing.
   const hasOrders = (orders ?? []).length > 0;
   const figures = [
-    hasOrders ? { id: "a-encaisser", label: "Reste à encaisser", value: briefMoney(sum(owing, (order) => order.remainingToPay)), hint: owing.length > 0 ? `sur ${count(owing.length, "commande")}` : "tout est réglé", tone: due.length > 0 ? "warn" : "info", view: "orders", filter: null } : null,
+    hasOrders ? { id: "a-encaisser", label: "Reste à encaisser", value: briefMoney(sum(owing, owedBy)), hint: owing.length > 0 ? `sur ${count(owing.length, "commande")}` : "tout est réglé", tone: due.length > 0 ? "warn" : "info", view: "orders", filter: null } : null,
     hasOrders ? { id: "a-facturer", label: "Reste à facturer", value: briefMoney(sum(toInvoice, (order) => order.remaining)), hint: toInvoice.length > 0 ? count(toInvoice.length, "commande installée", "commandes installées") : "rien d'installé à facturer", tone: toInvoice.length > 0 ? "warn" : "info", view: "orders", filter: toInvoice.length > 0 ? "done" : null } : null,
     pipeline && pipeline.length > 0 ? { id: "devis-ouverts", label: "Devis ouverts", value: briefMoney(sum(openQuotes, (quote) => quote.totalTtc)), hint: openQuotes.length > 0 ? `${count(openQuotes.length, "devis", "devis")}${silent.length > 0 ? ` · ${silent.length} à relancer` : ""}` : "aucun devis en attente", tone: silent.length > 0 ? "warn" : "info", view: "quotes", filter: null } : null,
     hasOrders ? { id: "livraisons", label: "Livraisons cette semaine", value: String(deliveries.length), hint: deliveries.length > 0 ? `la prochaine : BC n°${NBSP}${deliveries[0].order.number}, le ${french(deliveries[0].step.plannedDate)}` : "aucune prévue d'ici dimanche", tone: "info", view: "orders", filter: "active" } : null
@@ -343,7 +347,7 @@ export function composeDayBrief(books = {}, { today = new Date(), agentLabel = (
   const readsSomething = [approvals, orders, entries, pipeline, anomalies, plans].some((book) => book !== null);
   const summary = [
     pressing.length > 0 ? `Aujourd'hui : ${sentence(pressing)}.` : readsSomething ? "Rien ne presse aujourd'hui : aucune décision en attente, aucun retard, aucune alerte." : "",
-    cash ? `La caisse est à ${briefMoney(cash.closing)}${cash.totalIn > 0 || cash.totalOut > 0 ? ` (+${NBSP}${briefMoney(cash.totalIn)}, −${NBSP}${briefMoney(cash.totalOut)} aujourd'hui)` : ""}${owing.length > 0 ? ` ; ${briefMoney(sum(owing, (order) => order.remainingToPay))} restent à encaisser sur ${count(owing.length, "commande")}` : ""}.`
+    cash ? `La caisse est à ${briefMoney(cash.closing)}${cash.totalIn > 0 || cash.totalOut > 0 ? ` (+${NBSP}${briefMoney(cash.totalIn)}, −${NBSP}${briefMoney(cash.totalOut)} aujourd'hui)` : ""}${owing.length > 0 ? ` ; ${briefMoney(sum(owing, owedBy))} restent à encaisser sur ${count(owing.length, "commande")}` : ""}.`
       : entries ? "Le journal de caisse est vide : aucun solde à donner." : "",
     orders ? (open.length > 0
       ? `${count(open.length, "commande")} ${open.length > 1 ? "sont" : "est"} en cours${late.length + blocked.length > 0 ? `, dont ${sentence([late.length > 0 ? `${late.length} en retard` : "", blocked.length > 0 ? `${blocked.length} ${blocked.length > 1 ? "bloquées" : "bloquée"}` : ""].filter(Boolean))}` : open.length > 1 ? ", toutes dans les temps" : ", dans les temps"}${deliveries.length > 0 ? ` ; ${count(deliveries.length, "livraison")} ${deliveries.length > 1 ? "sont prévues" : "est prévue"} cette semaine` : ""}.`

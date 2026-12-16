@@ -290,6 +290,25 @@ function addDays(iso, days) {
   return date.toISOString().slice(0, 10);
 }
 
+// The moving weighted average (coût moyen pondéré) of a material, movement by
+// movement: an entry with a price mixes it with what is on hand at that
+// moment, anything else leaves the average as it is. What was bought long ago
+// and used up no longer weighs on the value of what remains. Null while no
+// entry gave a price.
+function movingAverageCost(movements) {
+  let onHand = 0;
+  let average = null;
+  for (const movement of [...movements].sort((a, b) => a.day.localeCompare(b.day) || a.number - b.number)) {
+    if (movement.kind === "entree" && movement.unitCost !== null && movement.quantity > 0) {
+      // Material in hand whose price nobody gave takes the first one known.
+      const before = average === null ? 0 : Math.max(0, onHand);
+      average = (before * (average ?? 0) + movement.quantity * movement.unitCost) / (before + movement.quantity);
+    }
+    onHand = round(onHand + movement.quantity);
+  }
+  return average;
+}
+
 // What the register says today: each material on hand, its average cost of
 // purchase when the entries gave a price, those under their minimum, the
 // recent movements and what each purchase order took.
@@ -298,10 +317,7 @@ export function stockOverview(state, today, { recentDays = 30 } = {}) {
   const items = state.items.filter((item) => item.active).map((item) => {
     const own = live.filter((movement) => movement.item === item.id);
     const onHand = balance(state.movements, item.id);
-    // Weighted average of the entries that gave a price (coût moyen pondéré).
-    const priced = own.filter((movement) => movement.kind === "entree" && movement.unitCost !== null);
-    const pricedQuantity = priced.reduce((sum, movement) => sum + movement.quantity, 0);
-    const averageCost = pricedQuantity > 0 ? priced.reduce((sum, movement) => sum + movement.quantity * movement.unitCost, 0) / pricedQuantity : null;
+    const averageCost = movingAverageCost(own);
     const below = item.minimum !== null && onHand <= item.minimum;
     return {
       id: item.id,

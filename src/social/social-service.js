@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { MAX_CAPTION_LENGTH, MAX_COMMENT_REPLY_LENGTH, MAX_MESSAGE_LENGTH, SOCIAL_PLATFORMS, parseMetaWebhook } from "../integrations/meta-social.js";
 import { privacyMention } from "../company/company-profile.js";
 import { instantOfLocalSlot, localSlotOf } from "./publication-calendar.js";
-import { createPublication, markPublicationFailed, markPublicationPublished, prepareAndSubmitPublication, schedulePublication } from "./publication-service.js";
+import { createPublication, markPublicationFailed, markPublicationPublished, markPublicationPublishing, prepareAndSubmitPublication, schedulePublication } from "./publication-service.js";
 
 // The company's Facebook Page and Instagram account, worked by the agents under
 // the direction's eye (CDC V2, section 7):
@@ -31,6 +31,8 @@ export function isSocialReplyApproval(approval) {
 
 export function createSocialService({ inbox, client = null, config = { configured: false, missing: [] }, repository, teamBook = null, clock = () => new Date(), privacyNotice = privacyMention() }) {
   let publishing = null;
+  // Posts Meta took, whose « published » could not be written yet.
+  const sentPosts = new Map();
 
   // Law 09-08: a person who writes in private is told once, in the first
   // answer, who processes their data and where to exercise their rights. A
@@ -257,7 +259,32 @@ export function createSocialService({ inbox, client = null, config = { configure
       publishing = (async () => {
         const published = [];
         const failed = [];
+        const tell = (publication, text) => log({ agent: publication.authorAgentId || "marketing", kind: "reseaux", text, ref: publication.id, by: "cockpit" });
+        const fail = async (publication, error, text) => {
+          failed.push(await markPublicationFailed(repository, publication.id, error));
+          await tell(publication, text);
+        };
+        const confirmSent = async (publication) => {
+          try {
+            published.push(await markPublicationPublished(repository, publication.id, sentPosts.get(publication.id)));
+          } catch {
+            // The books did not answer: noted at the next turn, from sentPosts.
+            return;
+          }
+          sentPosts.delete(publication.id);
+          await tell(publication, `Publié sur ${SOCIAL_PLATFORMS[publication.channel]} : ${publication.caption.slice(0, 120)}`);
+        };
         for (const channel of SOCIAL_CHANNELS) {
+          // Left « publishing » by an earlier turn: sent by this process and not
+          // yet noted, or cut by a stop, and then only a person can tell.
+          for (const publication of await repository.listPublications({ status: "publishing", channel })) {
+            if (sentPosts.has(publication.id)) {
+              await confirmSent(publication);
+            } else {
+              const message = `Le serveur s'est arrêté pendant l'envoi : la publication est peut-être déjà en ligne. Vérifiez la page ${SOCIAL_PLATFORMS[channel]} avant de la programmer à nouveau.`;
+              await fail(publication, { code: "SOCIAL_PUBLISH_INTERRUPTED", message }, `Publication ${SOCIAL_PLATFORMS[channel]} interrompue. ${message}`);
+            }
+          }
           for (const publication of await repository.listPublications({ status: "approved", channel })) {
             await schedulePublication(repository, publication.id);
           }
@@ -266,14 +293,19 @@ export function createSocialService({ inbox, client = null, config = { configure
               continue;
             }
             const caption = `${publication.caption}${publication.hashtags.length ? `\n\n${publication.hashtags.map((tag) => `#${tag}`).join(" ")}` : ""}`;
+            // Written first: a process that stops during the send finds the post
+            // « publishing » at its next start, and does not send it again.
+            await markPublicationPublishing(repository, publication.id);
+            let externalId;
             try {
-              const externalId = await client.publish({ channel, caption, imageUrl: publication.metadata?.imageUrl ?? "" });
-              published.push(await markPublicationPublished(repository, publication.id, { externalId, publishedAt: new Date().toISOString() }));
-              await log({ agent: publication.authorAgentId || "marketing", kind: "reseaux", text: `Publié sur ${SOCIAL_PLATFORMS[channel]} : ${publication.caption.slice(0, 120)}`, ref: publication.id, by: "cockpit" });
+              externalId = await client.publish({ channel, caption, imageUrl: publication.metadata?.imageUrl ?? "" });
             } catch (error) {
-              failed.push(await markPublicationFailed(repository, publication.id, { code: error.code ?? "SOCIAL_PUBLISH_FAILED", message: error.message }));
-              await log({ agent: publication.authorAgentId || "marketing", kind: "reseaux", text: `Publication ${SOCIAL_PLATFORMS[channel]} refusée par Meta : ${error.message}`, ref: publication.id, by: "cockpit" });
+              await fail(publication, { code: error.code ?? "SOCIAL_PUBLISH_FAILED", message: error.message }, `Publication ${SOCIAL_PLATFORMS[channel]} refusée par Meta : ${error.message}`);
+              continue;
             }
+            // Out: whatever happens now, it is never told as refused.
+            sentPosts.set(publication.id, { externalId, publishedAt: new Date().toISOString() });
+            await confirmSent(publication);
           }
         }
         return { published, failed };

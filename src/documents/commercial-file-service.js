@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { FILE_TAG } from "../company/company-profile.js";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
@@ -232,11 +232,48 @@ export function createCommercialFileService({ repository, outputDir = null, docu
       const stem = commercialFileStem(kind, document);
       const pdfKey = resolve(directory, `${stem}.pdf`);
       const docxKey = resolve(directory, `${stem}.docx`);
+      const record = async () => ({
+        pdf: await repository.createDocument({
+          requestId: null,
+          uploadedById: createdById,
+          name: `${stem}.pdf`,
+          mimeType: "application/pdf",
+          storageKey: pdfKey,
+          checksum: checksum(pdfBytes),
+          sizeBytes: pdfBytes.length,
+          metadata: { deliverable: kind, documentType: document.documentType, format: "pdf" }
+        }),
+        docx: await repository.createDocument({
+          requestId: null,
+          uploadedById: createdById,
+          name: `${stem}.docx`,
+          mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          storageKey: docxKey,
+          checksum: checksum(docxBytes),
+          sizeBytes: docxBytes.length,
+          metadata: { deliverable: kind, documentType: document.documentType, format: "docx" }
+        })
+      });
+      let pdf;
+      let docx;
       try {
         await documents.issueExclusively(document, async () => {
           await mkdir(directory, { recursive: true });
-          await writeFile(pdfKey, pdfBytes);
-          await writeFile(docxKey, docxBytes);
+          // Written aside, and put in place once the database has recorded
+          // them: a failure leaves no half-issued file behind.
+          const waiting = [[pdfKey, pdfBytes], [docxKey, docxBytes]].map(([key, bytes]) => ({ key, aside: `${key}.partiel`, bytes }));
+          try {
+            for (const file of waiting) {
+              await writeFile(file.aside, file.bytes);
+            }
+            ({ pdf, docx } = await record());
+            for (const file of waiting) {
+              await rename(file.aside, file.key);
+            }
+          } catch (error) {
+            await Promise.all(waiting.map((file) => rm(file.aside, { force: true }).catch(() => {})));
+            throw error;
+          }
         });
       } catch (error) {
         if (error instanceof DocumentGenerationError && ISSUE_REFUSALS[error.code]) {
@@ -244,27 +281,6 @@ export function createCommercialFileService({ repository, outputDir = null, docu
         }
         throw error;
       }
-
-      const pdf = await repository.createDocument({
-        requestId: null,
-        uploadedById: createdById,
-        name: `${stem}.pdf`,
-        mimeType: "application/pdf",
-        storageKey: pdfKey,
-        checksum: checksum(pdfBytes),
-        sizeBytes: pdfBytes.length,
-        metadata: { deliverable: kind, documentType: document.documentType, format: "pdf" }
-      });
-      const docx = await repository.createDocument({
-        requestId: null,
-        uploadedById: createdById,
-        name: `${stem}.docx`,
-        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        storageKey: docxKey,
-        checksum: checksum(docxBytes),
-        sizeBytes: docxBytes.length,
-        metadata: { deliverable: kind, documentType: document.documentType, format: "docx" }
-      });
 
       return Object.freeze({
         status: "generated",

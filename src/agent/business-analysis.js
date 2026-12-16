@@ -1,5 +1,6 @@
 import { roundMoney } from "../documents/document-calculations.js";
 import { PAYMENT_SCHEDULE_RULES, STANDARD_PAYMENT_SCHEDULE_RULE_ID } from "../documents/payment-schedule.js";
+import { defaultVatRate } from "../company/company-profile.js";
 import { frenchDay, isoDay } from "./sales-book.js";
 
 // The analysis the direction asks of its Director (CDC 10.D): « quels
@@ -12,7 +13,6 @@ import { frenchDay, isoDay } from "./sales-book.js";
 // it (BC or quote number on the cash line). An order with none has no margin
 // the cockpit can tell, and says so, rather than showing 100 %.
 
-const VAT = 0.2;
 // The company's standard schedule (60 % at the order, 20 % before delivery,
 // 20 % after installation for the pilot): what is due at the order, and by the
 // delivery. An order whose client agreed otherwise is told as a hypothesis.
@@ -31,6 +31,23 @@ export function paidOn(order, entries) {
   const cash = live(entries).filter((entry) => entry.kind === "entree"
     && ((order.quoteNumber && entry.quoteNumber === String(order.quoteNumber)) || entry.orderNumber === String(order.number)));
   return roundMoney(Math.max(order.received ?? 0, cash.reduce((sum, entry) => sum + entry.amount, 0)));
+}
+
+// What the client has to pay for an order in all: its amount, less what the
+// credit notes took off the sale.
+function saleOf(order) {
+  return roundMoney(Math.max(0, order.totalTtc - (order.creditedOff ?? 0)));
+}
+
+// What the client still owes on an order: the one figure the receivables and
+// the day's brief both read. An order whose amount cannot be read tells what
+// its documents tell, or nothing (null).
+export function owedOn(order, entries) {
+  if (!Number.isFinite(order.totalTtc)) {
+    return order.remainingToPay ?? null;
+  }
+  const owed = roundMoney(Math.max(0, saleOf(order) - paidOn(order, entries)));
+  return owed <= 0.01 ? 0 : owed;
 }
 
 function costsOf(order, entries, confidential) {
@@ -57,7 +74,8 @@ export function orderMargins(orders, entries, { from, to, confidential = true, h
   });
   const lines = inPeriod.map((order) => {
     const costs = costsOf(order, entries, confidential);
-    const salesHt = roundMoney(order.totalTtc / (1 + VAT));
+    // Before tax as the order states it; the company's rate when it does not.
+    const salesHt = Number.isFinite(order.netHt) ? roundMoney(order.netHt) : roundMoney(order.totalTtc / (1 + defaultVatRate()));
     const spent = roundMoney(costs.reduce((sum, entry) => sum + entry.amount, 0));
     const hours = Number(order.time?.total ?? 0);
     const labour = hours > 0 && costPerHour !== null ? roundMoney(hours * costPerHour) : null;
@@ -152,12 +170,13 @@ export function receivables(orders, entries) {
       continue;
     }
     const paid = paidOn(order, entries);
-    const owed = roundMoney(Math.max(0, order.totalTtc - paid));
-    if (owed <= 0.01) {
+    const owed = owedOn(order, entries);
+    if (owed === 0) {
       continue;
     }
+    const sale = saleOf(order);
     const invoiced = roundMoney(order.invoiced ?? 0);
-    const invoicedUnpaid = roundMoney(Math.max(0, Math.min(order.totalTtc, invoiced) - paid));
+    const invoicedUnpaid = roundMoney(Math.max(0, Math.min(sale, invoiced) - paid));
     const due = order.finished ? owed : invoicedUnpaid;
     lines.push(Object.freeze({
       order: order.number,
@@ -165,12 +184,13 @@ export function receivables(orders, entries) {
       client: order.client,
       object: order.object ?? "",
       total: order.totalTtc,
+      credited: order.creditedOff ?? 0,
       invoiced,
       invoices: order.invoices ?? [],
       paid,
       owed,
       due,
-      notInvoiced: roundMoney(Math.max(0, order.totalTtc - Math.max(invoiced, paid))),
+      notInvoiced: roundMoney(Math.max(0, sale - Math.max(invoiced, paid))),
       finished: order.finished === true,
       status: order.status ?? ""
     }));
@@ -207,8 +227,9 @@ export function cashForecast(orders, entries, { today, days = 15, pastDays = 30 
       continue;
     }
     const paid = paidOn(order, entries);
-    const owed = roundMoney(order.totalTtc - paid);
-    if (owed <= 0.01) {
+    const sale = saleOf(order);
+    const owed = owedOn(order, entries);
+    if (owed === 0) {
       continue;
     }
     const delivery = order.steps?.find((step) => step.id === "livraison_installation");
@@ -224,11 +245,11 @@ export function cashForecast(orders, entries, { today, days = 15, pastDays = 30 
       continue;
     }
     // The deposit, due at the order.
-    const deposit = roundMoney(Math.max(0, order.totalTtc * ON_ORDER - paid));
+    const deposit = roundMoney(Math.max(0, sale * ON_ORDER - paid));
     push(deposit, start, `acompte de ${Math.round(ON_ORDER * 100)} % à la commande, pas encore reçu`, true);
     // By delivery: the share due before or at delivery, on the planned
     // delivery day, or now when the quality check is done and no day is set.
-    const beforeDelivery = roundMoney(Math.max(0, order.totalTtc * BY_DELIVERY - Math.max(paid, order.totalTtc * ON_ORDER)));
+    const beforeDelivery = roundMoney(Math.max(0, sale * BY_DELIVERY - Math.max(paid, sale * ON_ORDER)));
     const deliveryDay = delivery?.plannedDate ?? (control?.status === "terminee" ? start : null);
     if (beforeDelivery > 0.01) {
       if (deliveryDay && deliveryDay <= end) {

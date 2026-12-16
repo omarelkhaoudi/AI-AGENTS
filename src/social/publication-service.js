@@ -113,7 +113,13 @@ export async function schedulePublication(repository, publicationId, { scheduled
   );
 }
 
-// SCHEDULED -> PUBLISHED. Called once a connector has actually sent the post.
+// SCHEDULED -> PUBLISHING. Written just before the network is called.
+export async function markPublicationPublishing(repository, publicationId) {
+  const publication = await requirePublication(repository, publicationId);
+  return repository.savePublication(transitionPublication(publication, "publishing"));
+}
+
+// PUBLISHING or SCHEDULED -> PUBLISHED. Called once a connector has actually sent the post.
 // No connector exists yet, so in M2.1 this is only reached from a test or a
 // human-driven record of something published by hand.
 export async function markPublicationPublished(
@@ -125,7 +131,7 @@ export async function markPublicationPublished(
   return repository.savePublication(transitionPublication(publication, "published", { externalId, publishedAt }));
 }
 
-// SCHEDULED -> FAILED. The reason is kept on the publication so a retry is a
+// PUBLISHING or SCHEDULED -> FAILED. The reason is kept on the publication so a retry is a
 // decision and not a guess.
 export async function markPublicationFailed(repository, publicationId, { code, message } = {}) {
   const publication = await requirePublication(repository, publicationId);

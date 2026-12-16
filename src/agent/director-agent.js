@@ -25,7 +25,8 @@ import { needsValidation, toolHasAmount } from "./held-actions.js";
 import { defaultHeldTools } from "./agent-config.js";
 import { readsOnlyTool } from "../security/rights.js";
 import { configTools } from "./config-tools.js";
-import { COMPANY, brandPayload, isPilotCompany } from "../company/company-profile.js";
+import { COMPANY, brandPayload, defaultVatRate, isPilotCompany } from "../company/company-profile.js";
+import { percentOfRate, rateOfPercent } from "../company/currency.js";
 import { AUTOMATION_TOOL_NAMES, CREATE_AUTOMATION_TOOL, LIST_AUTOMATIONS_TOOL, runAutomationTool } from "./automation-tools.js";
 import { createMemoryHrBook } from "./hr-book.js";
 import { createMemoryAdminBook } from "./admin-book.js";
@@ -111,7 +112,19 @@ export function recentTurns(items) {
   return start === -1 ? [] : kept.slice(start);
 }
 const MAX_PHOTOS_PER_MESSAGE = 4;
-const TVA_RATE = 0.2;
+// The rate of a document issued before its own was kept with it.
+const UNSTATED_TVA_RATE = 0.2;
+
+// The rate of an issued document: the one it states, or the one its totals
+// were computed with.
+function rateOfIssued(input) {
+  if (input.tvaRate !== undefined) {
+    return Number(input.tvaRate);
+  }
+  const { totalHt, tva } = input.totals ?? {};
+  const rates = [UNSTATED_TVA_RATE, ...(COMPANY.vatRates ?? []).map(rateOfPercent)];
+  return rates.find((rate) => Math.abs(Number(totalHt) * rate - Number(tva)) < 0.011) ?? UNSTATED_TVA_RATE;
+}
 // Six decimals on a price without tax taken from one with tax: at two, three
 // pieces of 1 000 DH came to 2 999,99. The amounts stay at two.
 const unitPrice = (value) => Math.round(value * 1e6) / 1e6;
@@ -331,9 +344,10 @@ const DOCUMENT_TOOL = Object.freeze({
         numero: { type: "string", description: "Numéro imposé par l'utilisatrice. Chaîne vide pour prendre le prochain numéro libre." },
         photo: { type: "integer", description: "Bon de commande : numéro de la photo jointe par la direction à mettre comme visuel de référence (« visuel : photo n° 2 » → 2). 0 si aucune." },
         date: { type: "string", description: "Date imprimée sur le document, au format JJ/MM/AAAA, seulement si la direction en impose une (« date : 08/08/2026 »). Chaîne vide = date du jour." },
+        taux_tva: { type: "string", description: "Taux de TVA en pourcentage (« 10 »), seulement si la direction en demande un autre que le taux habituel de l'entreprise. Chaîne vide = taux habituel, ou celui du document corrigé." },
         remplace: { type: "boolean", description: "true pour corriger ou refaire un document DÉJÀ GÉNÉRÉ sous le même numéro (numero obligatoire) : l'ancienne version est archivée quand la direction valide, jamais effacée. false pour un nouveau document." }
       },
-      required: ["type", "client_nom", "client_adresse", "objet", "lignes", "caracteristiques", "conditions_paiement", "reference_devis", "reference_bl", "reference_facture", "facture_nature", "acompte_pourcentage", "acompte_montant", "mode_paiement", "numero", "photo", "date", "remplace"]
+      required: ["type", "client_nom", "client_adresse", "objet", "lignes", "caracteristiques", "conditions_paiement", "reference_devis", "reference_bl", "reference_facture", "facture_nature", "acompte_pourcentage", "acompte_montant", "mode_paiement", "numero", "photo", "date", "taux_tva", "remplace"]
     }
 });
 
@@ -831,7 +845,7 @@ function instructions(today, briefing = []) {
     "- Réponse : d'abord l'essentiel en quelques lignes (chiffres, noms, décisions), ensuite le détail par responsable, chacun sous un titre court.",
     "- Tableaux : quand la direction demande un tableau, une liste à comparer ou un récapitulatif (devis, factures, commandes, caisse, échéances), réponds avec un tableau Markdown : une ligne d'en-tête | Colonne | Colonne |, puis | --- | --- |, puis une ligne par élément ; montants en DH, dates JJ/MM/AAAA, et une ligne Total quand des montants s'additionnent. Le cockpit l'affiche comme un vrai tableau. Ne dis jamais que tu ne peux pas faire de tableau.",
     "",
-    `Informations société : ${HKIDS_FIXED_IDENTITY.companyName}, ${HKIDS_FIXED_IDENTITY.addressLines.join(" ").replace(/^Adresse : /, "")}, tél. ${HKIDS_FIXED_IDENTITY.phone}, ${HKIDS_FIXED_IDENTITY.email}. TVA 20 %.`,
+    `Informations société : ${HKIDS_FIXED_IDENTITY.companyName}, ${HKIDS_FIXED_IDENTITY.addressLines.join(" ").replace(/^Adresse : /, "")}, tél. ${HKIDS_FIXED_IDENTITY.phone}, ${HKIDS_FIXED_IDENTITY.email}. TVA ${COMPANY.vatRates?.length ? COMPANY.vatRates.map((rate) => `${String(rate).replace(".", ",")} %`).join(", ") : "20 %"}.`,
     ...(briefing.length > 0 ? ["", ...briefing] : [])
   ].join("\n");
 }
@@ -1734,18 +1748,25 @@ async function prepareDocument(args, { documentService, clock, outcome, books, o
     return { ok: false, erreur: `Aucun ${args.type.replace(/_/g, " ")} n° ${number} n'a été généré : rien à corriger. Vérifier le numéro, ou préparer un nouveau document (remplace = false).` };
   }
 
-  // This tool writes no rebate and one tax rate: correcting such a document
-  // here would lose them, and raise the price without a word.
+  // This tool writes no rebate: correcting such a document here would lose it,
+  // and raise the price without a word.
   const before = issued?.input;
-  if (before && (before.discount || (before.items ?? []).some((item) => item.discountPercent || item.discountAmount) || (before.tvaRate !== undefined && Number(before.tvaRate) !== (receipt ? 0 : TVA_RATE)))) {
-    return { ok: false, erreur: `Le document n° ${number} porte une remise ou un taux de TVA particulier, que cet outil ne sait pas reprendre. Dis à la direction de le corriger dans la vue Documents.` };
+  if (before && (before.discount || (before.items ?? []).some((item) => item.discountPercent || item.discountAmount))) {
+    return { ok: false, erreur: `Le document n° ${number} porte une remise, que cet outil ne sait pas reprendre. Dis à la direction de le corriger dans la vue Documents.` };
   }
 
   // A receipt records money received: no tax, the amount is the amount.
-  const tvaRate = receipt ? 0 : TVA_RATE;
+  // A correction keeps the rate of the document it corrects; any other takes
+  // the one asked for, or the company's.
+  const askedRate = text(args.taux_tva).replace("%", "").replace(",", ".").trim();
+  if (askedRate && !(Number(askedRate) >= 0 && Number(askedRate) <= 100)) {
+    return { ok: false, erreur: `Taux de TVA illisible : ${args.taux_tva}. Donner un pourcentage, ou une chaîne vide pour le taux habituel.` };
+  }
+  const ownRate = before ? rateOfIssued(before) : defaultVatRate();
+  const tvaRate = receipt ? 0 : askedRate ? rateOfPercent(askedRate) : ownRate;
   const items = (Array.isArray(args.lignes) ? args.lignes : []).map((line) => {
     const price = Number(line.prix_unitaire);
-    const unitPriceHt = receipt || line.prix_ttc === false ? unitPrice(price) : unitPrice(price / (1 + TVA_RATE));
+    const unitPriceHt = receipt || line.prix_ttc === false ? unitPrice(price) : unitPrice(price / (1 + tvaRate));
     return {
       designation: text(line.designation),
       unit: "U",
@@ -1810,7 +1831,7 @@ async function prepareDocument(args, { documentService, clock, outcome, books, o
     items: calculated.items.map((item) => ({ designation: item.designation, unit: item.unit, quantity: item.quantity, unitPriceHt: item.unitPriceHt, amountHt: item.amountHt })),
     totals: { totalHt: calculated.totals.totalHt, tva: calculated.totals.tva, totalTtc: calculated.totals.totalTtc },
     payment: purchaseOrder ? { termsRule } : settlementChoices ? { method: text(args.mode_paiement) } : { method: "virement bancaire", termsRule },
-    ...(receipt ? { tvaRate: 0 } : {}),
+    ...(receipt || tvaRate !== UNSTATED_TVA_RATE || defaultVatRate() !== UNSTATED_TVA_RATE ? { tvaRate } : {}),
     ...(purchaseOrder ? { specifications: (args.caracteristiques ?? []).map(text).filter(Boolean) } : {}),
     ...(referenceImage ? { referenceImage } : {}),
     ...(text(args.reference_devis) ? { quoteReference: text(args.reference_devis) } : {}),
@@ -1876,6 +1897,7 @@ async function prepareDocument(args, { documentService, clock, outcome, books, o
     client: document.client.name,
     total_ht: document.totals.totalHt,
     tva: document.totals.tva,
+    ...(receipt || document.tvaRate === UNSTATED_TVA_RATE ? {} : { taux_tva: `${String(percentOfRate(document.tvaRate)).replace(".", ",")} %` }),
     total_ttc: document.totals.totalTtc,
     echeances: (document.payment?.instalments ?? []).map((part) => `${part.percent} % ${part.due} : ${part.amount} DH`),
     conditions: document.payment?.terms ?? null,

@@ -150,7 +150,7 @@ export async function owed(context) {
     dont_du_maintenant: dh(result.due),
     par_client: result.byClient.map((client) => `${client.client} : ${dh(client.owed)}${client.due > 0 ? `, dont ${dh(client.due)} dus maintenant` : ""} (BC ${client.orders.join(", ")})`),
     par_commande: result.lines.map((line) => [
-      `BC ${line.order} (${line.client}${line.object ? `, ${line.object}` : ""}) : vente ${dh(line.total)}`,
+      `BC ${line.order} (${line.client}${line.object ? `, ${line.object}` : ""}) : vente ${dh(line.total)}${line.credited > 0 ? `, moins ${dh(line.credited)} d'avoir` : ""}`,
       line.invoiced > 0 ? `facturé ${dh(line.invoiced)} (facture${line.invoices.length > 1 ? "s" : ""} n° ${line.invoices.join(", ")})` : "rien de facturé",
       `reçu ${dh(line.paid)}`,
       `reste ${dh(line.owed)}`,
@@ -158,7 +158,7 @@ export async function owed(context) {
       line.notInvoiced > 0 ? `pas encore facturé ${dh(line.notInvoiced)}` : ""
     ].filter(Boolean).join(" ; ")),
     ...(result.unread.length > 0 ? { montant_illisible: `BC n° ${result.unread.join(", ")} : montant de la vente illisible, non compté.` } : {}),
-    methode: "reçu = le plus grand des reçus de paiement émis et des encaissements du journal de caisse rattachés au BC ou à son devis. Dû maintenant = ce qui est facturé et non payé, ou tout le reste quand la commande est livrée et installée. Aucune date d'échéance n'est supposée ; une vente sans bon de commande dans le cockpit n'apparaît pas ici."
+    methode: "les avoirs sont déduits une fois la vente facturée en totalité, jusqu'à une nouvelle facture. Reçu = le plus grand des reçus de paiement émis et des encaissements du journal de caisse rattachés au BC ou à son devis. Dû maintenant = ce qui est facturé et non payé, ou tout le reste quand la commande est livrée et installée. Aucune date d'échéance n'est supposée ; une vente sans bon de commande dans le cockpit n'apparaît pas ici."
   };
 }
 

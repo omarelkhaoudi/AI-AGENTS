@@ -802,7 +802,7 @@ export function createWorkshop({ store, documentService, clock = () => new Date(
       // What the client has paid, from the receipts H-KIDS gave them, and what
       // remains. Only when the amount of the sale is known.
       payments: dossier && dossier.ceiling !== null
-        ? Object.freeze({ total: dossier.ceiling, received: dossier.received, remaining: dossier.remainingToPay })
+        ? Object.freeze({ total: dossier.payable, received: dossier.received, remaining: dossier.remainingToPay })
         : null
     });
   }
@@ -1244,6 +1244,10 @@ function workshopOrder(order, record = { steps: {}, journal: [] }, issued, day) 
     creditNotes: (dossier?.creditNotes ?? []).map((entry) => entry.number),
     receipts: (dossier?.receipts ?? []).map((entry) => entry.number),
     received: dossier?.received ?? 0,
+    // What the credit notes take off what the client has to pay.
+    creditedOff: dossier?.creditedOff ?? 0,
+    // Before tax as the order states it, whatever its rate.
+    netHt: order.netHt ?? null,
     remainingToPay: dossier?.remainingToPay ?? null,
     depositWaiver: record.depositWaiver ? Object.freeze({ ...record.depositWaiver }) : null,
     steps: Object.freeze(steps),

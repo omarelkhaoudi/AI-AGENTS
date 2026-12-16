@@ -7269,7 +7269,7 @@ function documentCard(entry, index) {
       </table>
       <ul class="doc-totals">
         <li><span>Total HT</span><strong>${escapeHtml(formatDh(preview.totals.totalHt))}</strong></li>
-        <li><span>TVA 20 %</span><strong>${escapeHtml(formatDh(preview.totals.tva))}</strong></li>
+        <li><span>TVA ${escapeHtml(String(Math.round(Number(preview.tvaRate ?? 0.2) * 10_000) / 100).replace(".", ","))} %</span><strong>${escapeHtml(formatDh(preview.totals.tva))}</strong></li>
         <li class="grand"><span>${preview.documentType === "credit_note" ? "Total de l'avoir TTC" : "Total TTC"}</span><strong>${escapeHtml(formatDh(preview.totals.totalTtc))}</strong></li>
       </ul>`}
       ${settlement ? `<p class="muted">${escapeHtml(settlement)}</p>` : ""}
@@ -8266,7 +8266,11 @@ function describeDocumentError(error) {
 function collectDocumentInput() {
   const items = JSON.parse(documentItems.value);
   const totalHt = items.reduce((sum, item) => sum + Number(item.amountHt), 0);
-  const tva = Math.round(totalHt * 0.2 * 100) / 100;
+  // Stated as soon as the company has another rate than 20 %.
+  const vatChoice = document.querySelector("#document-vat");
+  const vatPercent = Number(vatChoice?.value || 20);
+  const statesVat = vatPercent !== 20 || (vatChoice?.options?.length ?? 1) > 1;
+  const tva = Math.round(totalHt * vatPercent) / 100;
   const totalTtc = Math.round((totalHt + tva) * 100) / 100;
   return {
     documentType: documentType.value,
@@ -8284,6 +8288,7 @@ function collectDocumentInput() {
         tva,
         totalTtc
       },
+    ...(!statesVat ? {} : { tvaRate: Math.round(vatPercent * 100) / 10_000 }),
     payment: {
       method: documentPaymentMethod.value,
       termsRule: documentPaymentTermsRule.value,
@@ -8973,6 +8978,7 @@ async function applyCompanyPaymentPlans() {
     document.querySelector("#saas-sheet").hidden = !sells;
     document.querySelector("#suspended-banner").hidden = company.suspended !== true;
     applyPublicDemo(company.publicDemo ?? null);
+    applyCompanyVatRates(company.vatRates);
     if (sells) {
       refreshSaas();
     }
@@ -8991,6 +8997,17 @@ async function applyCompanyPaymentPlans() {
   } catch {
     // The page's own options stay.
   }
+}
+
+// The document form computes with the company's usual rate; the choice shows
+// only where its sheet gives another rate than 20 %.
+function applyCompanyVatRates(rates) {
+  const select = document.querySelector("#document-vat");
+  if (!select || !Array.isArray(rates) || rates.length === 0) {
+    return;
+  }
+  select.innerHTML = rates.map((rate) => `<option value="${escapeHtml(String(rate))}">${escapeHtml(String(rate).replace(".", ","))} %</option>`).join("");
+  select.closest(".field").hidden = rates.length === 1 && rates[0] === 20;
 }
 
 // --- Public demonstration ------------------------------------------------------

@@ -66,8 +66,10 @@ export const AGENT_TONES = Object.freeze({
 export const MAX_AGENT_NAME_CHARS = 24;
 export const AGENT_COLORS = Object.freeze(["#1f4fff", "#2c6e9b", "#2f8a87", "#3f7d4e", "#6b6f2a", "#b8641e", "#c2852b", "#a64b6b", "#7a5ba6", "#4f5d75"]);
 // The drawn avatars the direction may give an agent: the cockpit draws them
-// (src/frontend/avatars.js); without one the agent wears its initials.
-export const AGENT_AVATARS = Object.freeze(["p01", "p02", "p03", "p04", "p05", "p06", "p07", "p08", "p09", "p10", "r01", "r02"]);
+// (src/frontend/avatars.js); without one the agent wears the face of its job.
+// « initiales » keeps its letters.
+export const AGENT_AVATARS = Object.freeze(["p01", "p02", "p03", "p04", "p05", "p06", "p07", "p08", "p09", "p10", "p11", "p12", "r01", "r02"]);
+export const AGENT_INITIALS = "initiales";
 const AGENT_NAME = /^[\p{L}\p{N}][\p{L}\p{N} .'’-]*$/u;
 
 export const HELD_STATUSES = Object.freeze({ en_attente: "en attente de validation", executee: "validée et exécutée", en_cours: "validée, en cours d'exécution", refusee: "refusée", echouee: "validée, exécution en échec" });
@@ -224,7 +226,7 @@ function createAgentConfig({ book, texts, vectors = null, clock, agents, templat
       if (called !== undefined && called !== "" && (called.length > MAX_AGENT_NAME_CHARS || !AGENT_NAME.test(called))) {
         throw new AgentConfigError(`Nom de l'agent : ${MAX_AGENT_NAME_CHARS} caractères au plus, des lettres, des chiffres, des espaces ou des tirets.`, "AGENT_CONFIG_NAME_INVALID");
       }
-      if (avatar !== undefined && avatar !== "" && !AGENT_AVATARS.includes(avatar)) {
+      if (avatar !== undefined && avatar !== "" && avatar !== AGENT_INITIALS && !AGENT_AVATARS.includes(avatar)) {
         throw new AgentConfigError("Avatar de l'agent : l'un de ceux proposés, ou ses initiales.", "AGENT_CONFIG_AVATAR_UNKNOWN");
       }
       if (color !== undefined && color !== "" && !AGENT_COLORS.includes(color)) {

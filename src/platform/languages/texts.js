@@ -31,7 +31,7 @@ export const PAGE_TEXTS = Object.freeze([
   ["Confidentialité", "Privacy", "الخصوصية"],
 
   // The public page.
-  ["Le Gérant · ERP intelligent", "Le Gérant · Intelligent ERP", "Le Gérant · نظام ERP ذكي"],
+  ["Le Gérant · Votre équipe, votre bras droit", "Le Gérant · Your team, your right hand", "Le Gérant · فريقك وساعدك الأيمن"],
   ["Pilotez votre entreprise avec une équipe intelligente qui travaille à vos côtés, organise vos opérations, surveille vos finances et vous aide à prendre les bonnes décisions.", "Run your business with an intelligent team that works alongside you, organises your operations, watches your finances and helps you make the right decisions.", "قُد شركتك مع فريق ذكي يعمل إلى جانبك، ينظّم عملياتك، ويتابع ماليتك، ويساعدك على اتخاذ القرارات الصائبة."],
   ["Rencontrer mon Gérant", "Meet Le Gérant", "تعرّف على مسيّرك الذكي"],
   ["Ouvrir mes entreprises", "Open my companies", "فتح شركاتي"],

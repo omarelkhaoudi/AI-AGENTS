@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { InMemoryRepository } from "../src/index.js";
 import { SPECIALIST_IDS } from "../src/agent/agent-team.js";
-import { AGENT_AVATARS, AGENT_COLORS, MAX_AGENT_NAME_CHARS, createMemoryAgentConfig } from "../src/agent/agent-config.js";
-import { AVATAR_IDS, avatarLabel, avatarSvg, isAvatar } from "../src/frontend/avatars.js";
+import { AGENT_AVATARS, AGENT_COLORS, AGENT_INITIALS, MAX_AGENT_NAME_CHARS, createMemoryAgentConfig } from "../src/agent/agent-config.js";
+import { AVATAR_IDS, INITIALS, avatarLabel, avatarSvg, faceOf, isAvatar } from "../src/frontend/avatars.js";
 import { buildAuthenticatedApi } from "../test-support/api-auth.js";
 
 // The name and the colour the direction gives an agent (cahier des charges de
@@ -113,4 +113,18 @@ test("the direction gives an agent one of the drawn avatars; the cockpit draws e
   assert.equal(module.statusCode, 200);
   assert.match(module.headers["content-type"], /javascript/);
   assert.match((await app.inject({ method: "GET", url: "/app/app.js" })).body, /from "\.\/avatars\.js"/);
+});
+
+test("each agent wears a face of its own until the direction chooses another, or its letters", async () => {
+  const faces = SPECIALIST_IDS.map((id) => faceOf(id));
+  assert.ok(faces.every(isAvatar), "no agent of the team is without a face");
+  assert.equal(new Set(faces).size, SPECIALIST_IDS.length, "no two wear the same");
+  assert.equal(faceOf("finance", "p03"), "p03");
+  assert.equal(faceOf("finance", INITIALS), "");
+  assert.equal(INITIALS, AGENT_INITIALS);
+  assert.equal(faceOf("director"), "", "Le Gérant waits for its official face");
+  assert.equal(faceOf("constructor"), "");
+  const config = createMemoryAgentConfig({ clock: () => new Date("2026-12-16T10:00:00Z"), agents: SPECIALIST_IDS });
+  await config.save("finance", { avatar: INITIALS });
+  assert.equal((await config.settings("finance")).avatar, INITIALS);
 });

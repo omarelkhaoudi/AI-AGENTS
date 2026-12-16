@@ -1,7 +1,7 @@
 import { interfaceLanguage, viewLabel, viewTitle } from "./interface-language.js";
 import { initShell } from "./shell.js";
 import { createDashboard, monthSeries, sparklinePath } from "./charts.js";
-import { AVATAR_IDS, avatarLabel, avatarSvg, isAvatar } from "./avatars.js";
+import { AVATAR_IDS, INITIALS, avatarLabel, avatarSvg, faceOf, isAvatar } from "./avatars.js";
 import { safeSignupUrl, tourStep } from "./demo-tour.js";
 import { answerText, answered as welcomeAnswered, conversationProgress, conversationQuestions, nextQuestion, openQuestions, openingLines, proposalFor } from "./welcome.js";
 
@@ -5271,7 +5271,8 @@ function agentPersonaFields(agentId, settings) {
           </fieldset>
           <fieldset class="agent-avatars" style="--c:${/^#[0-9a-f]{6}$/i.test(settings.color ?? "") ? settings.color : own}">
             <legend>Avatar</legend>
-            <label title="Ses initiales"><input type="radio" name="avatar" value="" ${isAvatar(settings.avatar) ? "" : "checked"}><span class="avatar lg">${escapeHtml(AGENT_ROSTER.find((entry) => entry.id === agentId)?.initials ?? "Aa")}</span><span class="visually-hidden">Ses initiales</span></label>
+            ${faceOf(agentId) ? `<label title="Son visage d'origine"><input type="radio" name="avatar" value="" ${settings.avatar ? "" : "checked"}><span class="avatar is-drawn lg">${avatarSvg(faceOf(agentId))}</span><span class="visually-hidden">Son visage d'origine</span></label>` : ""}
+            <label title="Ses initiales"><input type="radio" name="avatar" value="${faceOf(agentId) ? INITIALS : ""}" ${settings.avatar === INITIALS || (!settings.avatar && !faceOf(agentId)) ? "checked" : ""}><span class="avatar lg">${escapeHtml(AGENT_ROSTER.find((entry) => entry.id === agentId)?.initials ?? "Aa")}</span><span class="visually-hidden">Ses initiales</span></label>
             ${AVATAR_IDS.filter((id) => !teamView.avatars || teamView.avatars.includes(id)).map((id) => `<label title="${escapeHtml(avatarLabel(id))}"><input type="radio" name="avatar" value="${id}" ${settings.avatar === id ? "checked" : ""}><span class="avatar is-drawn lg">${avatarSvg(id)}</span><span class="visually-hidden">${escapeHtml(avatarLabel(id))}</span></label>`).join("")}
             <small class="muted">Des dessins, pas des photos : l'agent reste présenté comme un agent IA.</small>
           </fieldset>
@@ -7938,9 +7939,10 @@ function avatar(agentId, size = "") {
   const initials = named ? named[0].toUpperCase() + named.slice(1).toLowerCase() : agent?.initials ?? String(agentId ?? "?").slice(0, 2);
   const title = persona?.name ? `${persona.name} — ${formatJob(agentId)}` : formatAgent(agentId);
   const color = /^#[0-9a-f]{6}$/i.test(persona?.color ?? "") ? persona.color : agent?.color ?? "#6b756f";
-  // The drawing the direction chose for it, in place of the initials.
-  if (isAvatar(persona?.avatar)) {
-    return `<span class="avatar is-drawn ${size}" data-avatar="${escapeHtml(String(agentId ?? ""))}" style="--c:${color}" title="${escapeHtml(title)}" role="img" aria-label="${escapeHtml(title)}">${avatarSvg(persona.avatar)}</span>`;
+  // Its face: the one the direction chose, or the one of its job.
+  const face = faceOf(agentId, persona?.avatar);
+  if (face) {
+    return `<span class="avatar is-drawn ${size}" data-avatar="${escapeHtml(String(agentId ?? ""))}" style="--c:${color}" title="${escapeHtml(title)}" role="img" aria-label="${escapeHtml(title)}">${avatarSvg(face)}</span>`;
   }
   return `<span class="avatar ${size}" data-avatar="${escapeHtml(String(agentId ?? ""))}" style="--c:${color}" title="${escapeHtml(title)}">${escapeHtml(initials)}</span>`;
 }

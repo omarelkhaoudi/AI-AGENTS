@@ -878,6 +878,9 @@ a.button.big { min-height: 48px; padding: 12px 20px; font-size: 15.5px; }
 .agents .lead p { color: color-mix(in srgb, var(--pine-ink) 78%, transparent); }
 .agents .agent-role { margin-top: 2px; color: var(--pine-accent); font-size: 13px; font-weight: 600; }
 .agent-face { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 16px; overflow: hidden; border-radius: 999px; background: var(--brand-soft); color: var(--brand); font-size: 22px; }
+.agent-face:has(.avatar-cloth) { width: 72px; height: 72px; }
+.agent-face svg[viewBox="0 0 40 40"] { width: 100%; height: 100%; }
+.avatar-cloth { fill: var(--brand); }
 .agent-face img { width: 100%; height: 100%; object-fit: cover; }
 
 /* The night band: the conversations, and the last call. */

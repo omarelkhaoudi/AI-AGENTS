@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SITE_LANGUAGES, scriptDictionary, siteLanguage, translateHtml } from "./languages/index.js";
+import { avatarSvg, faceOf } from "../frontend/avatars.js";
 import { IDENTITY_LABELS, LEGAL_PAGES, NOTICE, PRIVACY } from "./legal-texts.js";
 
 // The portal's documents, as the server writes them: the page in each language
@@ -17,18 +18,18 @@ const TEMPLATE = join(dirname(fileURLToPath(import.meta.url)), "frontend", "inde
 
 const HEADS = Object.freeze({
   fr: {
-    title: "Le Gérant — ERP intelligent avec une équipe d'agents IA",
-    description: "Le Gérant, l'ERP intelligent : pilotez votre entreprise avec une équipe d'agents IA qui organise vos opérations, surveille vos finances et vous aide à décider.",
+    title: "Le Gérant — Votre équipe IA, votre bras droit",
+    description: "Votre équipe, votre bras droit qui vous accompagne : pilotez votre entreprise avec des agents IA qui organisent vos opérations, surveillent vos finances et vous aident à décider.",
     lost: ["Cette page n'existe pas", "L'adresse a peut-être changé, ou contient une faute de frappe.", "Revenir à l'accueil"]
   },
   en: {
-    title: "Le Gérant — Intelligent ERP with a team of AI agents",
-    description: "Le Gérant, the intelligent ERP: run your business with a team of AI agents that organises your operations, watches your finances and helps you decide.",
+    title: "Le Gérant — Your AI team, your right hand",
+    description: "Your team, the right hand at your side: run your business with AI agents that organise your operations, watch your finances and help you decide.",
     lost: ["This page does not exist", "The address may have changed, or contain a typing mistake.", "Back to the home page"]
   },
   ar: {
-    title: "Le Gérant — نظام ERP ذكي مع فريق من وكلاء الذكاء الاصطناعي",
-    description: "Le Gérant، نظام ERP الذكي: قُد شركتك مع فريق من وكلاء الذكاء الاصطناعي ينظّم عملياتك ويتابع ماليتك ويساعدك على اتخاذ القرار.",
+    title: "Le Gérant — فريقك من الذكاء الاصطناعي، ساعدك الأيمن",
+    description: "فريقك وساعدك الأيمن الذي يرافقك: قُد شركتك مع فريق من وكلاء الذكاء الاصطناعي ينظّم عملياتك ويتابع ماليتك ويساعدك على اتخاذ القرار.",
     lost: ["هذه الصفحة غير موجودة", "ربما تغيّر العنوان أو يتضمن خطأً في الكتابة.", "العودة إلى الصفحة الرئيسية"]
   }
 });
@@ -40,7 +41,9 @@ const escape = (value) => String(value ?? "").replace(/[&<>"]/g, (char) => ({ "&
 export function createPublicPages({ baseUrl, site }) {
   const origin = new URL(baseUrl).origin;
   let template = null;
-  const source = async () => (template ??= (await readFile(TEMPLATE, "utf8")).replace(/\r\n/g, "\n"));
+  const source = async () => (template ??= (await readFile(TEMPLATE, "utf8")).replace(/\r\n/g, "\n")
+    // The faces the agents wear in the cockpit, drawn in one place.
+    .replace(/<!-- face ([a-z_]+) -->/g, (_, agent) => avatarSvg(faceOf(agent))));
 
   function head({ code, title, description, addresses }) {
     const language = siteLanguage(code);

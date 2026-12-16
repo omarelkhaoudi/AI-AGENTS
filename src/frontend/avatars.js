@@ -1,5 +1,5 @@
 // The drawn avatars the direction may give an agent (cahier des charges de
-// refonte, section 6): a small series of flat drawings — ten figures and two
+// refonte, section 6): a small series of flat drawings — twelve figures and two
 // robots — drawn here, in the page, on the agent's own colour. Drawings, never
 // photographs: an agent stays an AI agent whatever it looks like. The ids are
 // the ones the server accepts (AGENT_AVATARS, agent-config.js).
@@ -19,9 +19,28 @@ const FIGURES = Object.freeze({
   p08: { label: "Carré roux", skin: "clair", hair: "roux", cut: "carre" },
   p09: { label: "Crâne rasé et barbe", skin: "brun", hair: "noir", cut: "rase", beard: true },
   p10: { label: "Foulard sombre", skin: "hale", cut: "foulard", scarf: "#22304f" },
+  p11: { label: "Cheveux longs noirs et lunettes", skin: "hale", hair: "noir", cut: "long", glasses: true },
+  p12: { label: "Cheveux châtains", skin: "clair", hair: "chatain", cut: "court" },
   r01: { label: "Robot", robot: "rond" },
   r02: { label: "Robot à antenne", robot: "carre" }
 });
+
+// The face each agent wears until the direction chooses another: one each, so
+// that every head of department is recognised at a glance.
+const DEFAULT_FACES = Object.freeze({
+  commercial: "p02", finance: "p07", production: "p09", dessinateur_2d3d: "p11", dessinateur_methodes: "p12", purchasing: "p01",
+  hr: "p03", marketing: "p08", community_manager: "p06", legal: "p10", administration: "p05", after_sales: "p04"
+});
+// What the direction chooses to keep the letters instead of a face.
+export const INITIALS = "initiales";
+
+// The drawing an agent wears, its own choice first; "" when it wears letters.
+export function faceOf(agentId, chosen = "") {
+  if (chosen === INITIALS) {
+    return "";
+  }
+  return isAvatar(chosen) ? chosen : Object.hasOwn(DEFAULT_FACES, String(agentId ?? "")) ? DEFAULT_FACES[agentId] : "";
+}
 
 export const AVATAR_IDS = Object.freeze(Object.keys(FIGURES));
 

@@ -3002,6 +3002,24 @@ export function buildApi({
     }));
     app.get("/app/visages/:file", async (request, reply) => sendAgentMedia(request, reply, request.params.file));
 
+    // Le Gérant's face, chosen by the direction at the start of its company
+    // (the welcome conversation) or later.
+    app.put("/api/agents/director/face", writeRouteOptions(), async (request, reply) => {
+      if (await agentConfigRefused(request, reply)) {
+        return reply;
+      }
+      if (typeof agentSettings.saveDirectorFace !== "function") {
+        return reply.code(404).send({ error: "Réglage indisponible.", details: { code: "NOT_FOUND" } });
+      }
+      try {
+        const face = await agentSettings.saveDirectorFace(request.body?.avatar, { by: request.principal.userId ?? "direction" });
+        await teamFeed.log({ agent: "director", kind: "equipe", text: face.avatar ? "Visage du Gérant choisi par la direction." : "Le Gérant garde son visage d'origine.", by: request.principal.userId ?? "direction" });
+        return { face };
+      } catch (error) {
+        return sendAgentConfigError(reply, error);
+      }
+    });
+
     // Turn an agent on or off, within the company's template and plan.
     app.post("/api/agents/:agent/active", writeRouteOptions(), async (request, reply) => {
       if (!knownAgent(request, reply) || await agentConfigRefused(request, reply)) {

@@ -3370,6 +3370,23 @@
     @apply flex flex-wrap gap-2 outline-none;
   }
 
+  /* The face of Le Gérant, chosen before the questions. */
+  .welcome-faces {
+    @apply flex flex-wrap gap-2;
+  }
+
+  .welcome-face {
+    @apply inline-flex items-center gap-2 rounded-2xl border border-line-strong bg-surface p-1.5 text-[13.5px] font-medium text-ink shadow-none hover:border-brand hover:bg-brand-soft;
+  }
+
+  .welcome-face.is-official {
+    @apply pe-4;
+  }
+
+  .welcome-twin {
+    @apply mt-3 rounded-xl border border-dashed border-line-strong px-3 py-2 text-[13px] text-muted;
+  }
+
   /* An answer to pick: pressed, it carries a tick as well as the colour. */
   .welcome-choice {
     @apply min-h-10 rounded-full border-line-strong bg-surface px-4 text-[14px] font-medium text-ink shadow-none hover:border-brand hover:bg-brand-soft;

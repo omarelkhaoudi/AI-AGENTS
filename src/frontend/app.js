@@ -2953,6 +2953,7 @@ const welcomeThread = document.querySelector("#welcome-thread");
 const welcomeForm = document.querySelector("#welcome-form");
 const WELCOME_PASSED_KEY = "gerantAccueilPassees";
 const WELCOME_LATER_KEY = "gerantAccueilPlusTard";
+const WELCOME_FACE_KEY = "gerantAccueilVisage";
 
 function welcomeStored(key) {
   try {
@@ -3154,18 +3155,83 @@ function renderWelcome(data) {
       welcomeSay("gerant", `<p>${escapeHtml(line)}</p>`);
     }
   }
-  if (key === "end") {
+  if (welcomeNeedsFace()) {
+    if (welcomeState.asked !== "face") {
+      welcomeAskFace();
+    }
+  } else if (key === "end") {
     welcomeEnd(data);
   } else if (welcomeState.asked !== key) {
     welcomeState.recap = null;
     welcomeAsk(data, current);
   }
-  welcomeState.asked = key;
+  welcomeState.asked = welcomeNeedsFace() ? "face" : key;
   // What he has just said, from its first words.
   const said = before ? before.nextElementSibling : welcomeThread.firstElementChild;
   if (said) {
     welcomeState.turn = said;
     welcomeReveal(said);
+  }
+}
+
+// Before the questions, the face he will wear (the brief of 17/12/2026):
+// his official face or one of the faces proposed, asked once and changed
+// later in « Équipe IA ». « Mon double numérique » is announced, not offered:
+// it comes with its consent, its deletion and the CNDP's authorisation.
+function welcomeNeedsFace() {
+  return welcomeStored(WELCOME_FACE_KEY) !== "1" && !agentPersonas.get("director")?.avatar;
+}
+
+function welcomeAskFace() {
+  welcomeSay("gerant", '<p class="welcome-ask">Avant de commencer : quel visage voulez-vous me donner ?</p>');
+  const color = AGENT_ROSTER.find((entry) => entry.id === "director")?.color ?? "#0d7a58";
+  const own = faceOf("director");
+  const official = agentPhotoAddresses.director
+    ? `<span class="avatar is-photo lg"><img src="${escapeHtml(agentPhotoAddresses.director)}" alt=""></span>`
+    : own ? `<span class="avatar is-drawn lg">${avatarSvg(own)}</span>` : `<span class="avatar lg" style="--c:${color}">Gé</span>`;
+  const faces = AVATAR_IDS.filter((id) => id.startsWith("p") && id !== own);
+  welcomeForm.innerHTML = `<div class="welcome-faces" role="group" aria-label="Le visage du Gérant" style="--c:${color}">
+      <button type="button" class="welcome-face is-official" data-welcome-face="">${official}<span>Son visage officiel</span></button>
+      ${faces.map((id) => `<button type="button" class="welcome-face" data-welcome-face="${id}" title="${escapeHtml(avatarLabel(id))}"><span class="avatar is-drawn lg">${avatarSvg(id)}</span><span class="visually-hidden">${escapeHtml(avatarLabel(id))}</span></button>`).join("")}
+    </div>
+    <p class="welcome-twin"><strong>Mon double numérique</strong> · bientôt, avec l'offre Premium : un avatar à votre image et à votre voix, créé seulement avec votre accord et supprimable à tout moment.</p>`;
+}
+
+async function welcomeChooseFace(id) {
+  if (id && !AVATAR_IDS.includes(id)) {
+    return;
+  }
+  welcomeState.busy = true;
+  welcomeState.touched = true;
+  const controls = [...welcomeForm.querySelectorAll("button")];
+  controls.forEach((node) => {
+    node.disabled = true;
+  });
+  const bubble = welcomeSay("vous", escapeHtml(id ? `Celui-ci : ${avatarLabel(id).toLowerCase()}` : "Votre visage officiel"));
+  welcomeReveal();
+  try {
+    if (id) {
+      await companyRequest("PUT", "/api/agents/director/face", { avatar: id });
+      await loadAgentPersonas();
+      // His earlier words wear the face just chosen.
+      for (const node of welcomeThread.querySelectorAll('.bubble.agent [data-avatar="director"]')) {
+        node.outerHTML = avatar("director");
+      }
+    }
+    welcomeStore(WELCOME_FACE_KEY, "1");
+    welcomeSay("gerant", `<p>${id ? "Parfait, c'est mon visage désormais." : "Entendu, je garde mon visage."} Faisons connaissance avec votre entreprise.</p>`);
+    welcomeState.asked = "";
+    if (onboardingData) {
+      renderWelcome(onboardingData);
+    }
+  } catch (error) {
+    bubble.remove();
+    controls.forEach((node) => {
+      node.disabled = false;
+    });
+    showToast(error.message, "warn");
+  } finally {
+    welcomeState.busy = false;
   }
 }
 
@@ -3253,6 +3319,11 @@ welcomeForm.addEventListener("keydown", (event) => {
 });
 welcomeForm.addEventListener("click", (event) => {
   if (!onboardingData || welcomeState.busy) {
+    return;
+  }
+  const face = event.target.closest("[data-welcome-face]");
+  if (face) {
+    welcomeChooseFace(face.dataset.welcomeFace);
     return;
   }
   const entry = nextQuestion(onboardingData, welcomeState);

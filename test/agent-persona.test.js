@@ -128,3 +128,35 @@ test("each agent wears a face of its own until the direction chooses another, or
   await config.save("finance", { avatar: INITIALS });
   assert.equal((await config.settings("finance")).avatar, INITIALS);
 });
+
+test("the direction gives Le Gérant a face when its company starts, apart from the team's agents", async (t) => {
+  const repository = new InMemoryRepository();
+  const agentConfigStore = createMemoryAgentConfig({ clock, agents: SPECIALIST_IDS });
+  const { app, inject } = await buildAuthenticatedApi({ repository, agentConfigStore, clock });
+  t.after(() => app.close());
+  const operator = await buildAuthenticatedApi({ repository, agentConfigStore, clock, role: "operator", userId: "operateur" });
+  t.after(() => operator.app.close());
+
+  const chosen = await inject({ method: "PUT", url: "/api/agents/director/face", payload: { avatar: "p05" } });
+  assert.equal(chosen.statusCode, 200);
+  assert.deepEqual(JSON.parse(chosen.body).face, { avatar: "p05" });
+  assert.deepEqual(JSON.parse((await operator.inject({ method: "GET", url: "/api/agents/personas" })).body).personas, { director: { name: "", color: "", avatar: "p05" } }, "everyone sees his face");
+  assert.equal((await config(agentConfigStore)).length, 0, "no agent of the team was touched");
+
+  assert.equal((await operator.inject({ method: "PUT", url: "/api/agents/director/face", payload: { avatar: "p06" } })).statusCode, 403, "only the direction chooses it");
+  const unknown = await inject({ method: "PUT", url: "/api/agents/director/face", payload: { avatar: "photo-de-quelqu-un" } });
+  assert.equal(unknown.statusCode, 400);
+  assert.equal(JSON.parse(unknown.body).details.code, "AGENT_CONFIG_AVATAR_UNKNOWN");
+  assert.equal((await inject({ method: "PUT", url: "/api/agents/director/config", payload: { avatar: "p06" } })).statusCode, 404, "he is not one of the team's agents");
+
+  assert.equal((await inject({ method: "PUT", url: "/api/agents/director/face", payload: { avatar: "" } })).statusCode, 200);
+  assert.deepEqual(JSON.parse((await inject({ method: "GET", url: "/api/agents/personas" })).body).personas, {}, "empty gives him his own face back");
+
+  const script = (await inject({ method: "GET", url: "/app/app.js" })).body;
+  assert.match(script, /quel visage voulez-vous me donner/);
+  assert.match(script, /Mon double numérique/);
+});
+
+async function config(store) {
+  return Object.keys(await store.personas()).filter((id) => id !== "director");
+}

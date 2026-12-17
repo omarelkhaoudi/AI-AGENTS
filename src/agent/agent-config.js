@@ -206,7 +206,24 @@ function createAgentConfig({ book, texts, vectors = null, clock, agents, templat
           personas[id] = { name, color, avatar };
         }
       }
+      if (state.director?.avatar) {
+        personas.director = { name: "", color: "", avatar: state.director.avatar };
+      }
       return personas;
+    },
+
+    // Le Gérant's own face (Hiba's brief of 17/12/2026), chosen when the company
+    // starts: he leads the team and is not one of its agents, so only his
+    // avatar is kept, apart from theirs. An empty one gives him his own back.
+    async saveDirectorFace(avatar, { by = "direction" } = {}) {
+      const chosen = typeof avatar === "string" ? avatar : "";
+      if (chosen !== "" && chosen !== AGENT_INITIALS && !AGENT_AVATARS.includes(chosen)) {
+        throw new AgentConfigError("Visage du Gérant : l'un de ceux proposés.", "AGENT_CONFIG_AVATAR_UNKNOWN");
+      }
+      return book.change((state) => {
+        state.director = { avatar: chosen, updatedAt: clock().toISOString(), updatedBy: by };
+        return { avatar: chosen };
+      });
     },
 
     // What Le Gérant is told of the names: the direction may ask for an agent

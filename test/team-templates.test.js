@@ -37,7 +37,7 @@ test("the plan opens the template's essentials, its whole team, or the whole lib
   assert.throws(() => changeTeam(["marketing", "community_manager"], "marketing", false, options), { code: "TEAM_AGENT_REQUIRED" });
   assert.throws(() => changeTeam(["finance"], "community_manager", true, options), { code: "TEAM_AGENT_REQUIRED" });
   assert.throws(() => changeTeam(["finance"], "production", true, options), { code: "TEAM_AGENT_NOT_IN_PLAN" });
-  assert.throws(() => changeTeam(["finance"], "production", true, { templateId: "restaurant", plan: PLANS.starter }), /offre Starter/);
+  assert.throws(() => changeTeam(["finance"], "production", true, { templateId: "restaurant", plan: PLANS.starter }), /offre Essentiel/);
   assert.throws(() => changeTeam(["finance", "purchasing", "hr", "marketing", "commercial"], "legal", true, { templateId: "fabricant", plan: PLANS.starter }), { code: "TEAM_AGENT_NOT_IN_PLAN" });
   assert.throws(() => changeTeam(["commercial", "finance", "production", "hr"], "administration", true, { templateId: "fabricant", plan: PLANS.starter }), { code: "TEAM_FULL" });
   assert.deepEqual(changeTeam(["finance"], "legal", true, options), ["finance", "legal"]);

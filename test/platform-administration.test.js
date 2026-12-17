@@ -101,7 +101,7 @@ test("only the platform's administrators open the administration", async (t) => 
 
   const overview = (await context.get("/api/admin/overview", admin.cookie)).json();
   assert.equal(overview.companies.length, 1);
-  assert.equal(overview.companies[0].offerLabel, "Starter");
+  assert.equal(overview.companies[0].offerLabel, "Essentiel");
   assert.deepEqual(overview.companies[0].seats, { members: 1, invited: 0 });
   assert.ok(overview.offers.length >= 3);
   assert.ok(!Object.hasOwn(overview.statuses, "provisioning"), "a creation is not a state one sets");
@@ -122,7 +122,7 @@ test("the administration changes a company's offer through the queue, its data k
   await context.post("/api/companies/atelier/offer-request", { offerId: "starter" }, owner.cookie);
   const overview = (await context.get("/api/admin/overview", admin.cookie)).json();
   assert.equal(overview.requests[0].slug, "atelier");
-  assert.equal(overview.requests[0].offerLabel, "Starter");
+  assert.equal(overview.requests[0].offerLabel, "Essentiel");
 
   const changed = await context.post("/api/admin/companies/atelier/offer", { offerId: "starter" }, admin.cookie);
   assert.equal(changed.statusCode, 200);
@@ -133,7 +133,7 @@ test("the administration changes a company's offer through the queue, its data k
   // The cockpit gets the new limits from the queue: tenant.sh plan.
   const provisioning = createProvisioningService({ store: context.store, clock: () => new Date("2026-12-06T09:00:00Z") });
   const job = await provisioning.claim();
-  assert.deepEqual(job.args, ["plan", "atelier", "--plan=starter", "--plan-label=Starter", "--max-users=3", "--max-agents=4", "--ai-budget=15", "--modules=all", "--storage-mb=none"]);
+  assert.deepEqual(job.args, ["plan", "atelier", "--plan=starter", "--plan-label=Essentiel", "--max-users=3", "--max-agents=4", "--ai-budget=15", "--modules=all", "--storage-mb=none"]);
 
   // One job at a time for a cockpit.
   const again = await context.post("/api/admin/companies/atelier/offer", { offerId: "business" }, admin.cookie);

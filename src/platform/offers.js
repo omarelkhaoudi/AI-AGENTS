@@ -17,9 +17,9 @@ export const AGENT_SCOPES = Object.freeze({
 // The first values, the spec's hypotheses (section 13), until Hiba and Hicham
 // set the real ones: changed with npm run platform:offer, never in the code.
 export const INITIAL_OFFERS = Object.freeze([
-  Object.freeze({ id: "starter", label: "Starter", priceMad: 499, agentScope: "essentials", maxUsers: 3, maxAgents: 4, aiBudgetUsd: 15, modules: null, storageMb: null, trialDays: 14, open: true, position: 1 }),
+  Object.freeze({ id: "starter", label: "Essentiel", priceMad: 499, agentScope: "essentials", maxUsers: 3, maxAgents: 4, aiBudgetUsd: 15, modules: null, storageMb: null, trialDays: 14, open: true, position: 1 }),
   Object.freeze({ id: "business", label: "Business", priceMad: 1499, agentScope: "team", maxUsers: 10, maxAgents: null, aiBudgetUsd: 60, modules: null, storageMb: null, trialDays: 14, open: true, position: 2 }),
-  Object.freeze({ id: "enterprise", label: "Enterprise", priceMad: 3999, agentScope: "library", maxUsers: null, maxAgents: null, aiBudgetUsd: null, modules: null, storageMb: null, trialDays: 14, open: true, position: 3 })
+  Object.freeze({ id: "enterprise", label: "Entreprise", priceMad: 3999, agentScope: "library", maxUsers: null, maxAgents: null, aiBudgetUsd: null, modules: null, storageMb: null, trialDays: 14, open: true, position: 3 })
 ]);
 
 // The modules an offer may include (cahier des charges plateforme, section

@@ -69,17 +69,17 @@ test("the direction moves up itself, the prorata accepted first; the portal hand
   assert.equal((await context.post("/api/companies/atelier-elan/offer-switch", { offerId: "business", accept: true }, owner.cookie)).statusCode, 409, "already its offer");
 
   const [company] = await createBillingService({ store: context.store, clock: () => context.clock.value }).companies();
-  assert.deepEqual(company.prorata, [{ month: "2026-12", day: "2026-12-16", mad: 516.13, fromLabel: "Starter", toLabel: "Business" }]);
+  assert.deepEqual(company.prorata, [{ month: "2026-12", day: "2026-12-16", mad: 516.13, fromLabel: "Essentiel", toLabel: "Business" }]);
 });
 
 test("H-KIDS' January invoice carries December's prorata as its own line, beside the new price", async () => {
   const book = createMemorySubscriptionBook({ clock: () => new Date("2027-01-02T09:00:00Z") });
-  const company = { slug: "atelier-elan", legalName: "ATELIER ÉLAN SARL", contactEmail: "contact@atelier-elan.ma", status: "active", activeSince: "2026-11-01T09:00:00.000Z", offer: { label: "Business", cockpitPlan: "business", priceMad: 1499 }, prorata: [{ month: "2026-12", day: "2026-12-16", mad: 516.13, fromLabel: "Starter", toLabel: "Business" }] };
+  const company = { slug: "atelier-elan", legalName: "ATELIER ÉLAN SARL", contactEmail: "contact@atelier-elan.ma", status: "active", activeSince: "2026-11-01T09:00:00.000Z", offer: { label: "Business", cockpitPlan: "business", priceMad: 1499 }, prorata: [{ month: "2026-12", day: "2026-12-16", mad: 516.13, fromLabel: "Essentiel", toLabel: "Business" }] };
   await book.syncFromPortal([company]);
   await book.updateClient("atelier-elan", { address: "12 rue des Arts, Fès" });
   const [invoice] = await book.prepareMonth("2027-01");
   assert.deepEqual([invoice.subscriptionHt, invoice.prorataHt, invoice.totalHt], [1499, 516.13, 2015.13]);
   const document = invoiceDocument({ client: (await book.state()).clients[0], invoice, number: "301", date: "2027-01-02", dueDays: 30 });
-  assert.match(document.items[1].designation, /Changement d'offre Starter → Business, du 16\/12\/2026 à la fin de décembre 2026 \(prorata\)/);
+  assert.match(document.items[1].designation, /Changement d'offre Essentiel → Business, du 16\/12\/2026 à la fin de décembre 2026 \(prorata\)/);
   assert.equal(document.items.reduce((sum, item) => sum + item.amountHt, 0), document.totals.totalHt);
 });

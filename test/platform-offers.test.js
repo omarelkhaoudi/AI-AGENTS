@@ -67,7 +67,7 @@ test("an unknown or closed offer is not chosen", async () => {
 
 test("the creation form is not shown the AI budget of an offer", () => {
   assert.deepEqual(publicOffer(INITIAL_OFFERS[0]), {
-    id: "starter", label: "Starter", priceMad: 499, agents: "Agents essentiels de l'équipe", maxUsers: 3, maxAgents: 4, modules: null, storageMb: null, trialDays: 14
+    id: "starter", label: "Essentiel", priceMad: 499, agents: "Agents essentiels de l'équipe", maxUsers: 3, maxAgents: 4, modules: null, storageMb: null, trialDays: 14
   });
 });
 

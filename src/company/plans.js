@@ -9,9 +9,9 @@
 // HKIDS_PLAN_AI_BUDGET_USD), « none » meaning no limit.
 
 export const PLANS = Object.freeze({
-  starter: Object.freeze({ id: "starter", label: "Starter", priceMad: 499, maxUsers: 3, maxAgents: 4, aiBudgetUsd: 15, modules: null, storageMb: null }),
+  starter: Object.freeze({ id: "starter", label: "Essentiel", priceMad: 499, maxUsers: 3, maxAgents: 4, aiBudgetUsd: 15, modules: null, storageMb: null }),
   business: Object.freeze({ id: "business", label: "Business", priceMad: 1499, maxUsers: 10, maxAgents: null, aiBudgetUsd: 60, modules: null, storageMb: null }),
-  enterprise: Object.freeze({ id: "enterprise", label: "Enterprise", priceMad: 3999, maxUsers: null, maxAgents: null, aiBudgetUsd: null, modules: null, storageMb: null })
+  enterprise: Object.freeze({ id: "enterprise", label: "Entreprise", priceMad: 3999, maxUsers: null, maxAgents: null, aiBudgetUsd: null, modules: null, storageMb: null })
 });
 
 // The modules an offer may open (the portal's OFFER_MODULES) and the modules

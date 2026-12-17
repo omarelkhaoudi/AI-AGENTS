@@ -3891,7 +3891,7 @@ function renderAdmin({ overview, letterhead = [], canDecide }) {
 const saasStats = document.querySelector("#saas-stats");
 const saasBody = document.querySelector("#saas-body");
 const saasCount = document.querySelector("#saas-count");
-const SAAS_PLANS = Object.freeze({ starter: "Starter", business: "Business", enterprise: "Enterprise" });
+const SAAS_PLANS = Object.freeze({ starter: "Essentiel", business: "Business", enterprise: "Entreprise" });
 document.querySelector("#refresh-saas").addEventListener("click", () => refreshSaas());
 
 const saasInvoiceUrl = (button) => `/api/saas/invoices/${encodeURIComponent(button.dataset.slug)}/${encodeURIComponent(button.dataset.period)}`;

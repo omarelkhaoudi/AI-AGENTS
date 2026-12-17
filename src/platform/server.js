@@ -46,10 +46,15 @@ const PAGES = Object.freeze({
   // The platform's logo: the picture the portal's e-mails load (email-layout.js).
   "/logo.png": { file: "logo.png", type: "image/png", cache: "public, max-age=86400" },
   "/logo.svg": { file: "logo.svg", type: "image/svg+xml", cache: "public, max-age=86400" },
+  "/le-gerant-presentation.jpg": { file: "le-gerant-presentation.jpg", type: "image/jpeg", cache: "public, max-age=86400" },
   "/fonts/inter-latin.woff2": font("inter-latin.woff2"),
   "/fonts/inter-latin-ext.woff2": font("inter-latin-ext.woff2"),
   "/fonts/noto-sans-arabic.woff2": font("noto-sans-arabic.woff2")
 });
+
+// The presentation video (cahier des charges de refonte, section 9) and the
+// picture shown before it plays.
+const VIDEO = Object.freeze({ path: "/le-gerant-presentation.mp4", file: "le-gerant-presentation.mp4" });
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
@@ -218,6 +223,25 @@ export function buildPlatform({
   // from then on, not to those declared before.
   app.after(() => {
     app.get("/health", async () => ({ status: "ok", service: "portail" }));
+
+    // The presentation video, in pieces: a browser asks for the part it plays
+    // (Safari plays nothing that does not answer a range), and the whole file
+    // is never sent to a visitor who does not press play.
+    app.get(VIDEO.path, async (request, reply) => {
+      const content = await readFile(join(FRONTEND_DIR, VIDEO.file));
+      const size = content.length;
+      reply.header("Accept-Ranges", "bytes").header("Cache-Control", "public, max-age=86400").type("video/mp4");
+      const asked = /^bytes=(\d*)-(\d*)$/.exec(String(request.headers.range ?? ""));
+      if (!asked || (asked[1] === "" && asked[2] === "")) {
+        return reply.send(content);
+      }
+      const start = asked[1] === "" ? Math.max(0, size - Number(asked[2])) : Number(asked[1]);
+      const end = asked[1] === "" || asked[2] === "" ? size - 1 : Math.min(Number(asked[2]), size - 1);
+      if (start >= size || start > end) {
+        return reply.code(416).header("Content-Range", `bytes */${size}`).send();
+      }
+      return reply.code(206).header("Content-Range", `bytes ${start}-${end}/${size}`).send(content.subarray(start, end + 1));
+    });
 
     for (const [path, page] of Object.entries(PAGES)) {
       app.get(path, async (request, reply) => send(request, reply, { type: page.type, cache: page.cache, content: await readFile(join(page.dir ?? FRONTEND_DIR, page.file)) }));

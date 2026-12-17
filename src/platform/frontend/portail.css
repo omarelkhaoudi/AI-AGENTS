@@ -871,9 +871,9 @@ a.button.big { min-height: 48px; padding: 12px 20px; font-size: 15.5px; }
 
 /* The team: one card an agent, the Gérant first and wider. */
 .agents { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin: 32px 0 0; padding: 0; list-style: none; }
-.agents li { padding: 24px; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }
-.agents li:hover { transform: translateY(-2px); border-color: var(--line-strong); box-shadow: 0 18px 36px -26px rgb(var(--shadow-rgb) / 0.5); }
-.agents li.lead { background: linear-gradient(160deg, var(--pine), var(--pine-2)); border-color: transparent; color: var(--pine-ink); }
+.agents > li { padding: 24px; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }
+.agents > li:hover { transform: translateY(-2px); border-color: var(--line-strong); box-shadow: 0 18px 36px -26px rgb(var(--shadow-rgb) / 0.5); }
+.agents > li.lead { background: linear-gradient(160deg, var(--pine), var(--pine-2)); border-color: transparent; color: var(--pine-ink); }
 .agents p { margin: 8px 0 0; color: var(--muted); font-size: 14.5px; }
 .agents .lead p { color: color-mix(in srgb, var(--pine-ink) 78%, transparent); }
 .agents .agent-role { margin-top: 2px; color: var(--pine-accent); font-size: 13px; font-weight: 600; }
@@ -881,6 +881,12 @@ a.button.big { min-height: 48px; padding: 12px 20px; font-size: 15.5px; }
 .agent-face:has(.avatar-cloth) { width: 72px; height: 72px; }
 .agent-face svg[viewBox="0 0 40 40"] { width: 100%; height: 100%; }
 .avatar-cloth { fill: var(--brand); }
+.agent-skills { display: grid; gap: 8px; margin: 16px 0 0; padding: 16px 0 0; border-top: 1px solid var(--line); list-style: none; font-size: 13.5px; line-height: 1.45; }
+.agent-skills li { position: relative; padding-inline-start: 16px; color: var(--ink-2); }
+.agent-skills li::before { content: ""; position: absolute; inset-inline-start: 0; top: 0.55em; width: 6px; height: 6px; border-radius: 999px; background: var(--brand); }
+.agents .lead .agent-skills { border-color: var(--pine-line); }
+.agents .lead .agent-skills li { color: color-mix(in srgb, var(--pine-ink) 86%, transparent); }
+.agents .lead .agent-skills li::before { background: var(--pine-accent); }
 .agent-face img { width: 100%; height: 100%; object-fit: cover; }
 
 /* The night band: the conversations, and the last call. */
@@ -929,10 +935,13 @@ a.button.big { min-height: 48px; padding: 12px 20px; font-size: 15.5px; }
 .journey-card em.is-late { background: #fde6e4; color: #a1261b; }
 .case-fine { margin: 18px 0 0; color: var(--muted); font-size: 13px; }
 
+.film .film-player { display: block; width: 100%; height: auto; margin-top: 28px; border: 1px solid var(--line); border-radius: 18px; background: #050b1f; box-shadow: 0 24px 48px -32px rgb(var(--shadow-rgb) / 0.55); }
+.film .land-fine { color: var(--muted); }
+
 .land-foot-line { margin: 0; color: var(--muted); font-size: 14px; }
 
 @media (min-width: 900px) {
-  .agents li.lead { grid-column: span 2; }
+  .agents > li.lead { grid-column: span 2; }
 }
 
 @media (min-width: 760px) {

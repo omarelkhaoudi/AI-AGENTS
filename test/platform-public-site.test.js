@@ -228,3 +228,29 @@ test("the public page shows the journey of an order with its profitability, on i
   assert.match(page, /Exemple avec des données fictives : ni client réel, ni chiffre de H-KIDS/);
   assert.match(page.slice(page.indexOf('data-section="securite"')), /Des sauvegardes chaque nuit/);
 });
+
+test("each agent's card says what it really does, and the presentation video plays in pieces", async (t) => {
+  const page = await read("frontend/index.html");
+  const team = page.slice(page.indexOf('<ul class="agents">'), page.indexOf("<!-- 4. How it starts. -->"));
+  assert.equal(team.match(/<ul class="agent-skills">/g).length, 7, "one list of capabilities per card");
+  assert.match(team, /Calcule la marge de chaque commande/);
+  assert.match(page, /<video class="film-player" controls preload="none"[^>]*poster="\/le-gerant-presentation\.jpg"/);
+
+  const { app } = await portal(t);
+  const whole = await app.inject({ url: "/le-gerant-presentation.mp4" });
+  assert.equal(whole.statusCode, 200);
+  assert.equal(whole.headers["accept-ranges"], "bytes");
+  const size = whole.rawPayload.length;
+  assert.ok(size > 1_000_000);
+  const first = await app.inject({ url: "/le-gerant-presentation.mp4", headers: { range: "bytes=0-1023" } });
+  assert.equal(first.statusCode, 206);
+  assert.equal(first.headers["content-range"], `bytes 0-1023/${size}`);
+  assert.equal(first.rawPayload.length, 1024);
+  assert.equal(first.rawPayload.subarray(4, 8).toString("latin1"), "ftyp", "an MP4 from its first bytes");
+  const rest = await app.inject({ url: "/le-gerant-presentation.mp4", headers: { range: `bytes=${size - 10}-` } });
+  assert.equal(rest.rawPayload.length, 10);
+  assert.equal((await app.inject({ url: "/le-gerant-presentation.mp4", headers: { range: `bytes=${size}-` } })).statusCode, 416);
+  const poster = await app.inject({ url: "/le-gerant-presentation.jpg" });
+  assert.equal(poster.statusCode, 200);
+  assert.equal(poster.headers["content-type"], "image/jpeg");
+});

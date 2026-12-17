@@ -5271,8 +5271,8 @@ function agentPersonaFields(agentId, settings) {
           </fieldset>
           <fieldset class="agent-avatars" style="--c:${/^#[0-9a-f]{6}$/i.test(settings.color ?? "") ? settings.color : own}">
             <legend>Avatar</legend>
-            ${faceOf(agentId) ? `<label title="Son visage d'origine"><input type="radio" name="avatar" value="" ${settings.avatar ? "" : "checked"}><span class="avatar is-drawn lg">${avatarSvg(faceOf(agentId))}</span><span class="visually-hidden">Son visage d'origine</span></label>` : ""}
-            <label title="Ses initiales"><input type="radio" name="avatar" value="${faceOf(agentId) ? INITIALS : ""}" ${settings.avatar === INITIALS || (!settings.avatar && !faceOf(agentId)) ? "checked" : ""}><span class="avatar lg">${escapeHtml(AGENT_ROSTER.find((entry) => entry.id === agentId)?.initials ?? "Aa")}</span><span class="visually-hidden">Ses initiales</span></label>
+            ${(faceOf(agentId) || agentPhotoAddresses[agentId]) ? `<label title="Son visage d'origine"><input type="radio" name="avatar" value="" ${settings.avatar ? "" : "checked"}>${agentPhotoAddresses[agentId] ? `<span class="avatar is-photo lg"><img src="${escapeHtml(agentPhotoAddresses[agentId])}" alt=""></span>` : `<span class="avatar is-drawn lg">${avatarSvg(faceOf(agentId))}</span>`}<span class="visually-hidden">Son visage d'origine</span></label>` : ""}
+            <label title="Ses initiales"><input type="radio" name="avatar" value="${faceOf(agentId) || agentPhotoAddresses[agentId] ? INITIALS : ""}" ${settings.avatar === INITIALS || (!settings.avatar && !faceOf(agentId) && !agentPhotoAddresses[agentId]) ? "checked" : ""}><span class="avatar lg">${escapeHtml(AGENT_ROSTER.find((entry) => entry.id === agentId)?.initials ?? "Aa")}</span><span class="visually-hidden">Ses initiales</span></label>
             ${AVATAR_IDS.filter((id) => !teamView.avatars || teamView.avatars.includes(id)).map((id) => `<label title="${escapeHtml(avatarLabel(id))}"><input type="radio" name="avatar" value="${id}" ${settings.avatar === id ? "checked" : ""}><span class="avatar is-drawn lg">${avatarSvg(id)}</span><span class="visually-hidden">${escapeHtml(avatarLabel(id))}</span></label>`).join("")}
             <small class="muted">Des dessins, pas des photos : l'agent reste présenté comme un agent IA.</small>
           </fieldset>
@@ -7843,6 +7843,9 @@ function describeSectionEntry(entry) {
 // agent's settings): shown wherever the agent is, in place of its job's. An
 // agent without them keeps its job's name and its own colour.
 const agentPersonas = new Map();
+// The agents' photos, by agent: the face each wears unless the direction chose
+// a drawing or its initials.
+let agentPhotoAddresses = {};
 let agentPickerList = null;
 
 async function loadAgentPersonas() {
@@ -7852,6 +7855,7 @@ async function loadAgentPersonas() {
       return;
     }
     const payload = await response.json();
+    agentPhotoAddresses = payload.photos ?? {};
     agentPersonas.clear();
     for (const [id, persona] of Object.entries(payload.personas ?? {})) {
       agentPersonas.set(id, persona);
@@ -7980,6 +7984,11 @@ function avatar(agentId, size = "") {
   const initials = named ? named[0].toUpperCase() + named.slice(1).toLowerCase() : agent?.initials ?? String(agentId ?? "?").slice(0, 2);
   const title = persona?.name ? `${persona.name} — ${formatJob(agentId)}` : formatAgent(agentId);
   const color = /^#[0-9a-f]{6}$/i.test(persona?.color ?? "") ? persona.color : agent?.color ?? "#6b756f";
+  // Its photo when it has one and the direction chose nothing else.
+  const photo = !persona?.avatar ? agentPhotoAddresses[agentId] : "";
+  if (typeof photo === "string" && photo.startsWith("/app/visages/")) {
+    return `<span class="avatar is-photo ${size}" data-avatar="${escapeHtml(String(agentId ?? ""))}" style="--c:${color}" title="${escapeHtml(title)}" role="img" aria-label="${escapeHtml(title)}"><img src="${escapeHtml(photo)}" alt="" loading="lazy" decoding="async"></span>`;
+  }
   // Its face: the one the direction chose, or the one of its job.
   const face = faceOf(agentId, persona?.avatar);
   if (face) {

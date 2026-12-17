@@ -28,6 +28,7 @@ import { createSocialService, isSocialReplyApproval } from "../social/social-ser
 import { approvedContent, isDiscountApproval, needsDiscountApproval, requestDiscountApproval } from "../documents/discount-approval.js";
 import { createMemorySocialInbox } from "../agent/social-inbox.js";
 import { createMetaSocialClient, loadMetaSocialConfig } from "../integrations/meta-social.js";
+import { agentPhotos, readAgentPhoto } from "../agent/agent-photos.js";
 import { AGENT_AVATARS, AGENT_COLORS, AgentConfigError, MAX_AGENT_NAME_CHARS, checkAnswer, createMemoryAgentConfig } from "../agent/agent-config.js";
 import { AGENT_REQUIRES, TEAM_TEMPLATES, allowedAgents, maxAgents, templateFromEnv } from "../agent/team-templates.js";
 import { MAX_REFERENCE_BYTES, ReferenceReadError, readReferenceFile } from "../agent/reference-reader.js";
@@ -2995,8 +2996,17 @@ export function buildApi({
     // The names and colours the direction gave its agents: what every screen
     // shows in place of the job's, read by everyone signed in.
     app.get("/api/agents/personas", readRouteOptions(), async () => ({
-      personas: typeof agentSettings.personas === "function" ? await agentSettings.personas() : {}
+      personas: typeof agentSettings.personas === "function" ? await agentSettings.personas() : {},
+      // The agents' photos (agent-photos.js): the face each wears by default.
+      photos: Object.fromEntries(Object.entries(await agentPhotos({ prefix: "/app/visages/" })).map(([id, photo]) => [id, photo.address]))
     }));
+    app.get("/app/visages/:file", async (request, reply) => {
+      const photo = await readAgentPhoto(request.params.file);
+      if (!photo) {
+        return reply.code(404).send({ error: "Photo introuvable.", details: { code: "NOT_FOUND" } });
+      }
+      return reply.header("Cache-Control", "public, max-age=31536000, immutable").type(photo.type).send(photo.bytes);
+    });
 
     // Turn an agent on or off, within the company's template and plan.
     app.post("/api/agents/:agent/active", writeRouteOptions(), async (request, reply) => {

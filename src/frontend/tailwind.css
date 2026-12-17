@@ -3235,6 +3235,14 @@
     background: color-mix(in srgb, var(--c) 30%, var(--surface));
   }
 
+  .avatar.is-photo {
+    @apply overflow-hidden p-0;
+  }
+
+  .avatar.is-photo img {
+    @apply block size-full object-cover;
+  }
+
   .avatar.is-drawn svg {
     @apply block size-full;
   }

@@ -14,6 +14,7 @@ import { createSiteService } from "./site.js";
 import { createAudienceService } from "./audience.js";
 import { createPublicPages, etagOf, notModified } from "./public-pages.js";
 import { LEGAL_PAGES } from "./legal-texts.js";
+import { readAgentPhoto } from "../agent/agent-photos.js";
 import { SITE_LANGUAGES } from "./languages/index.js";
 import { signPortalNotice, signPortalTicket } from "../security/portal-token.js";
 
@@ -46,6 +47,9 @@ const PAGES = Object.freeze({
   // The platform's logo: the picture the portal's e-mails load (email-layout.js).
   "/logo.png": { file: "logo.png", type: "image/png", cache: "public, max-age=86400" },
   "/logo.svg": { file: "logo.svg", type: "image/svg+xml", cache: "public, max-age=86400" },
+  "/cockpit-briefing.webp": { file: "cockpit-briefing.webp", type: "image/webp", cache: "public, max-age=86400" },
+  "/cockpit-validation.webp": { file: "cockpit-validation.webp", type: "image/webp", cache: "public, max-age=86400" },
+  "/cockpit-commandes.webp": { file: "cockpit-commandes.webp", type: "image/webp", cache: "public, max-age=86400" },
   "/le-gerant-presentation.jpg": { file: "le-gerant-presentation.jpg", type: "image/jpeg", cache: "public, max-age=86400" },
   "/fonts/inter-latin.woff2": font("inter-latin.woff2"),
   "/fonts/inter-latin-ext.woff2": font("inter-latin-ext.woff2"),
@@ -241,6 +245,15 @@ export function buildPlatform({
         return reply.code(416).header("Content-Range", `bytes */${size}`).send();
       }
       return reply.code(206).header("Content-Range", `bytes ${start}-${end}/${size}`).send(content.subarray(start, end + 1));
+    });
+
+    // The agents' photos (src/frontend/visages), by their file name only.
+    app.get("/visages/:file", async (request, reply) => {
+      const photo = await readAgentPhoto(request.params.file);
+      if (!photo) {
+        return reply.code(404).send({ error: "Introuvable.", details: { code: "NOT_FOUND" } });
+      }
+      return reply.header("Cache-Control", "public, max-age=31536000, immutable").type(photo.type).send(photo.bytes);
     });
 
     for (const [path, page] of Object.entries(PAGES)) {

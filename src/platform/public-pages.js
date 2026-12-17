@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SITE_LANGUAGES, scriptDictionary, siteLanguage, translateHtml } from "./languages/index.js";
+import { agentPhotos } from "../agent/agent-photos.js";
 import { avatarSvg, faceOf } from "../frontend/avatars.js";
 import { IDENTITY_LABELS, LEGAL_PAGES, NOTICE, PRIVACY } from "./legal-texts.js";
 
@@ -41,9 +42,19 @@ const escape = (value) => String(value ?? "").replace(/[&<>"]/g, (char) => ({ "&
 export function createPublicPages({ baseUrl, site }) {
   const origin = new URL(baseUrl).origin;
   let template = null;
-  const source = async () => (template ??= (await readFile(TEMPLATE, "utf8")).replace(/\r\n/g, "\n")
-    // The faces the agents wear in the cockpit, drawn in one place.
-    .replace(/<!-- face ([a-z_]+) -->/g, (_, agent) => avatarSvg(faceOf(agent))));
+  const source = async () => {
+    if (template) return template;
+    // A photo when one was given (src/frontend/visages), else the face drawn
+    // in the cockpit; Le Gérant wears the logo until his photo comes.
+    const photos = await agentPhotos();
+    const photo = (agent, size, cls = "") => `<img${cls ? ` class="${cls}"` : ""} src="${photos[agent].address}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async">`;
+    template = (await readFile(TEMPLATE, "utf8")).replace(/\r\n/g, "\n")
+      .replace(/<!-- face ([a-z_]+) -->/g, (_, agent) => (photos[agent] ? photo(agent, 72) : avatarSvg(faceOf(agent))))
+      .replace(/<!-- photo director ([a-z-]+) (\d+) -->/g, (_, kind, size) => (photos.director
+        ? photo("director", size, kind === "preview-face" ? "preview-face is-photo" : "")
+        : `<img${kind === "preview-face" ? ' class="preview-face"' : ""} src="/logo.svg?v=2" alt="" width="${size}" height="${size}">`));
+    return template;
+  };
 
   function head({ code, title, description, addresses }) {
     const language = siteLanguage(code);

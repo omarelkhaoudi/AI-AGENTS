@@ -219,3 +219,12 @@ test("what the portal no longer needs goes; what proves a company's life stays",
   assert.equal((await applyRetention({ store, clock: () => now })).questions, 1);
   assert.deepEqual((await store.events({})).map((event) => event.type), ["company_created"]);
 });
+
+test("the public page shows the journey of an order with its profitability, on invented data, and names the backups", async () => {
+  const page = await readFile(new URL("../src/platform/frontend/index.html", import.meta.url), "utf8");
+  const journey = page.slice(page.indexOf('<ol class="journey">'), page.indexOf("</ol>", page.indexOf('<ol class="journey">')));
+  assert.equal(journey.match(/<li>/g).length, 6);
+  assert.match(journey, /Le calcul de la rentabilité/);
+  assert.match(page, /Exemple avec des données fictives : ni client réel, ni chiffre de H-KIDS/);
+  assert.match(page.slice(page.indexOf('data-section="securite"')), /Des sauvegardes chaque nuit/);
+});

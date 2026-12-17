@@ -82,7 +82,7 @@ export async function margins(args, context) {
   return {
     ok: true,
     periode: period(from, to),
-    methode: "marge = vente HT (total TTC du BC / 1,2) − dépenses de caisse rattachées au BC ou à son devis, comptées telles que payées (TVA comprise quand il y en a : la marge est donc prudente). Seules les dépenses enregistrées au journal de caisse sont comptées.",
+    methode: "marge = vente HT du BC (hors TVA, au taux du document) − dépenses de caisse rattachées au BC ou à son devis, comptées telles que payées (TVA comprise quand il y en a : la marge est donc prudente). Seules les dépenses enregistrées au journal de caisse sont comptées.",
     commandes_mesurees: report.measured,
     marge_brute_totale: report.measured > 0 ? `${dh(report.grossMargin)} sur ${dh(report.salesHtMeasured)} de ventes HT (${pct(report.grossMargin, report.salesHtMeasured)})` : "aucune",
     par_produit: report.byProduct.map((product) => `${product.object} : ${product.orders.length} commande(s) (BC ${product.orders.join(", ")}), ventes HT ${dh(product.salesHt)}, dépenses ${dh(product.costs)}, marge ${dh(product.margin)} (${product.rate} %)`),

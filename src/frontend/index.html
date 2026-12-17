@@ -477,6 +477,14 @@
               </div>
             </div>
             <div id="capacity-lines" aria-live="polite"></div>
+            <details id="route-settings" class="commercial-rules" hidden>
+              <summary><strong>Étapes de votre atelier</strong><small class="muted">renommez une étape, ou retirez celle que votre atelier ne fait pas</small></summary>
+              <form id="route-form" class="budget-form">
+                <div id="route-fields" class="route-fields"></div>
+                <small class="muted">L'étude technique, le contrôle qualité et la livraison restent sur le parcours. Une étape retirée garde ce qui a été noté sur les commandes : il revient si vous la reprenez.</small>
+                <button type="submit" class="secondary self-start">Enregistrer les étapes</button>
+              </form>
+            </details>
             <details id="capacity-settings" class="commercial-rules" hidden>
               <summary><strong>Durée des étapes</strong><small class="muted">jours ouvrables pour une commande ; une étape sans durée laisse l'estimation inconnue</small></summary>
               <form id="capacity-form" class="budget-form">

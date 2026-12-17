@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { isHoliday } from "./hr-book.js";
 import { DATA_DIR, createFileJsonBook, createMemoryJsonBook } from "./json-book.js";
-import { WORKSHOP_STEPS, routeOf } from "./workshop-book.js";
+import { WORKSHOP_STEPS, WORKSHOP_STEP_IDS, readWorkshopRoute, routeOf, workshopStepLabel } from "./workshop-book.js";
 
 // The workshop's capacity (CDC V2 sections 5 and 9): is a delivery date
 // promised to a client compatible with what the workshop already has to do?
@@ -31,7 +31,7 @@ export class CapacityError extends Error {
   }
 }
 
-const EMPTY = { steps: {}, hourlyCost: null, updatedAt: null, updatedBy: null };
+const EMPTY = { steps: {}, hourlyCost: null, route: {}, updatedAt: null, updatedBy: null };
 
 export function createMemoryCapacityBook({ clock = () => new Date() } = {}) {
   return capacityBook(createMemoryJsonBook(EMPTY), clock);
@@ -42,7 +42,8 @@ export function createFileCapacityBook({ path = DEFAULT_CAPACITY_PATH, clock = (
 }
 
 const text = (value) => (typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "");
-const STEP_LABELS = Object.fromEntries(WORKSHOP_STEPS.map((step) => [step.id, step.label]));
+// The steps on the route today, with the names the company gives them.
+const stepLabels = () => Object.fromEntries(WORKSHOP_STEPS.map((step) => [step.id, step.label]));
 
 function whole(value, label, min, max) {
   if (value === null || value === undefined || text(value) === "") {
@@ -67,11 +68,11 @@ function capacityBook(book, clock) {
     async set(steps = {}, { by = "direction" } = {}) {
       const changes = {};
       for (const [stepId, value] of Object.entries(steps ?? {})) {
-        if (!STEP_LABELS[stepId]) {
+        if (!WORKSHOP_STEP_IDS.includes(stepId)) {
           throw new CapacityError(`Étape inconnue : « ${stepId} ».`, "CAPACITY_STEP_UNKNOWN");
         }
-        const days = whole(value?.days, `Durée de « ${STEP_LABELS[stepId]} »`, 1, MAX_DAYS);
-        const parallel = whole(value?.parallel, `Commandes en même temps en « ${STEP_LABELS[stepId]} »`, 1, MAX_PARALLEL);
+        const days = whole(value?.days, `Durée de « ${workshopStepLabel(stepId)} »`, 1, MAX_DAYS);
+        const parallel = whole(value?.parallel, `Commandes en même temps en « ${workshopStepLabel(stepId)} »`, 1, MAX_PARALLEL);
         changes[stepId] = days === null ? null : { days, parallel: parallel ?? 1 };
       }
       return book.change((state) => {
@@ -79,6 +80,18 @@ function capacityBook(book, clock) {
           if (value === null) delete state.steps[stepId];
           else state.steps[stepId] = value;
         }
+        state.updatedAt = clock().toISOString();
+        state.updatedBy = text(by) || "direction";
+        return structuredClone(state);
+      });
+    },
+
+    // The route as the company names it (workshop-book.js, applyWorkshopRoute):
+    // checked here, put in place by the server once saved.
+    async setRoute(route = {}, { by = "direction" } = {}) {
+      const checked = readWorkshopRoute(route);
+      return book.change((state) => {
+        state.route = checked;
         state.updatedAt = clock().toISOString();
         state.updatedBy = text(by) || "direction";
         return structuredClone(state);
@@ -172,7 +185,7 @@ export function workshopSchedule(orders, capacity, { today, holidays = [], extra
   };
   const plans = open.map((entry) => {
     const remaining = (entry.order.steps ?? []).filter((step) => step.status !== "terminee");
-    const missing = remaining.filter((step) => !steps[step.id]?.days).map((step) => step.label ?? STEP_LABELS[step.id]);
+    const missing = remaining.filter((step) => !steps[step.id]?.days).map((step) => step.label ?? workshopStepLabel(step.id));
     return { entry, remaining, missing, ready: start, last: start, from: 0, blocked: remaining.some((step) => step.status === "bloquee") };
   });
   // A step already started holds its place first: the steps not yet begun
@@ -232,4 +245,4 @@ export function capacityFacts(schedule) {
 }
 
 export const french = (iso) => (iso ? iso.split("-").reverse().join("/") : "");
-export { STEP_LABELS, DELIVERY_STEP };
+export { stepLabels, DELIVERY_STEP };

@@ -440,7 +440,7 @@ const FOLLOW_DOSSIER_TOOL = Object.freeze({
 const WORKSHOP_BOOK_TOOL = Object.freeze({
     type: "function",
     name: "carnet_atelier",
-    description: `Le carnet d'atelier : chaque bon de commande validé dans le cockpit et son parcours de fabrication (${WORKSHOP_STEPS.map((step) => step.label).join(", ")}), avec pour chaque étape son statut, son responsable, sa date prévue et sa date réelle, l'avancement calculé sur les étapes terminées, les alertes (étape bloquée, en retard, installée mais pas soldée) et le journal. À appeler pour « où en est la commande de… », « quelles commandes sont en retard », le planning de l'atelier, et pour tout point de situation.`,
+    get description() { return `Le carnet d'atelier : chaque bon de commande validé dans le cockpit et son parcours de fabrication (${WORKSHOP_STEPS.map((step) => step.label).join(", ")}), avec pour chaque étape son statut, son responsable, sa date prévue et sa date réelle, l'avancement calculé sur les étapes terminées, les alertes (étape bloquée, en retard, installée mais pas soldée) et le journal. À appeler pour « où en est la commande de… », « quelles commandes sont en retard », le planning de l'atelier, et pour tout point de situation.`; },
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -460,7 +460,7 @@ const ADVANCE_ORDER_TOOL = Object.freeze({
       additionalProperties: false,
       properties: {
         numero: { type: "string", description: "Numéro du bon de commande." },
-        etape: { type: "string", enum: WORKSHOP_STEP_IDS, description: WORKSHOP_STEPS.map((step) => `${step.id} = ${step.label} (${step.detail})`).join(" ; ") },
+        etape: { type: "string", enum: WORKSHOP_STEP_IDS, get description() { return WORKSHOP_STEPS.map((step) => `${step.id} = ${step.label} (${step.detail})`).join(" ; "); } },
         statut: { type: "string", enum: ["", ...WORKSHOP_STATUSES], description: "Nouveau statut ; chaîne vide pour ne pas le changer." },
         responsable: { type: "string", description: "Qui s'en charge, tel que nommé ; chaîne vide pour ne pas le changer." },
         date_prevue: { type: "string", description: "Date prévue JJ/MM/AAAA ; chaîne vide pour ne pas la changer." },
@@ -545,7 +545,7 @@ const QUALITY_TOOL = Object.freeze({
 const TIME_TOOL = Object.freeze({
   type: "function",
   name: "temps_atelier",
-  description: `Le temps passé par poste sur un bon de commande : « noter » enregistre ce que l'équipe a dit (« Youssef a passé 3 h sur la découpe du 166 hier »), une ligne par personne, par étape et par jour ; « lister » donne les heures par étape et par personne ; « retirer » annule une ligne fausse en disant pourquoi. Étapes : ${WORKSHOP_STEPS.map((step) => `${step.id} (${step.label})`).join(", ")}. Jamais de temps supposé ou estimé : seulement des heures dites, passées.`,
+  get description() { return `Le temps passé par poste sur un bon de commande : « noter » enregistre ce que l'équipe a dit (« Youssef a passé 3 h sur la découpe du 166 hier »), une ligne par personne, par étape et par jour ; « lister » donne les heures par étape et par personne ; « retirer » annule une ligne fausse en disant pourquoi. Étapes : ${WORKSHOP_STEPS.map((step) => `${step.id} (${step.label})`).join(", ")}. Jamais de temps supposé ou estimé : seulement des heures dites, passées.`; },
   parameters: {
     type: "object",
     additionalProperties: false,

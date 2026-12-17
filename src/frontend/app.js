@@ -5894,6 +5894,46 @@ capacityForm.addEventListener("submit", async (event) => {
   }
 });
 
+// The route as the company names it: a name, what it covers, and whether the
+// workshop goes through it. Empty fields keep the trade's words.
+const routeSettings = document.querySelector("#route-settings");
+const routeForm = document.querySelector("#route-form");
+const routeFields = document.querySelector("#route-fields");
+
+routeForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const steps = Object.fromEntries([...routeFields.querySelectorAll("[data-route-step]")].map((row) => [row.dataset.routeStep, {
+    label: row.querySelector("[name='label']").value,
+    detail: row.querySelector("[name='detail']").value,
+    off: !(row.querySelector("[name='used']")?.checked ?? true)
+  }]));
+  try {
+    const response = await fetch("/api/workshop-route", { method: "PUT", headers: { "content-type": "application/json", ...(await authHeaders()) }, body: JSON.stringify({ steps }) });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(payload.error ?? "Les étapes n'ont pas été enregistrées.");
+    }
+    showToast("Étapes enregistrées : les commandes suivent le nouveau parcours.");
+    renderCapacity(payload);
+    refreshOrders();
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+});
+
+function renderRoute(route, canDecide) {
+  routeSettings.hidden = !canDecide || !Array.isArray(route);
+  if (routeSettings.hidden || routeSettings.contains(document.activeElement)) {
+    return;
+  }
+  routeFields.innerHTML = route.map((step, index) => `<div class="route-row${step.off ? " is-off" : ""}" data-route-step="${escapeHtml(step.id)}">
+    <span class="route-number">${index + 1}</span>
+    <label>Nom<input name="label" maxlength="40" value="${step.label === step.tradeLabel ? "" : escapeHtml(step.label)}" placeholder="${escapeHtml(step.tradeLabel)}" autocomplete="off"></label>
+    <label>Ce qu'elle couvre<input name="detail" maxlength="120" value="${step.detail === step.tradeDetail ? "" : escapeHtml(step.detail)}" placeholder="${escapeHtml(step.tradeDetail)}" autocomplete="off"></label>
+    ${step.fixed ? `<span class="route-fixed muted">toujours sur le parcours</span>` : `<label class="route-used"><input type="checkbox" name="used" ${step.off ? "" : "checked"}>Faite dans votre atelier</label>`}
+  </div>`).join("");
+}
+
 async function refreshCapacity() {
   try {
     const response = await fetch("/api/workshop-capacity", { headers: await authHeaders() });
@@ -5908,7 +5948,8 @@ async function refreshCapacity() {
 
 const CAPACITY_VERDICTS = Object.freeze({ tenable: ["tenable", ""], intenable: ["intenable", "warning"], sans_date: ["pas de date promise", ""], inconnu: ["non estimable", ""] });
 
-function renderCapacity({ settings, schedule, steps, canDecide }) {
+function renderCapacity({ settings, schedule, steps, route, canDecide }) {
+  renderRoute(route, canDecide);
   if (!schedule.configured) {
     capacityLines.innerHTML = `<p class="muted">Aucune durée d'étape fixée : l'atelier ne peut pas encore être planifié.${canDecide ? " Ouvrez « Durée des étapes » ci-dessous, ou dites-le au Gérant (« l'assemblage prend 3 jours, deux commandes à la fois »)." : ""}</p>`;
   } else if (schedule.orders.length === 0) {

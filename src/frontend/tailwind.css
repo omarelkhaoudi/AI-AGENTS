@@ -4352,6 +4352,39 @@
     @apply max-sm:col-span-2;
   }
 
+  /* The route of the workshop, as the company names it. */
+  .route-fields {
+    @apply flex flex-col gap-3;
+  }
+
+  .route-row {
+    @apply grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1.4fr)_auto] items-end gap-3 text-[13px] text-ink-2 max-md:grid-cols-[auto_minmax(0,1fr)];
+  }
+
+  .route-row label {
+    @apply grid gap-1;
+  }
+
+  .route-row > :nth-child(n + 3) {
+    @apply max-md:col-start-2;
+  }
+
+  .route-row.is-off input:not([type="checkbox"]) {
+    @apply opacity-55;
+  }
+
+  .route-number {
+    @apply mb-2 grid size-6 place-items-center rounded-full bg-surface-2 text-[12px] font-semibold text-ink;
+  }
+
+  .route-used {
+    @apply mb-2 flex! items-center gap-2 whitespace-nowrap;
+  }
+
+  .route-fixed {
+    @apply mb-2 whitespace-nowrap text-[12px];
+  }
+
   .pilot-tiles.sales-tiles {
     @apply max-sm:grid-cols-2;
   }

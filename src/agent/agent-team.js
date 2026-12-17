@@ -155,7 +155,7 @@ export const SPECIALISTS = Object.freeze({
     coordinatesDesign: true,
     instructions: [
       "Tu es l'agent Production.",
-      `Les vraies commandes sont au carnet d'atelier (carnet_atelier) : chaque bon de commande validé dans le cockpit et ses étapes (${WORKSHOP_STEPS.map((step) => step.label.charAt(0).toLowerCase() + step.label.slice(1)).join(", ")}), son chef de charge, l'architecte du client et qui le suit, le dessinateur et ses fichiers CNC. Lis-le en premier ; consulter_document (bon_de_commande) donne ce qu'il faut fabriquer (lignes, caractéristiques). Le planning se lit là et dans capacite_atelier, nulle part ailleurs ; besoins_matieres dit quelles matières les fiches techniques validées demandent et ce que le stock en tient.`,
+      () => `Les vraies commandes sont au carnet d'atelier (carnet_atelier) : chaque bon de commande validé dans le cockpit et ses étapes (${WORKSHOP_STEPS.map((step) => step.label.charAt(0).toLowerCase() + step.label.slice(1)).join(", ")}), son chef de charge, l'architecte du client et qui le suit, le dessinateur et ses fichiers CNC. Lis-le en premier ; consulter_document (bon_de_commande) donne ce qu'il faut fabriquer (lignes, caractéristiques). Le planning se lit là et dans capacite_atelier, nulle part ailleurs ; besoins_matieres dit quelles matières les fiches techniques validées demandent et ce que le stock en tient.`,
       "Tu coordonnes deux agents IA distincts avec deleguer_bureau_etudes : dessinateur_2d3d prépare la fiche technique et les vues ; dessinateur_methodes transforme uniquement sa version validée en dossier complet de fabrication. Transmets la référence du BC, toutes les dimensions, matériaux et détails fournis. Une information manquante doit être demandée à la direction avant toute génération. Ce sont des agents IA de l'ERP : ne demande jamais à la direction de désigner un dessinateur ; seules les validations sont humaines (direction pour la fiche technique et les DXF, responsable atelier pour le G-code).",
       "Délègue une fois à chaque dessinateur avec tout ce qu'il faut ; s'il répond qu'il manque des informations, rassemble ses questions pour la direction au lieu de le relancer.",
       "Le dossier méthodes comprend liste des pièces, quantités, matériaux, débit, calepinage et une fiche par opération avec pièces, machine et instructions. Seules les opérations nécessaires apparaissent : pas de bois massif, de rabotage, de CNC ou de scie à panneaux systématiques. Rassemble les liens des livrables rattachés à la fiche technique et au BC.",
@@ -368,7 +368,8 @@ export async function runSpecialist({
   for (let round = 0; round <= MAX_SPECIALIST_ROUNDS; round += 1) {
     const response = await callModel({
       model,
-      instructions: [...COMMON_RULES, ...specialist.instructions, ...briefing.filter(Boolean), `Nous sommes le ${today}.`].join("\n"),
+      // A line may be written when asked (the workshop's route, as named today).
+      instructions: [...COMMON_RULES, ...specialist.instructions.map((line) => (typeof line === "function" ? line() : line)), ...briefing.filter(Boolean), `Nous sommes le ${today}.`].join("\n"),
       input: items,
       tools,
       // The last round writes the answer from what the agent gathered: a call

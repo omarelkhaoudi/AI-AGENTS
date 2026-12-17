@@ -1,4 +1,5 @@
-import { CapacityError, STEP_LABELS, french, workshopSchedule } from "./workshop-capacity.js";
+import { WORKSHOP_STEP_IDS, workshopStepLabel } from "./workshop-book.js";
+import { CapacityError, french, stepLabels, workshopSchedule } from "./workshop-capacity.js";
 import { isoDay } from "./sales-book.js";
 
 // The workshop's capacity for the agents (workshop-capacity.js): Production
@@ -22,12 +23,12 @@ const SCHEDULE_TOOL = Object.freeze({
 const SET_TOOL = Object.freeze({
   type: "function",
   name: "fixer_capacite_atelier",
-  description: `Fixe, seulement quand la DIRECTION ou l'atelier le dit, la durée en jours ouvrables d'une étape pour une commande et combien de commandes l'équipe y mène en même temps (« l'assemblage prend 3 jours, deux commandes à la fois »). Étapes : ${Object.entries(STEP_LABELS).map(([id, label]) => `${id} (${label})`).join(", ")}.`,
+  get description() { return `Fixe, seulement quand la DIRECTION ou l'atelier le dit, la durée en jours ouvrables d'une étape pour une commande et combien de commandes l'équipe y mène en même temps (« l'assemblage prend 3 jours, deux commandes à la fois »). Étapes : ${Object.entries(stepLabels()).map(([id, label]) => `${id} (${label})`).join(", ")}.`; },
   parameters: {
     type: "object",
     additionalProperties: false,
     properties: {
-      etape: { type: "string", enum: Object.keys(STEP_LABELS) },
+      etape: { type: "string", enum: WORKSHOP_STEP_IDS },
       jours: { type: "string", description: "Jours ouvrables pour une commande ; chaîne vide pour enlever la durée." },
       en_meme_temps: { type: "string", description: "Commandes menées en même temps dans cette étape ; chaîne vide si non dit (une à la fois)." }
     },
@@ -51,7 +52,7 @@ export async function runCapacityTool(name, args, { books, workshop, clock = () 
   try {
     if (name === SET_TOOL.name) {
       await books.capacity.set({ [args.etape]: { days: text(args.jours), parallel: text(args.en_meme_temps) } }, { by });
-      await books.team?.log({ agent: "production", kind: "equipe", text: `Capacité de l'atelier : ${STEP_LABELS[args.etape]} → ${text(args.jours) || "durée retirée"}${text(args.jours) ? ` jour(s), ${text(args.en_meme_temps) || "1"} commande(s) à la fois` : ""}.`, by }).catch(() => {});
+      await books.team?.log({ agent: "production", kind: "equipe", text: `Capacité de l'atelier : ${workshopStepLabel(args.etape)} → ${text(args.jours) || "durée retirée"}${text(args.jours) ? ` jour(s), ${text(args.en_meme_temps) || "1"} commande(s) à la fois` : ""}.`, by }).catch(() => {});
     } else if (name !== SCHEDULE_TOOL.name) {
       return { ok: false, erreur: `Outil de capacité inconnu : ${name}.` };
     }
@@ -91,7 +92,7 @@ function describe(schedule, capacity) {
   const set = Object.entries(capacity.steps ?? {});
   return {
     source: "carnet d'atelier et durées d'étape fixées par la direction",
-    durees_des_etapes: set.length > 0 ? set.map(([id, value]) => `${STEP_LABELS[id]} : ${value.days} j, ${value.parallel} commande(s) à la fois`) : "aucune durée fixée : demander à la direction combien de jours prend chaque étape",
+    durees_des_etapes: set.length > 0 ? set.map(([id, value]) => `${workshopStepLabel(id)} : ${value.days} j, ${value.parallel} commande(s) à la fois`) : "aucune durée fixée : demander à la direction combien de jours prend chaque étape",
     commandes: schedule.orders.map((entry) => entry.verdict === "inconnu"
       ? `BC n° ${entry.number}${entry.client ? ` (${entry.client})` : ""} : fin non estimable, durée non fixée pour ${entry.missing.join(", ")}`
       : `BC n° ${entry.number}${entry.client ? ` (${entry.client})` : ""} : fin estimée le ${french(entry.end)}${entry.promised ? `, promise le ${french(entry.promised)} — ${entry.verdict === "tenable" ? "tenable" : `INTENABLE (${entry.lateBy} j de trop)`}` : ", pas de date promise"}${entry.blocked ? " (étape bloquée supposée relancée aujourd'hui)" : ""}`)

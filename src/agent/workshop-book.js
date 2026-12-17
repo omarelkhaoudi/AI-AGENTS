@@ -114,8 +114,86 @@ export const WORKSHOP_ROUTES = Object.freeze({
 export const WORKSHOP_TRADE = tradeOf();
 const ROUTE = WORKSHOP_ROUTES[WORKSHOP_TRADE] ?? WORKSHOP_ROUTES.general;
 export const WORKSHOP_CNC_BY_DEFAULT = ROUTE.cnc;
-export const WORKSHOP_STEPS = ROUTE.steps;
-export const WORKSHOP_STEP_IDS = Object.freeze(WORKSHOP_STEPS.map((entry) => entry.id));
+// Every id the route can hold, whatever the company keeps of it: what is
+// recorded of an order stays readable when a step is set aside.
+export const WORKSHOP_STEP_IDS = Object.freeze(ROUTE.steps.map((entry) => entry.id));
+
+// The route as the company names it (cahier des charges de refonte, section
+// 8 « processus de travail »): the direction renames a step, says what it
+// covers, and sets aside one its workshop does not go through. The ids stay,
+// so what was recorded of an order keeps its meaning; a step set aside is
+// only no longer on the route of an order, and comes back with its records
+// when it is taken again. The technical study, the quality check and the
+// delivery hold the sheets, the quality grid and the client's link: they
+// stay on the route.
+export const WORKSHOP_FIXED_STEPS = Object.freeze(["etude_technique", "controle_qualite", "livraison_installation"]);
+export const MAX_STEP_LABEL = 40;
+export const MAX_STEP_DETAIL = 120;
+let named = {};
+// The steps an order goes through today, live: modules that import it read
+// the route as the company last set it.
+export let WORKSHOP_STEPS = ROUTE.steps;
+
+const tidyText = (value) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "");
+
+// { stepId: { label, detail, off } } checked and kept as given: "" keeps the
+// trade's words. Throws on an unknown step, a word too long, a fixed step set
+// aside, or a route left without a step of work.
+export function readWorkshopRoute(settings = {}) {
+  const route = {};
+  for (const [id, value] of Object.entries(settings ?? {})) {
+    const base = ROUTE.steps.find((entry) => entry.id === id);
+    if (!base) {
+      throw new WorkshopError(`Étape inconnue : ${id}.`, "WORKSHOP_STEP_UNKNOWN");
+    }
+    const label = tidyText(value?.label);
+    const detail = tidyText(value?.detail);
+    if (label.length > MAX_STEP_LABEL || detail.length > MAX_STEP_DETAIL) {
+      throw new WorkshopError(`« ${label || base.label} » : ${MAX_STEP_LABEL} caractères au plus pour le nom, ${MAX_STEP_DETAIL} pour ce qu'elle couvre.`, "WORKSHOP_STEP_TOO_LONG");
+    }
+    const off = value?.off === true;
+    if (off && WORKSHOP_FIXED_STEPS.includes(id)) {
+      throw new WorkshopError(`« ${label || base.label} » reste sur le parcours : les fiches, le contrôle et la livraison en dépendent.`, "WORKSHOP_STEP_FIXED");
+    }
+    const entry = { ...(label && label !== base.label ? { label } : {}), ...(detail && detail !== base.detail ? { detail } : {}), ...(off ? { off } : {}) };
+    if (Object.keys(entry).length > 0) {
+      route[id] = entry;
+    }
+  }
+  const labels = ROUTE.steps.filter((entry) => !route[entry.id]?.off).map((entry) => (route[entry.id]?.label ?? entry.label).toLowerCase());
+  if (new Set(labels).size !== labels.length) {
+    throw new WorkshopError("Deux étapes portent le même nom : donnez à chacune le sien.", "WORKSHOP_STEP_TWICE");
+  }
+  if (ROUTE.steps.every((entry) => WORKSHOP_FIXED_STEPS.includes(entry.id) || route[entry.id]?.off)) {
+    throw new WorkshopError("Gardez au moins une étape de fabrication entre l'étude et le contrôle.", "WORKSHOP_ROUTE_EMPTY");
+  }
+  return route;
+}
+
+// Puts the company's route in place, for every module that reads it.
+export function applyWorkshopRoute(settings = {}) {
+  named = readWorkshopRoute(settings);
+  WORKSHOP_STEPS = Object.freeze(ROUTE.steps.filter((entry) => !named[entry.id]?.off).map((entry) => Object.freeze({ id: entry.id, label: named[entry.id]?.label ?? entry.label, detail: named[entry.id]?.detail ?? entry.detail })));
+  return WORKSHOP_STEPS;
+}
+
+// The whole route, steps set aside included, for the direction's settings.
+export function workshopRoute() {
+  return ROUTE.steps.map((entry) => ({
+    id: entry.id,
+    label: named[entry.id]?.label ?? entry.label,
+    detail: named[entry.id]?.detail ?? entry.detail,
+    tradeLabel: entry.label,
+    tradeDetail: entry.detail,
+    off: named[entry.id]?.off === true,
+    fixed: WORKSHOP_FIXED_STEPS.includes(entry.id)
+  }));
+}
+
+// A step's name as the company gives it, also for a step set aside.
+export function workshopStepLabel(id) {
+  return named[id]?.label ?? ROUTE.steps.find((entry) => entry.id === id)?.label ?? id;
+}
 const CNC_STEPS = Object.freeze(["dessin_cnc", "decoupe_cnc"]);
 // The steps an order goes through: by its technical sheet when it has one,
 // by the trade otherwise, and with the CNC steps once a file for the machine
@@ -667,6 +745,9 @@ function createWorkshopStore({ load, save, clock, photoFiles, cncFiles, signatur
     // one says why.
     async updateStep(number, stepId, { status = "", responsible = "", plannedDate = "", doneDate = "", note = "", by = "direction" } = {}) {
       const step = WORKSHOP_STEPS.find((entry) => entry.id === stepId);
+      if (!step && WORKSHOP_STEP_IDS.includes(stepId)) {
+        throw new WorkshopError(`« ${workshopStepLabel(stepId)} » n'est plus sur le parcours de votre atelier : la direction l'a retirée.`, "WORKSHOP_STEP_SET_ASIDE");
+      }
       if (!step) {
         throw new WorkshopError(`Étape inconnue : ${stepId}. Étapes : ${WORKSHOP_STEP_IDS.join(", ")}.`, "WORKSHOP_STEP_UNKNOWN");
       }
@@ -1046,7 +1127,7 @@ export function createWorkshop({ store, documentService, clock = () => new Date(
 
 // Time spent at the workshop: a line is one person, one step, one day.
 export const MAX_HOURS_PER_LINE = 16;
-const stepLabel = (id) => WORKSHOP_STEPS.find((step) => step.id === id)?.label ?? id;
+const stepLabel = (id) => workshopStepLabel(id);
 
 // « 1,5 », « 1h30 », « 2 h », « 45 min », or a number: hours, to the minute.
 export function readHours(value) {

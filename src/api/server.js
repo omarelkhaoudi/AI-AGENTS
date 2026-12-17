@@ -35,7 +35,7 @@ import { ToolExecutionService, ToolExecutionServiceError } from "../tools/execut
 import { createMvpToolRegistry } from "../tools/mvp-tools.js";
 import { CONSISTENCY_DOMAINS, checkConsistency } from "../agent/consistency.js";
 import { PlanStoreError, createMemoryPlanStore } from "../agent/plan-store.js";
-import { ORDER_ROLE_IDS, WORKSHOP_STEPS, WorkshopError, createMemoryWorkshopStore, createWorkshop } from "../agent/workshop-book.js";
+import { ORDER_ROLE_IDS, WORKSHOP_STEPS, WorkshopError, applyWorkshopRoute, createMemoryWorkshopStore, createWorkshop, workshopRoute, workshopStepLabel } from "../agent/workshop-book.js";
 import { COMPANY, FILE_TAG, applyCompanySettings, brandPage, currencyText, isPilotCompany, missingForIssue, moneySymbol, priceMode, privacyMention, setAgentBrief, setPriceMode } from "../company/company-profile.js";
 import { OnboardingError, agentBrief, createMemoryOnboardingBook, onboardingProgress, sectionsFor, sectorOf, welcomeConversation } from "../company/onboarding.js";
 import { COMPANY_IMAGES, CONFIDENTIAL_FIELDS, CompanySettingsError, FONT_FAMILIES, MAX_LOGO_BYTES, SETTING_FIELDS, STAMP_MODES, createCompanySettingsBook } from "../company/company-settings.js";
@@ -66,7 +66,7 @@ import { composeDemoAnswer } from "../agent/demo-answers.js";
 import { BUDGET_CATEGORIES, BudgetBookError, budgetFacts, budgetStatus, createMemoryBudgetBook } from "../agent/budget-book.js";
 import { QUALITY_GRID_MODELS, QualityError, createMemoryQualityGridBook } from "../agent/quality-control.js";
 import { BRAND_FORMATS, BrandKitError, MAX_BRAND_IMAGES, createMemoryBrandKitBook } from "../company/brand-kit.js";
-import { CapacityError, STEP_LABELS as CAPACITY_STEP_LABELS, capacityFacts, createMemoryCapacityBook, workshopSchedule } from "../agent/workshop-capacity.js";
+import { CapacityError, stepLabels as capacityStepLabels, capacityFacts, createMemoryCapacityBook, workshopSchedule } from "../agent/workshop-capacity.js";
 import { orderMargins } from "../agent/business-analysis.js";
 import { SPECIALISTS, SPECIALIST_IDS } from "../agent/agent-team.js";
 import { createMemoryWhatsAppInbox } from "../agent/whatsapp-inbox.js";
@@ -475,7 +475,7 @@ export function buildApi({
       if (event) {
         orderClient(number).then((client) => automate(event, {
           commande: String(number),
-          etape: WORKSHOP_STEPS.find((step) => step.id === stepId)?.label ?? stepId,
+          etape: workshopStepLabel(stepId),
           etape_id: stepId,
           client,
           raison: result.statusChange.note ?? ""
@@ -820,7 +820,7 @@ export function buildApi({
       for (const anomaly of found.filter((entry) => entry.kind === "retard")) {
         automate("retard_atelier", {
           commande: String(anomaly.orderNumber ?? ""),
-          etape: WORKSHOP_STEPS.find((step) => step.id === anomaly.step)?.label ?? anomaly.step ?? "",
+          etape: anomaly.step ? workshopStepLabel(anomaly.step) : "",
           etape_id: anomaly.step ?? "",
           client: anomaly.client ?? "",
           fait: anomaly.fact ?? ""
@@ -1088,6 +1088,16 @@ export function buildApi({
   const commercialFiles = createCommercialFileService({ repository, outputDir: documentOutputDir, documentService: hkidsDocuments });
 
   const app = Fastify({ logger, bodyLimit: securityConfig.bodyLimitBytes, trustProxy: securityConfig.trustProxy === true });
+  // The workshop's route as the company named it, in place before the first
+  // request; one that no longer reads leaves the trade's route.
+  app.addHook("onReady", async () => {
+    try {
+      applyWorkshopRoute((await capacity.state()).route ?? {});
+    } catch (error) {
+      applyWorkshopRoute({});
+      app.log.warn({ code: error.code }, "Workshop route left as the trade's.");
+    }
+  });
   let seedPromise = null;
   let demoSessionPromise = null;
   // A step becomes late when its day passes, with nobody reading the book: the
@@ -3836,7 +3846,7 @@ export function buildApi({
       const { settings, schedule } = await readSchedule(orders);
       // What an hour costs is the direction's: it tells the wages.
       const shown = seesConfidential(request) ? settings : { ...settings, hourlyCost: undefined };
-      return { settings: shown, schedule, steps: CAPACITY_STEP_LABELS, canDecide: seesConfidential(request) };
+      return { settings: shown, schedule, steps: capacityStepLabels(), route: workshopRoute(), canDecide: seesConfidential(request) };
     };
     app.get("/api/workshop-capacity", readRouteOptions(), async (request, reply) => {
       try {
@@ -3860,6 +3870,23 @@ export function buildApi({
           return reply.code(400).send({ error: error.message, details: { code: error.code } });
         }
         return sendDomainError(reply, "Workshop capacity unavailable.", error);
+      }
+    });
+
+    // The route of the workshop as the company names it: the direction renames
+    // a step or sets aside one its workshop does not go through.
+    app.put("/api/workshop-route", decisionRouteOptions(), async (request, reply) => {
+      const steps = request.body?.steps;
+      try {
+        const saved = await capacity.setRoute(steps && typeof steps === "object" && !Array.isArray(steps) ? steps : {}, { by: request.principal.userId ?? "direction" });
+        applyWorkshopRoute(saved.route);
+        await teamFeed.log({ agent: "production", kind: "equipe", text: "Étapes de l'atelier modifiées par la direction (cockpit) : noms ou étapes retirées.", by: request.principal.userId ?? "direction" });
+        return await readCapacity(request);
+      } catch (error) {
+        if (error instanceof WorkshopError) {
+          return reply.code(400).send({ error: error.message, details: { code: error.code } });
+        }
+        return sendDomainError(reply, "Workshop route unavailable.", error);
       }
     });
 

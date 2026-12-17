@@ -48,6 +48,10 @@ export const AUDIT_EVENT_TYPES = Object.freeze([
   "company_onboarding_completed",
   // The owner changed what a role of the company may do (rights.js).
   "rights_changed",
+  // The direction stopped everything that leaves on its own, or lifted it
+  // (agent-config.js, the general stop).
+  "automations_stopped",
+  "automations_resumed",
   "password_changed",
   "authorization_denied",
   "rate_limit_exceeded",
@@ -94,6 +98,8 @@ export const AUDIT_EVENT_LABELS = Object.freeze({
   company_onboarding_answered: "Questionnaire de démarrage renseigné",
   company_onboarding_completed: "Démarrage validé",
   rights_changed: "Droits d'un rôle modifiés",
+  automations_stopped: "Arrêt général des automatismes",
+  automations_resumed: "Reprise des automatismes",
   conversations_purged: "Conversations supprimées (durée de conservation)",
   data_exported: "Données de l'entreprise exportées",
   accounting_pack_exported: "Dossier comptable exporté",

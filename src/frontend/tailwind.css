@@ -4542,6 +4542,15 @@
     @apply flex flex-wrap items-start gap-3;
   }
 
+  /* The general stop, above Le Gérant: its button, and the card in amber while on. */
+  .team-card.team-stop > header > button {
+    @apply ms-auto;
+  }
+
+  .team-card.team-stop.is-stopped {
+    @apply border-warn/50 bg-warn-soft;
+  }
+
   /* An agent outside the company's team: shown, greyed, with what opens it. */
   .team-card.is-off {
     @apply border-dashed bg-transparent shadow-none;

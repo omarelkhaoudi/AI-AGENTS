@@ -411,6 +411,7 @@ export function buildApi({
     book: automationBook ?? createMemoryAutomationBook(),
     agents: SPECIALIST_IDS,
     clock,
+    halted: () => stoppedNow(),
     log: (error) => app.log.error(error),
     executors: {
       async informer({ agent: agentId, text, rule }) {
@@ -917,6 +918,9 @@ export function buildApi({
     }
   });
   const agentSettings = agentConfigStore ?? createMemoryAgentConfig({ clock, agents: SPECIALIST_IDS, templateId: teamTemplate, plan: subscription });
+  // The direction's general stop (agent-config.js): read each time, so a stop
+  // holds from the next thing that would have left.
+  const stoppedNow = async () => typeof agentSettings.stopState === "function" && (await agentSettings.stopState()).stopped === true;
   // Its cost goes in the AI ledger like the agents' own, under « recherche ».
   let semanticFailures = 0;
   agentSettings.useEmbedder?.(
@@ -983,6 +987,7 @@ export function buildApi({
   const whatsApp = createWhatsAppGateway({
     config: whatsAppSettings,
     suspended,
+    halted: () => stoppedNow(),
     // Meta failing for a moment is tried again (retry.js); a test's own
     // fetch is called as it is.
     client: createWhatsAppCloudClient({ config: whatsAppSettings, fetchImpl: whatsAppFetch ?? retryingFetch(globalThis.fetch, { onRetry: (error, attempt) => app.log.warn({ attempt, cause: error.message }, "WhatsApp: nouvelle tentative") }) }),
@@ -1116,7 +1121,7 @@ export function buildApi({
   // Each working day: the summary of the anomalies to the direction, and a
   // reminder to each person whose task is past its deadline, once a day.
   app.decorate("sweepTasks", async () => {
-    if (!whatsApp.configured || !workingHours(clock())) {
+    if (!whatsApp.configured || !workingHours(clock()) || await stoppedNow()) {
       return { summary: false, reminded: [] };
     }
     const today = clock();
@@ -1137,7 +1142,7 @@ export function buildApi({
   app.decorate("sweepSubscriptions", async () => (sellsSubscriptions ? subscriptions.prepareMonth(isoDay(clock()).slice(0, 7)) : []));
 
   app.decorate("sweepFollowUps", async () => {
-    if (!whatsApp.configured || !workingHours(clock())) {
+    if (!whatsApp.configured || !workingHours(clock()) || await stoppedNow()) {
       return [];
     }
     const pipeline = quotePipeline(await hkidsDocuments.listIssued(), await followUps.state(), { today: clock(), days: followUps.days });
@@ -1150,7 +1155,7 @@ export function buildApi({
   // turned on and due today is composed once for its period, kept for the
   // cockpit and sent to the direction on WhatsApp when the number is set.
   app.decorate("sweepReports", async () => {
-    if (!workingHours(clock())) {
+    if (!workingHours(clock()) || await stoppedNow()) {
       return [];
     }
     const { settings } = await reports.state();
@@ -1203,10 +1208,10 @@ export function buildApi({
   });
 
   // The posts the direction approved go out at their time: checked every
-  // minute while Meta is connected.
+  // minute while Meta is connected. Under the general stop they wait.
   const publishTimer = social.connected
     ? setInterval(() => {
-        social.publishDue().catch((error) => app.log.error(error));
+        stoppedNow().then((stopped) => (stopped ? null : social.publishDue())).catch((error) => app.log.error(error));
       }, 60_000)
     : null;
   publishTimer?.unref();
@@ -3018,6 +3023,31 @@ export function buildApi({
       } catch (error) {
         return sendAgentConfigError(reply, error);
       }
+    });
+
+    // The general stop: everyone signed in reads it (the cockpit shows it to
+    // all), the direction alone turns it on and off, and each change is kept
+    // in the security log.
+    app.get("/api/agents/stop", readRouteOptions(), async (request) => ({
+      ...(typeof agentSettings.stopState === "function" ? await agentSettings.stopState() : { stopped: false, at: null, by: null }),
+      canChange: seesConfidential(request)
+    }));
+
+    app.put("/api/agents/stop", writeRouteOptions(), async (request, reply) => {
+      if (await agentConfigRefused(request, reply)) {
+        return reply;
+      }
+      if (typeof request.body?.stopped !== "boolean") {
+        return reply.code(400).send({ error: "Précisez stopped : true ou false.", details: { code: "AGENT_STOP_REQUIRED" } });
+      }
+      if (typeof agentSettings.setStopped !== "function") {
+        return reply.code(404).send({ error: "Réglage indisponible.", details: { code: "NOT_FOUND" } });
+      }
+      const by = request.principal.userId ?? "direction";
+      const stop = await agentSettings.setStopped(request.body.stopped, { by });
+      await auditSecurityEvent(repository, { type: stop.stopped ? "automations_stopped" : "automations_resumed", actorUserId: request.principal.userId, resourceType: "company", resourceId: companyId, metadata: {} });
+      await teamFeed.log({ agent: "director", kind: "equipe", text: stop.stopped ? "Arrêt général : plus rien ne part tout seul, et chaque action des agents attend la validation de la direction." : "Reprise : les règles, rappels, rapports et publications repartent.", by });
+      return { ...stop, canChange: true };
     });
 
     // Turn an agent on or off, within the company's template and plan.

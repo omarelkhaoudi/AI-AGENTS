@@ -483,6 +483,8 @@ function showSession({ user, demo, portalUrl, rights, language }) {
   refreshOnboarding();
   // The names and colours the direction gave its agents.
   loadAgentPersonas();
+  // Whether the direction stopped everything: the banner says it to all.
+  loadStopState();
   const name = user?.name ?? "";
   sessionFirstName = /^[\p{L}'-]+$/u.test(name.trim().split(/\s+/)[0] ?? "") ? name.trim().split(/\s+/)[0] : "";
   document.querySelector("#session-name").textContent = name;
@@ -5530,7 +5532,7 @@ function renderTeam() {
   // The company's team first, then the agents its plan can still open.
   const team = teamView.team;
   const isOn = (id) => !team || team.active.includes(id);
-  agentRoster.innerHTML = directorCard() + [...agents.filter((agent) => isOn(agent.id)), ...agents.filter((agent) => !isOn(agent.id))].map((agent) => teamCard(agent)).join("");
+  agentRoster.innerHTML = stopCard() + directorCard() + [...agents.filter((agent) => isOn(agent.id)), ...agents.filter((agent) => !isOn(agent.id))].map((agent) => teamCard(agent)).join("");
   renderTeamPlan();
   const feed = teamView.data?.activity ?? [];
   teamFeed.innerHTML = feed.length > 0
@@ -5607,6 +5609,93 @@ function directorCard() {
       </details>
     </article>
   `;
+}
+
+// The direction's general stop (/api/agents/stop): a banner for everyone
+// while it is on, and its button for the direction, here and in Équipe IA.
+let stopState = { stopped: false, at: null, canChange: false };
+
+async function loadStopState() {
+  try {
+    const response = await fetch("/api/agents/stop", { headers: await authHeaders() });
+    if (!response.ok) {
+      return;
+    }
+    stopState = await response.json();
+  } catch {
+    return;
+  }
+  showStopState();
+}
+
+function showStopState() {
+  const banner = document.querySelector("#stop-banner");
+  if (banner) {
+    banner.hidden = stopState.stopped !== true;
+    banner.querySelector("[data-stop-since]").textContent = stopSince();
+    const resume = banner.querySelector("[data-stop-toggle]");
+    resume.hidden = stopState.canChange !== true;
+    resume.disabled = false;
+  }
+  const card = document.querySelector("#stop-card");
+  if (card) {
+    card.outerHTML = stopCard();
+  }
+}
+
+// « Arrêté aujourd'hui 16:37. » or « Arrêté le 12/12 10:00. »
+function stopSince() {
+  if (!stopState.at) {
+    return "";
+  }
+  const stamp = formatStamp(stopState.at);
+  return stamp.startsWith("aujourd'hui") ? `Arrêté ${stamp}. ` : `Arrêté le ${stamp}. `;
+}
+
+function stopCard() {
+  if (teamView.config.size === 0) {
+    return "";
+  }
+  const on = stopState.stopped === true;
+  return `
+    <article id="stop-card" class="team-card team-stop${on ? " is-stopped" : ""}">
+      <header>
+        <div class="min-w-0 flex-1 basis-64">
+          <h3>${on ? "Arrêt général en cours" : "Arrêt général"}</h3>
+          <p>${on
+            ? `${escapeHtml(stopSince())}Plus rien ne part tout seul, et les actions des agents attendent votre validation, plus haut. Les actions déjà programmées partiront à la reprise.`
+            : "Un clic arrête tout ce qui part seul : règles, rappels, rapports et publications. Les agents ne font plus rien sans votre validation. Les conversations continuent."}</p>
+        </div>
+        <button type="button" class="${on ? "" : "danger"}" data-stop-toggle="${on ? "resume" : "stop"}">${on ? "Reprendre" : "Tout arrêter"}</button>
+      </header>
+    </article>
+  `;
+}
+
+async function setStop(stopped, button) {
+  button.disabled = true;
+  try {
+    stopState = await companyRequest("PUT", "/api/agents/stop", { stopped });
+    showStopState();
+    showToast(stopped ? "Tout est arrêté : plus rien ne part tout seul." : "C'est reparti : les automatismes reprennent.");
+    // The team's feed says it too, when it is on screen.
+    if (document.querySelector('[data-view-panel="team"]')?.hidden === false) {
+      refreshTeam();
+    }
+  } catch (error) {
+    showToast(error.message, "warn");
+    button.disabled = false;
+  }
+}
+
+// The button of the banner, and the one of the card in Équipe IA.
+for (const place of [document.querySelector("#stop-banner"), agentRoster]) {
+  place?.addEventListener?.("click", (event) => {
+    const toggle = event.target.closest?.("[data-stop-toggle]");
+    if (toggle && !toggle.disabled) {
+      setStop(toggle.dataset.stopToggle === "stop", toggle);
+    }
+  });
 }
 
 async function saveDirectorFace(form) {

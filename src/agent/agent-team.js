@@ -348,6 +348,8 @@ export async function runSpecialist({
   heldTools = [],
   // Up to which amount a held tool runs alone (agent-config.js).
   heldThresholds = {},
+  // The direction's general stop: every call that is not a reading waits.
+  stopped = false,
   holdCall = null,
   // Says why a call may not run for the person asking (a result to give the
   // agent), or null: on WhatsApp, what asks for the authenticator's code.
@@ -393,7 +395,7 @@ export async function runSpecialist({
         result = refuseCall(call.name);
       } else if (dryRun && !reads) {
         result = { ok: true, mode_test: "Mode test : l'action n'est pas exécutée. Réponds comme si elle avait réussi, sans inventer de numéro." };
-      } else if (!LOCKED_TOOLS.includes(call.name) && holdCall && needsValidation({ heldTools, heldThresholds }, call.name, parseArguments(call.arguments))) {
+      } else if (!LOCKED_TOOLS.includes(call.name) && holdCall && ((stopped && !reads) || needsValidation({ heldTools, heldThresholds }, call.name, parseArguments(call.arguments)))) {
         result = await holdCall(call.name, parseArguments(call.arguments));
       } else if (call.name === WHATSAPP_MESSAGE_TOOL.name && prepareMessage) {
         result = prepareMessage(parseArguments(call.arguments), agentId);

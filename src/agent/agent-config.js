@@ -226,6 +226,22 @@ function createAgentConfig({ book, texts, vectors = null, clock, agents, templat
       });
     },
 
+    // The direction's general stop (cahier des charges WhatsApp, section 12:
+    // « bouton d'arrêt des automatisations »). While it is on, nothing leaves
+    // on its own (rules, reminders, reports, posts) and every action of the
+    // agents waits for the direction's validation; it holds until lifted.
+    async stopState() {
+      const stop = (await book.load()).stop;
+      return { stopped: stop?.stopped === true, at: stop?.at ?? null, by: stop?.by ?? null };
+    },
+
+    async setStopped(stopped, { by = "direction" } = {}) {
+      return book.change((state) => {
+        state.stop = { stopped: stopped === true, at: clock().toISOString(), by };
+        return { ...state.stop };
+      });
+    },
+
     // What Le Gérant is told of the names: the direction may ask for an agent
     // by the name it gave it.
     async namesNote(labels = {}) {

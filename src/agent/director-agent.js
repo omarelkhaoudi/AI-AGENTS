@@ -1529,7 +1529,9 @@ async function heldForDirection(tool, args, context) {
   }
   const carrier = SPECIALIST_IDS.find((id) => agentToolParams(id, context).extraTools.some((entry) => entry.tool.name === tool)) ?? null;
   const settings = carrier ? await agentConfig.settings(carrier) : { heldTools: defaultHeldTools(), heldThresholds: {} };
-  if (!needsValidation(settings, tool, args)) {
+  // Under the general stop, every action waits, whatever its setting.
+  const stopped = typeof agentConfig.stopState === "function" && (await agentConfig.stopState()).stopped;
+  if (!stopped && !needsValidation(settings, tool, args)) {
     return null;
   }
   const action = await agentConfig.holdAction(carrier ?? "director", { tool, args, mission: "Demandé au Gérant", by: context.userId ?? "director" });
@@ -2796,6 +2798,7 @@ async function runAgent(agentId, mission, context) {
     forbiddenTools: personForbids(settings?.forbiddenTools ?? [], context.rights),
     heldTools: settings?.heldTools ?? [],
     heldThresholds: settings?.heldThresholds ?? {},
+    stopped: typeof agentConfig?.stopState === "function" && (await agentConfig.stopState()).stopped,
     refuseCall: (name) => codeRequired(context, name),
     holdCall: agentConfig ? async (tool, args) => {
       const action = await agentConfig.holdAction(agentId, { tool, args, mission, by: context.userId ?? "director" });

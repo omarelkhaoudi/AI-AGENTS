@@ -281,6 +281,12 @@
           <strong>Cockpit en lecture seule.</strong> L'abonnement est suspendu : vous consultez et exportez tout, mais rien ne peut être modifié. Contactez votre fournisseur pour le réactiver.
         </p>
 
+        <!-- The direction's general stop: shown to everyone while it is on. -->
+        <div id="stop-banner" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-2xl border border-warn/40 bg-warn-soft px-4 py-3 text-sm" role="status" hidden>
+          <p class="min-w-0 flex-1 basis-72 text-ink"><strong>Arrêt général.</strong> <span data-stop-since></span>Plus rien ne part tout seul : règles, rappels, rapports et publications attendent, et chaque action des agents attend la validation de la direction.</p>
+          <button type="button" class="secondary" data-stop-toggle="resume" hidden>Reprendre</button>
+        </div>
+
         <!-- The public demonstration: an invented company, open to anyone, read only. -->
         <div id="demo-banner" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-2xl border border-brand/25 bg-brand-soft px-4 py-3 text-sm" role="status" hidden>
           <p class="min-w-0 flex-1 basis-72 text-ink"><strong>Démonstration.</strong> Vous visitez le cockpit d'une société fictive : explorez librement, rien de ce que vous faites n'est enregistré.<span class="mt-1 block text-[13px] text-muted">Société, clients, fournisseurs et montants fictifs : toute ressemblance avec une entreprise ou une personne existante serait fortuite.</span></p>

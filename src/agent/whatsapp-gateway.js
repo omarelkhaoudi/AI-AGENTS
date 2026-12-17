@@ -185,7 +185,7 @@ function firstName(name) {
 // gets nothing.
 // clients: the clients' sheets (client-book.js); an unknown number that writes
 // gets its prospect sheet.
-export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, workshop = null, recordFollowUp = null, tasks = null, transcriber = null, documents = null, secondFactor = null, identity = null, clients = null, suspended = false, clock = () => new Date(), log = () => {} }) {
+export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, workshop = null, recordFollowUp = null, tasks = null, transcriber = null, documents = null, secondFactor = null, identity = null, clients = null, suspended = false, halted = async () => false, clock = () => new Date(), log = () => {} }) {
   const wrongCodes = new Map();
   // One number's messages are handled in the order they came.
   const lanes = new Map();
@@ -762,7 +762,11 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     if (!recorded || suspended) {
       return;
     }
-    await deliverHeld(message.from).catch(log);
+    // Under the direction's general stop, the messages kept for the 24-hour
+    // window stay kept: nothing leaves on its own.
+    if (!(await halted())) {
+      await deliverHeld(message.from).catch(log);
+    }
     if (workshop && message.type === "document" && isCncFileName(message.media?.filename) && (owner || team || drafter?.orders.length > 0)) {
       await fromDrafting(message, { name: owner ? "La direction" : team?.member.name ?? drafter.name, orders: drafter?.orders ?? null });
     } else if (owner && message.type === "audio") {

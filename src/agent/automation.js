@@ -14,7 +14,9 @@ import { DATA_DIR, createFileJsonBook, createMemoryJsonBook } from "./json-book.
 // never issues a document, never pays, never writes to a client.
 //
 // The book (data/automatisations.json) keeps the rules, the actions waiting
-// for their day, and what ran.
+// for their day, and what ran. Under the direction's general stop (halted),
+// no rule starts — each one an event would have started says so in what ran —
+// and the actions waiting for their day stay waiting until it is lifted.
 
 export const DEFAULT_AUTOMATION_PATH = join(DATA_DIR, "automatisations.json");
 const MAX_RUNS = 500;
@@ -69,7 +71,7 @@ export function createFileAutomationBook({ path = DEFAULT_AUTOMATION_PATH } = {}
 
 // executors: { informer({agent, text, rule}), mission({agent, text, rule}),
 // direction({text, rule}), task({agent, text, dueDays, rule}) }, each async.
-export function createAutomation({ book = createMemoryAutomationBook(), executors = {}, agents = [], clock = () => new Date(), log = () => {} } = {}) {
+export function createAutomation({ book = createMemoryAutomationBook(), executors = {}, agents = [], clock = () => new Date(), log = () => {}, halted = async () => false } = {}) {
   const known = (agent) => agents.length === 0 || agents.includes(agent);
 
   function cleanRule(input) {
@@ -210,6 +212,17 @@ export function createAutomation({ book = createMemoryAutomationBook(), executor
         return { started: 0, done: Promise.resolve([]) };
       }
       const now = clock();
+      if (await halted()) {
+        await book.change((state) => {
+          for (const rule of state.rules.filter((entry) => entry.active && entry.event === event && matches(entry.filters, payload))) {
+            state.runs.push({ id: randomUUID(), at: now.toISOString(), rule: rule.number, ruleName: rule.name, action: "arret", agent: null, text: "Arrêt général : la règle ne s'est pas déclenchée.", ok: false, detail: "" });
+          }
+          if (state.runs.length > MAX_RUNS) {
+            state.runs.splice(0, state.runs.length - MAX_RUNS);
+          }
+        });
+        return { started: 0, done: Promise.resolve([]) };
+      }
       const day = now.toISOString().slice(0, 10);
       const due = await book.change((state) => {
         const started = [];
@@ -245,6 +258,9 @@ export function createAutomation({ book = createMemoryAutomationBook(), executor
 
     // The actions whose day has come; called by the server's timer.
     async tick(now = clock()) {
+      if (await halted()) {
+        return 0;
+      }
       const due = await book.change((state) => {
         const ready = state.queue.filter((entry) => Date.parse(entry.dueAt) <= now.getTime());
         state.queue = state.queue.filter((entry) => Date.parse(entry.dueAt) > now.getTime());

@@ -14,7 +14,7 @@ import { createSiteService } from "./site.js";
 import { createAudienceService } from "./audience.js";
 import { createPublicPages, etagOf, notModified } from "./public-pages.js";
 import { LEGAL_PAGES } from "./legal-texts.js";
-import { readAgentPhoto } from "../agent/agent-photos.js";
+import { sendAgentMedia } from "../agent/agent-photos.js";
 import { SITE_LANGUAGES } from "./languages/index.js";
 import { signPortalNotice, signPortalTicket } from "../security/portal-token.js";
 
@@ -247,14 +247,8 @@ export function buildPlatform({
       return reply.code(206).header("Content-Range", `bytes ${start}-${end}/${size}`).send(content.subarray(start, end + 1));
     });
 
-    // The agents' photos (src/frontend/visages), by their file name only.
-    app.get("/visages/:file", async (request, reply) => {
-      const photo = await readAgentPhoto(request.params.file);
-      if (!photo) {
-        return reply.code(404).send({ error: "Introuvable.", details: { code: "NOT_FOUND" } });
-      }
-      return reply.header("Cache-Control", "public, max-age=31536000, immutable").type(photo.type).send(photo.bytes);
-    });
+    // The agents' photos and clips (src/frontend/visages), by their name only.
+    app.get("/visages/:file", async (request, reply) => sendAgentMedia(request, reply, request.params.file));
 
     for (const [path, page] of Object.entries(PAGES)) {
       app.get(path, async (request, reply) => send(request, reply, { type: page.type, cache: page.cache, content: await readFile(join(page.dir ?? FRONTEND_DIR, page.file)) }));

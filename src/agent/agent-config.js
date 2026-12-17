@@ -64,7 +64,7 @@ export const AGENT_TONES = Object.freeze({
 // colours. The agent stays what it is — its job, its id, its tools — and stays
 // an AI agent whatever it is called. Without a name it keeps its job's.
 export const MAX_AGENT_NAME_CHARS = 24;
-export const AGENT_COLORS = Object.freeze(["#1f4fff", "#2c6e9b", "#2f8a87", "#3f7d4e", "#6b6f2a", "#b8641e", "#c2852b", "#a64b6b", "#7a5ba6", "#4f5d75"]);
+export const AGENT_COLORS = Object.freeze(["#0d7a58", "#2c6e9b", "#2f8a87", "#3f7d4e", "#6b6f2a", "#b8641e", "#c2852b", "#a64b6b", "#7a5ba6", "#4f5d75"]);
 // The drawn avatars the direction may give an agent: the cockpit draws them
 // (src/frontend/avatars.js); without one the agent wears the face of its job.
 // « initiales » keeps its letters.

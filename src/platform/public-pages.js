@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SITE_LANGUAGES, scriptDictionary, siteLanguage, translateHtml } from "./languages/index.js";
-import { agentPhotos } from "../agent/agent-photos.js";
+import { agentMedia } from "../agent/agent-photos.js";
 import { avatarSvg, faceOf } from "../frontend/avatars.js";
 import { IDENTITY_LABELS, LEGAL_PAGES, NOTICE, PRIVACY } from "./legal-texts.js";
 
@@ -46,13 +46,25 @@ export function createPublicPages({ baseUrl, site }) {
     if (template) return template;
     // A photo when one was given (src/frontend/visages), else the face drawn
     // in the cockpit; Le Gérant wears the logo until his photo comes.
-    const photos = await agentPhotos();
-    const photo = (agent, size, cls = "") => `<img${cls ? ` class="${cls}"` : ""} src="${photos[agent].address}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async">`;
+    const media = await agentMedia();
+    const of = (agent) => media[agent] ?? {};
+    // A loop plays muted, on its own, and stops for those who ask for less motion (portail.js).
+    const face = (agent, size, cls = "") => {
+      const { loop, photo } = of(agent);
+      const klass = cls ? ` class="${cls}"` : "";
+      if (loop) {
+        return `<video${klass} data-loop src="${loop}"${photo ? ` poster="${photo}"` : ""} width="${size}" height="${size}" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>`;
+      }
+      return photo ? `<img${klass} src="${photo}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async">` : null;
+    };
+    const talk = (agent, label) => (of(agent).talk ? `<button type="button" class="agent-talk" data-talk="${of(agent).talk}"><svg class="i" aria-hidden="true"><use href="#p-play"/></svg>${label}</button>` : "");
     template = (await readFile(TEMPLATE, "utf8")).replace(/\r\n/g, "\n")
-      .replace(/<!-- face ([a-z_]+) -->/g, (_, agent) => (photos[agent] ? photo(agent, 72) : avatarSvg(faceOf(agent))))
-      .replace(/<!-- photo director ([a-z-]+) (\d+) -->/g, (_, kind, size) => (photos.director
-        ? photo("director", size, kind === "preview-face" ? "preview-face is-photo" : "")
-        : `<img${kind === "preview-face" ? ' class="preview-face"' : ""} src="/logo.svg?v=2" alt="" width="${size}" height="${size}">`));
+      .replace(/<!-- face ([a-z_]+) -->/g, (_, agent) => face(agent, 72) ?? avatarSvg(faceOf(agent)))
+      .replace(/<!-- photo director ([a-z-]+) (\d+) -->/g, (_, kind, size) => face("director", size, kind === "preview-face" ? "preview-face is-photo" : "")
+        ?? `<img${kind === "preview-face" ? ' class="preview-face"' : ""} src="/logo.svg?v=3" alt="" width="${size}" height="${size}">`)
+      .replace(/<!-- talk ([a-z_]+) -->/g, (_, agent) => talk(agent, "L'écouter se présenter"))
+      .replace("<!-- character director -->", () => (of("director").loop || of("director").photo ? `<div class="hero-character">${face("director", 320)}</div>` : ""))
+      .replace("<!-- welcome director -->", () => (of("director").welcome ? `<button type="button" class="button big quiet" data-talk="${of("director").welcome}"><svg class="i" aria-hidden="true"><use href="#p-play"/></svg>Écouter Le Gérant</button>` : ""));
     return template;
   };
 

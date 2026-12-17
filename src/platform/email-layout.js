@@ -15,7 +15,7 @@ const INK = "#0b1430";
 const MUTED = "#5c6782";
 const LINE = "#e3e8f1";
 const PAGE = "#f5f7fb";
-const BRAND = "#1f4fff";
+const BRAND = "#0d7a58";
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
 // What the button says, by what the e-mail is for. A kind that is not here

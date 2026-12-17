@@ -1235,7 +1235,7 @@ async function start() {
   // showing the page's own examples.
   if (typeof config?.demoUrl === "string" && /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(config.demoUrl)) {
     for (const link of document.querySelectorAll("[data-demo-link]")) {
-      link.href = config.demoUrl;
+      link.href = config.demoUrl + (link.dataset.demoHash ?? "");
       link.target = "_blank";
       link.rel = "noopener";
     }
@@ -1258,3 +1258,35 @@ async function start() {
 }
 
 start();
+
+// The agents' clips (src/frontend/visages): a click on « L'écouter se
+// présenter » or « Écouter Le Gérant » plays the clip, with its sound, in a
+// player above the page; closing it stops the sound. The silent loops stop
+// for those who ask their system for less motion.
+const talkPlayer = document.querySelector("[data-talk-player]");
+document.addEventListener("click", (event) => {
+  const button = event.target.closest?.("[data-talk]");
+  if (!button || !talkPlayer) {
+    return;
+  }
+  const address = button.dataset.talk;
+  if (!/^\/visages\/[a-z0-9_-]+\.(mp4|webm)\?v=[\w-]+$/.test(address)) {
+    return;
+  }
+  const video = talkPlayer.querySelector("video");
+  video.src = address;
+  talkPlayer.showModal();
+  video.play().catch(() => {});
+});
+talkPlayer?.addEventListener("close", () => {
+  const video = talkPlayer.querySelector("video");
+  video.pause();
+  video.removeAttribute("src");
+  video.load();
+});
+if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+  for (const loop of document.querySelectorAll("video[data-loop]")) {
+    loop.removeAttribute("autoplay");
+    loop.pause();
+  }
+}

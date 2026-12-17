@@ -73,100 +73,100 @@
 
 :root {
   color-scheme: light;
-  --bg: #f5f7fb;
-  --bg-glow: rgba(31, 79, 255, 0.06);
-  --bg-glow-2: rgba(125, 157, 255, 0.1);
-  --surface: #ffffff;
-  --surface-2: #f8fafd;
-  --surface-3: #edf1f7;
-  --ink: #0b1430;
-  --ink-2: #26304d;
-  --muted: #5c6782;
-  --line: #e3e8f1;
-  --line-strong: #cfd7e5;
-  --brand: #1f4fff;
-  --brand-2: #163fd6;
-  --brand-soft: #e6ecff;
+  --bg: #faf7f0;
+  --bg-glow: rgba(13, 122, 88, 0.06);
+  --bg-glow-2: rgba(214, 196, 160, 0.14);
+  --surface: #fffdf8;
+  --surface-2: #f7f2e8;
+  --surface-3: #efe7d6;
+  --ink: #12241c;
+  --ink-2: #2b3d34;
+  --muted: #5f6e66;
+  --line: #e9e1d0;
+  --line-strong: #d9cdb5;
+  --brand: #0d7a58;
+  --brand-2: #0a6347;
+  --brand-soft: #e0f0e7;
   --brand-ink: #ffffff;
-  --sage: #92a2c6;
-  --sand: #b5bed2;
+  --sage: #93ab9e;
+  --sand: #c9b99a;
   --accent: #e8703a;
-  --good: #0f7b58;
-  --good-soft: #def3ea;
+  --good: #2f7a3a;
+  --good-soft: #e3f1df;
   --warn: #946200;
   --warn-soft: #fbefd3;
   --danger: #bd3a2c;
   --danger-soft: #fce7e3;
-  --info: #1d5fa3;
-  --info-soft: #e2eefa;
-  --sidebar: #0a1230;
-  --sidebar-2: #060b20;
-  --sidebar-ink: #f1f4fb;
-  --sidebar-muted: #8d99bb;
+  --info: #1f6b7a;
+  --info-soft: #e0eff1;
+  --sidebar: #0c2a21;
+  --sidebar-2: #071b15;
+  --sidebar-ink: #f5f0e5;
+  --sidebar-muted: #a3b7ab;
   --sidebar-line: rgb(255 255 255 / 0.08);
   --sidebar-hover: rgb(255 255 255 / 0.06);
   --sidebar-active: rgb(255 255 255 / 0.1);
-  --sidebar-accent: #7d9dff;
-  --ring: rgba(31, 79, 255, 0.22);
+  --sidebar-accent: #5fd3a6;
+  --ring: rgba(13, 122, 88, 0.22);
   /* The charts' colours (charts.js): two series told apart by colour-blind
      readers too, and one hue in eight steps for what comes in an order. Both
      sets were checked by computation against the surface of their theme. */
-  --viz-1: #1f4fff;
+  --viz-1: #0d7a58;
   --viz-2: #e8703a;
-  --viz-ramp-1: #8caffe;
-  --viz-ramp-2: #7299f4;
-  --viz-ramp-3: #5f85dd;
-  --viz-ramp-4: #4d71c8;
-  --viz-ramp-5: #3b5eb2;
-  --viz-ramp-6: #2a4a9d;
-  --viz-ramp-7: #1a3788;
-  --viz-ramp-8: #0b2474;
-  --shadow-rgb: 11 20 48;
-  --overlay: rgb(6 11 32 / 0.55);
+  --viz-ramp-1: #8fd6b4;
+  --viz-ramp-2: #6fc59f;
+  --viz-ramp-3: #52b28a;
+  --viz-ramp-4: #3a9e76;
+  --viz-ramp-5: #278a64;
+  --viz-ramp-6: #187553;
+  --viz-ramp-7: #0d6044;
+  --viz-ramp-8: #064b35;
+  --shadow-rgb: 18 36 28;
+  --overlay: rgb(5 18 13 / 0.55);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #070b18;
-    --bg-glow: rgba(123, 156, 255, 0.06);
-    --bg-glow-2: rgba(157, 181, 255, 0.03);
-    --surface: #0e1426;
-    --surface-2: #121a30;
-    --surface-3: #1a2340;
-    --ink: #edf1fb;
-    --ink-2: #c5cde0;
-    --muted: #8a95b2;
-    --line: #1e2742;
-    --line-strong: #2c3759;
-    --brand: #7b9cff;
-    --brand-2: #9db5ff;
-    --brand-soft: #131f47;
-    --brand-ink: #050b1f;
-    --good: #5ad49b;
-    --good-soft: #10281d;
+    --bg: #07130f;
+    --bg-glow: rgba(79, 209, 160, 0.05);
+    --bg-glow-2: rgba(214, 196, 160, 0.03);
+    --surface: #0d1b16;
+    --surface-2: #11231c;
+    --surface-3: #173026;
+    --ink: #f2eee4;
+    --ink-2: #cfd7cf;
+    --muted: #8da095;
+    --line: #1b3128;
+    --line-strong: #294436;
+    --brand: #4fd1a0;
+    --brand-2: #7ee0ba;
+    --brand-soft: #0f2a20;
+    --brand-ink: #03140e;
+    --good: #7bd88f;
+    --good-soft: #12291a;
     --warn: #ecb656;
     --warn-soft: #2b2210;
     --danger: #f88a76;
     --danger-soft: #321813;
-    --info: #82b9ee;
-    --info-soft: #13222f;
-    --sidebar: #0a1024;
-    --sidebar-2: #060a18;
-    --sidebar-ink: #e9eefb;
-    --sidebar-muted: #7c88a8;
-    --sidebar-accent: #7b9cff;
-    --ring: rgba(123, 156, 255, 0.28);
-    --viz-1: #6792ff;
+    --info: #7cc6d2;
+    --info-soft: #10252a;
+    --sidebar: #09170f;
+    --sidebar-2: #050f0b;
+    --sidebar-ink: #ece8dc;
+    --sidebar-muted: #879d91;
+    --sidebar-accent: #4fd1a0;
+    --ring: rgba(79, 209, 160, 0.28);
+    --viz-1: #2fa878;
     --viz-2: #e1773b;
-    --viz-ramp-1: #264698;
-    --viz-ramp-2: #3759ad;
-    --viz-ramp-3: #496dc3;
-    --viz-ramp-4: #5b81d8;
-    --viz-ramp-5: #6d95ee;
-    --viz-ramp-6: #84aaff;
-    --viz-ramp-7: #a4c0fe;
-    --viz-ramp-8: #c3d6fe;
+    --viz-ramp-1: #10503a;
+    --viz-ramp-2: #186447;
+    --viz-ramp-3: #227855;
+    --viz-ramp-4: #2e8c64;
+    --viz-ramp-5: #3ca174;
+    --viz-ramp-6: #4fb686;
+    --viz-ramp-7: #6fcb9d;
+    --viz-ramp-8: #95ddb8;
     --shadow-rgb: 0 0 0;
     --overlay: rgb(0 0 0 / 0.62);
   }
@@ -174,45 +174,45 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #070b18;
-  --bg-glow: rgba(123, 156, 255, 0.06);
-  --bg-glow-2: rgba(157, 181, 255, 0.03);
-  --surface: #0e1426;
-  --surface-2: #121a30;
-  --surface-3: #1a2340;
-  --ink: #edf1fb;
-  --ink-2: #c5cde0;
-  --muted: #8a95b2;
-  --line: #1e2742;
-  --line-strong: #2c3759;
-  --brand: #7b9cff;
-  --brand-2: #9db5ff;
-  --brand-soft: #131f47;
-  --brand-ink: #050b1f;
-  --good: #5ad49b;
-  --good-soft: #10281d;
+  --bg: #07130f;
+  --bg-glow: rgba(79, 209, 160, 0.05);
+  --bg-glow-2: rgba(214, 196, 160, 0.03);
+  --surface: #0d1b16;
+  --surface-2: #11231c;
+  --surface-3: #173026;
+  --ink: #f2eee4;
+  --ink-2: #cfd7cf;
+  --muted: #8da095;
+  --line: #1b3128;
+  --line-strong: #294436;
+  --brand: #4fd1a0;
+  --brand-2: #7ee0ba;
+  --brand-soft: #0f2a20;
+  --brand-ink: #03140e;
+  --good: #7bd88f;
+  --good-soft: #12291a;
   --warn: #ecb656;
   --warn-soft: #2b2210;
   --danger: #f88a76;
   --danger-soft: #321813;
-  --info: #82b9ee;
-  --info-soft: #13222f;
-  --sidebar: #0a1024;
-  --sidebar-2: #060a18;
-  --sidebar-ink: #e9eefb;
-  --sidebar-muted: #7c88a8;
-  --sidebar-accent: #7b9cff;
-  --ring: rgba(123, 156, 255, 0.28);
-  --viz-1: #6792ff;
+  --info: #7cc6d2;
+  --info-soft: #10252a;
+  --sidebar: #09170f;
+  --sidebar-2: #050f0b;
+  --sidebar-ink: #ece8dc;
+  --sidebar-muted: #879d91;
+  --sidebar-accent: #4fd1a0;
+  --ring: rgba(79, 209, 160, 0.28);
+  --viz-1: #2fa878;
   --viz-2: #e1773b;
-  --viz-ramp-1: #264698;
-  --viz-ramp-2: #3759ad;
-  --viz-ramp-3: #496dc3;
-  --viz-ramp-4: #5b81d8;
-  --viz-ramp-5: #6d95ee;
-  --viz-ramp-6: #84aaff;
-  --viz-ramp-7: #a4c0fe;
-  --viz-ramp-8: #c3d6fe;
+  --viz-ramp-1: #10503a;
+  --viz-ramp-2: #186447;
+  --viz-ramp-3: #227855;
+  --viz-ramp-4: #2e8c64;
+  --viz-ramp-5: #3ca174;
+  --viz-ramp-6: #4fb686;
+  --viz-ramp-7: #6fcb9d;
+  --viz-ramp-8: #95ddb8;
   --shadow-rgb: 0 0 0;
   --overlay: rgb(0 0 0 / 0.62);
 }
@@ -568,7 +568,7 @@
 
   .brand-mark {
     @apply grid size-9 shrink-0 place-items-center rounded-xl text-[16px] font-bold text-white;
-    background: linear-gradient(135deg, #4a78ff, #163fd6);
+    background: linear-gradient(135deg, #1f9a6e, #0a6347);
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 6px 14px -6px rgb(0 0 0 / 0.55);
   }
 
@@ -655,7 +655,7 @@
       @apply gap-4 overflow-y-auto rounded-none border-0 px-3 pt-4 pb-3 shadow-none [scrollbar-width:none];
       border-right: 1px solid var(--sidebar-line);
       background:
-        radial-gradient(130% 55% at 0% 0%, rgb(125 157 255 / 0.14), transparent 62%),
+        radial-gradient(130% 55% at 0% 0%, rgb(110 215 170 / 0.14), transparent 62%),
         linear-gradient(180deg, var(--sidebar), var(--sidebar-2));
       backdrop-filter: none;
       color: var(--sidebar-ink);
@@ -799,7 +799,7 @@
 
   .topbar-mark {
     @apply grid size-9 shrink-0 place-items-center rounded-xl text-[16px] font-bold text-white;
-    background: linear-gradient(135deg, #4a78ff, #163fd6);
+    background: linear-gradient(135deg, #1f9a6e, #0a6347);
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28);
   }
 
@@ -834,7 +834,7 @@
 
   .session-avatar {
     @apply grid size-8 place-items-center rounded-full text-[12px] font-semibold tracking-[0.02em] text-white;
-    background: linear-gradient(135deg, #4a78ff, #163fd6);
+    background: linear-gradient(135deg, #1f9a6e, #0a6347);
   }
 
   .session-name {
@@ -993,9 +993,9 @@
   .login-hero {
     @apply relative isolate m-3 flex flex-col justify-between overflow-hidden rounded-3xl p-10 text-white lg:p-14;
     background:
-      radial-gradient(90% 60% at 100% 0%, rgb(125 157 255 / 0.26), transparent 60%),
-      radial-gradient(70% 50% at 0% 100%, rgb(31 79 255 / 0.3), transparent 60%),
-      linear-gradient(160deg, #16255c, #060b20);
+      radial-gradient(90% 60% at 100% 0%, rgb(110 215 170 / 0.26), transparent 60%),
+      radial-gradient(70% 50% at 0% 100%, rgb(13 122 88 / 0.3), transparent 60%),
+      linear-gradient(160deg, #0e3a2c, #050f0b);
   }
 
   /* A faint grid behind the promise, fading towards the bottom. */
@@ -1020,7 +1020,7 @@
   }
 
   .login-hero-points .i {
-    @apply size-9 rounded-xl p-2 text-[#bfd1fe];
+    @apply size-9 rounded-xl p-2 text-[#bfe9d5];
     border: 1px solid rgb(255 255 255 / 0.1);
     background: rgb(255 255 255 / 0.07);
   }
@@ -1256,8 +1256,8 @@
     @apply border-transparent text-white hover:border-transparent;
     background:
       radial-gradient(120% 90% at 100% 0%, rgb(255 255 255 / 0.16), transparent 60%),
-      linear-gradient(150deg, #2a5bff, #1436c2);
-    box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / 0.12), 0 10px 22px -14px #1436c2;
+      linear-gradient(150deg, #14875f, #085a40);
+    box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / 0.12), 0 10px 22px -14px #085a40;
   }
 
   .overview-tile[data-goto="cash"]:is([data-tone="danger"]) {
@@ -1623,12 +1623,12 @@
      corner elsewhere. */
   .gerant-fab {
     @apply fixed right-3 bottom-[calc(88px+env(safe-area-inset-bottom))] z-[35] size-[52px] min-h-0 gap-2 rounded-full border-0 p-0 text-[13.5px] font-semibold text-white md:right-6 md:bottom-6 md:h-12 md:w-auto md:pr-4 md:pl-1.5;
-    background: linear-gradient(140deg, #2a5bff, #1436c2);
-    box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / 0.2), 0 12px 28px -10px #1436c2;
+    background: linear-gradient(140deg, #14875f, #085a40);
+    box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / 0.2), 0 12px 28px -10px #085a40;
   }
 
   .gerant-fab:hover {
-    background: linear-gradient(140deg, #3b69ff, #1a3fd0);
+    background: linear-gradient(140deg, #17906a, #0b6a4c);
     transform: translateY(-1px);
   }
 
@@ -2315,7 +2315,7 @@
 
   /* Le Gérant leads the team: it wears the cockpit's own mark. */
   .avatar[data-avatar="director"] {
-    background: linear-gradient(140deg, #4a78ff, #163fd6);
+    background: linear-gradient(140deg, #1f9a6e, #0a6347);
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), 0 1px 2px rgb(var(--shadow-rgb) / 0.18);
     color: #fff;
   }
@@ -3252,7 +3252,7 @@
   }
 
   .avatar-eye {
-    fill: color-mix(in srgb, var(--c) 45%, #9fe8ff);
+    fill: color-mix(in srgb, var(--c) 45%, #b9f0d6);
   }
 
   .agent-avatars {
@@ -4997,7 +4997,7 @@
     @apply border-transparent text-white;
     background:
       radial-gradient(120% 140% at 100% 0%, rgb(255 255 255 / 0.14), transparent 55%),
-      linear-gradient(145deg, #2253f0, #112ea8);
+      linear-gradient(145deg, #0f7d59, #08523b);
     box-shadow: var(--shadow-brand);
   }
 

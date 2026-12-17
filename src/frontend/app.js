@@ -65,7 +65,7 @@ const FIGURE_ICONS = Object.freeze({
 // The team, in the order of CDC section 15. Each agent has initials and a hue
 // of its own, so it is recognised in every list without reading its name.
 const AGENT_ROSTER = Object.freeze([
-  { id: "director", initials: "Gé", color: "#1f4fff", role: "Orchestre l'équipe et consolide le point du jour." },
+  { id: "director", initials: "Gé", color: "#0d7a58", role: "Orchestre l'équipe et consolide le point du jour." },
   { id: "commercial", initials: "Co", color: "#2c6e9b", role: "Devis, relances clients et pipeline commercial." },
   { id: "finance", initials: "Fi", color: "#3f7d4e", role: "Encaissements, créances, factures et échéances." },
   { id: "production", initials: "Pr", color: "#b8641e", role: "Planning atelier, avancement et retards." },

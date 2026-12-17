@@ -4,10 +4,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
-    <meta name="theme-color" content="#0a1230" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#070b18" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#0c2a21" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#07130f" media="(prefers-color-scheme: dark)">
     <!-- head -->
-    <link rel="icon" href="/logo.svg?v=2" type="image/svg+xml">
+    <link rel="icon" href="/logo.svg?v=3" type="image/svg+xml">
     <link rel="stylesheet" href="/portail.css">
     <script src="/entree.js"></script>
     <!-- script -->
@@ -33,6 +33,8 @@
       <symbol id="p-factory" viewBox="0 0 24 24"><path d="M12 16h.01" /><path d="M16 16h.01" /><path d="M3 19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5a.5.5 0 0 0-.769-.422l-4.462 2.844A.5.5 0 0 1 15 10.5v-2a.5.5 0 0 0-.769-.422L9.77 10.922A.5.5 0 0 1 9 10.5V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2z" /><path d="M8 16h.01" /></symbol>
       <symbol id="p-wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" /></symbol>
       <symbol id="p-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+      <symbol id="p-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><path d="M12 19v3" /></symbol>
+      <symbol id="p-play" viewBox="0 0 24 24"><path d="M6 4.5v15a1 1 0 0 0 1.5.86l12.4-7.5a1 1 0 0 0 0-1.72L7.5 3.64A1 1 0 0 0 6 4.5Z" /></symbol>
       <symbol id="p-message" viewBox="0 0 24 24"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" /></symbol>
       <symbol id="p-forward" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></symbol>
     </svg>
@@ -41,7 +43,7 @@
       <!-- Beside the sign-in pages on a wide screen: what the portal is for. -->
       <aside class="hero" aria-label="Présentation">
         <a class="hero-brand" href="#/bienvenue">
-          <img class="brand-mark" src="/logo.svg?v=2" alt="" width="32" height="32">
+          <img class="brand-mark" src="/logo.svg?v=3" alt="" width="32" height="32">
           <span data-platform-name>Le Gérant</span>
         </a>
         <div>
@@ -58,7 +60,7 @@
       <!-- Above the public page: the platform, its sections, the way in. -->
       <header class="pubbar">
         <a class="brand" href="#/bienvenue">
-          <img class="brand-mark" src="/logo.svg?v=2" alt="" width="32" height="32">
+          <img class="brand-mark" src="/logo.svg?v=3" alt="" width="32" height="32">
           <span class="brand-name" data-platform-name>Le Gérant</span>
         </a>
         <nav class="pubnav" aria-label="Sections de la page">
@@ -78,7 +80,7 @@
       <!-- Above the signed-in pages: the platform, the person, the way out. -->
       <header class="topbar">
         <a class="brand" href="#/accueil">
-          <img class="brand-mark" src="/logo.svg?v=2" alt="" width="32" height="32">
+          <img class="brand-mark" src="/logo.svg?v=3" alt="" width="32" height="32">
           <span class="brand-name" data-platform-name>Le Gérant</span>
         </a>
         <!-- languages -->
@@ -94,7 +96,7 @@
 
       <main class="shell">
         <a class="brand brand-solo" href="#/bienvenue">
-          <img class="brand-mark" src="/logo.svg?v=2" alt="" width="32" height="32">
+          <img class="brand-mark" src="/logo.svg?v=3" alt="" width="32" height="32">
           <span class="brand-name" data-platform-name>Le Gérant</span>
         </a>
 
@@ -107,15 +109,20 @@
               <div>
                 <p class="eyebrow">Le Gérant · Votre équipe, votre bras droit</p>
                 <h1>Votre entreprise. Votre équipe IA. Votre liberté.</h1>
-                <p class="land-lead">Pilotez votre entreprise avec une équipe intelligente qui travaille à vos côtés, organise vos opérations, surveille vos finances et vous aide à prendre les bonnes décisions.</p>
+                <p class="land-lead">Une équipe intelligente à vos côtés : elle organise, surveille vos chiffres et vous aide à décider.</p>
                 <div class="land-actions">
                   <a class="button big" href="#/inscription" data-guest>Rencontrer mon Gérant<svg class="i" aria-hidden="true"><use href="#p-forward"/></svg></a>
                   <a class="button big" href="#/accueil" data-member hidden>Ouvrir mes entreprises<svg class="i" aria-hidden="true"><use href="#p-forward"/></svg></a>
                   <a class="button big quiet" href="#/bienvenue?voir=copilote" data-demo-link>Voir la démonstration</a>
                 </div>
+                <div class="land-actions land-voice">
+                  <a class="button talk-button" href="#/bienvenue?voir=copilote" data-demo-link data-demo-hash="#director"><svg class="i" aria-hidden="true"><use href="#p-mic"/></svg>Parler à mon Gérant</a>
+                  <!-- welcome director -->
+                </div>
                 <p class="land-note" data-trial-note hidden></p>
               </div>
               <figure class="preview">
+                <!-- character director -->
                 <div class="preview-head">
                   <!-- photo director preview-face 44 -->
                   <div><strong>Le Gérant</strong><span>Avatar IA · votre copilote</span></div>
@@ -132,97 +139,99 @@
             </div>
           </div>
 
+          <dialog class="talk-player" data-talk-player aria-label="Présentation">
+            <video controls playsinline preload="none"></video>
+            <form method="dialog"><button class="button quiet">Fermer</button></form>
+          </dialog>
+
           <!-- 2. The entrepreneur's problem. -->
           <div class="wrap land-section narrow">
             <h2 class="land-title">Et si vous n'aviez plus à tout gérer seul ?</h2>
-            <p class="land-text">Gérer une entreprise, c'est jongler chaque jour entre les clients, les équipes, les commandes, la production, les dépenses, les fournisseurs et les imprévus.</p>
-            <p class="land-text">Les informations sont dispersées, les décisions prennent du temps et les dirigeants se retrouvent souvent submergés par les tâches opérationnelles.</p>
-            <p class="land-text strong">Le Gérant a été conçu pour simplifier cette réalité.</p>
+            <p class="land-text">Clients, équipes, commandes, dépenses, imprévus : Le Gérant les porte avec vous.</p>
           </div>
 
           <!-- 3. The team. -->
           <div class="land-band">
             <div class="wrap land-section" data-section="equipe" tabindex="-1">
               <h2 class="land-title">Une entreprise organisée. Une équipe intelligente. Un seul espace.</h2>
-              <p class="land-sub">Vous restez le décisionnaire. Vos agents vous assistent, analysent, organisent, recommandent et exécutent les actions que vous autorisez.</p>
               <ul class="agents">
                 <li class="lead">
                   <span class="agent-face" aria-hidden="true"><!-- photo director agent-logo 56 --></span>
                   <h3>Le Gérant</h3>
                   <p class="agent-role">Votre copilote stratégique</p>
-                  <p>Il centralise les informations, coordonne les agents, identifie les priorités et vous accompagne dans vos décisions.</p>
                   <ul class="agent-skills">
                     <li>Prépare chaque matin le point du jour : priorités, alertes, décisions</li>
                     <li>Répond à vos questions avec les chiffres de votre entreprise</li>
                     <li>Confie le travail aux agents et rassemble leurs réponses</li>
                     <li>Soumet chaque action sensible à votre accord</li>
                   </ul>
+                  <!-- talk director -->
                 </li>
                 <li>
                   <span class="agent-face" aria-hidden="true"><!-- face commercial --></span>
                   <h3>Agent commercial</h3>
-                  <p>Il accompagne la gestion des prospects, des clients, des devis, des commandes et des relances commerciales.</p>
                   <ul class="agent-skills">
                     <li>Prépare devis, bons de commande et bons de livraison</li>
                     <li>Repère les devis à relancer et rédige la relance</li>
                     <li>Fait le bilan des ventes par produit, canal et client</li>
                     <li>Vérifie si une date de livraison est tenable</li>
                   </ul>
+                  <!-- talk commercial -->
                 </li>
                 <li>
                   <span class="agent-face" aria-hidden="true"><!-- face finance --></span>
                   <h3>Agent financier</h3>
-                  <p>Il suit les encaissements, les dépenses, la trésorerie, les échéances et les indicateurs financiers.</p>
                   <ul class="agent-skills">
                     <li>Tient le journal de caisse avec ses justificatifs</li>
                     <li>Suit ce que doit chaque client et prévoit la trésorerie</li>
                     <li>Prépare factures, avoirs et reçus de paiement</li>
                     <li>Calcule la marge de chaque commande</li>
                   </ul>
+                  <!-- talk finance -->
                 </li>
                 <li>
                   <span class="agent-face" aria-hidden="true"><!-- face production --></span>
                   <h3>Agent de production</h3>
-                  <p>Il organise les commandes, les étapes de fabrication, les délais, les ressources et les priorités opérationnelles.</p>
                   <ul class="agent-skills">
                     <li>Suit chaque commande, étape par étape</li>
                     <li>Estime la charge de l'atelier et annonce les retards</li>
                     <li>Note le temps passé et le contrôle qualité</li>
                     <li>Prépare les fiches techniques et les fichiers de découpe</li>
                   </ul>
+                  <!-- talk production -->
                 </li>
                 <li>
                   <span class="agent-face" aria-hidden="true"><!-- face administration --></span>
                   <h3>Agent administratif</h3>
-                  <p>Il centralise les documents, facilite le suivi administratif et contribue au respect des procédures internes.</p>
                   <ul class="agent-skills">
                     <li>Classe chaque document dans le dossier de son client</li>
                     <li>Retrouve un document par client, numéro ou période</li>
                     <li>Suit les contrats, les échéances et les préavis</li>
                     <li>Prépare les courriers, que vous relisez avant l'envoi</li>
                   </ul>
+                  <!-- talk administration -->
                 </li>
                 <li>
                   <span class="agent-face" aria-hidden="true"><!-- face marketing --></span>
                   <h3>Agent marketing</h3>
-                  <p>Il accompagne la stratégie de communication, la création de contenu, les campagnes et le suivi des actions marketing.</p>
                   <ul class="agent-skills">
                     <li>Propose des actions : offre, cible, canal, calendrier</li>
                     <li>Prépare les publications Facebook et Instagram, publiées après votre accord</li>
                     <li>Lit les statistiques réelles de vos réseaux</li>
                     <li>Mesure les ventes apportées par chaque campagne</li>
                   </ul>
+                  <!-- talk marketing -->
                 </li>
                 <li>
                   <span class="agent-face" aria-hidden="true"><!-- face purchasing --></span>
                   <h3>Agent achats et stock</h3>
-                  <p>Il accompagne le suivi des matières premières, des fournisseurs, des besoins d'approvisionnement et des stocks.</p>
                   <ul class="agent-skills">
                     <li>Tient le stock : entrées, sorties, inventaires et coût moyen</li>
                     <li>Alerte quand une matière passe sous son minimum</li>
                     <li>Calcule les besoins en matières des commandes</li>
                     <li>Prépare les commandes fournisseurs, passées après votre accord</li>
                   </ul>
+                  <!-- talk purchasing -->
                 </li>
               </ul>
             </div>
@@ -231,27 +240,26 @@
           <!-- 3 bis. How the team works, in one picture. -->
           <div class="wrap land-section flow-section">
             <h2 class="land-title">Comment votre équipe IA travaille pour vous</h2>
-            <p class="land-sub">Une demande, une équipe qui s'organise, et vous qui décidez.</p>
             <ol class="flow">
               <li>
                 <span class="flow-visual" aria-hidden="true"><span class="flow-icon"><svg class="i"><use href="#p-message"/></svg></span></span>
                 <h3>Vous demandez</h3>
-                <p>Une question ou un objectif, écrit ou dicté : « Où en est la commande de la clinique ? »</p>
+                <p>« Où en est la commande de la clinique ? »</p>
               </li>
               <li>
                 <span class="flow-visual" aria-hidden="true"><span class="agent-face"><!-- photo director agent-logo 56 --></span></span>
                 <h3>Le Gérant répartit</h3>
-                <p>Il comprend la demande et confie chaque partie à l'agent du métier.</p>
+                <p>Il confie chaque partie au bon agent.</p>
               </li>
               <li>
                 <span class="flow-visual flow-team" aria-hidden="true"><span class="agent-face"><!-- face commercial --></span><span class="agent-face"><!-- face production --></span><span class="agent-face"><!-- face finance --></span></span>
                 <h3>Les agents préparent</h3>
-                <p>Devis, relance, planning ou point de trésorerie, à partir de vos chiffres.</p>
+                <p>Devis, relance, planning, trésorerie.</p>
               </li>
               <li>
                 <span class="flow-visual" aria-hidden="true"><span class="flow-icon is-you"><svg class="i"><use href="#p-shield"/></svg></span></span>
                 <h3>Vous validez</h3>
-                <p>Rien de sensible ne part sans votre accord : un envoi, un paiement, une commande.</p>
+                <p>Rien de sensible ne part sans vous.</p>
               </li>
             </ol>
           </div>
@@ -259,19 +267,17 @@
           <!-- 4. How it starts. -->
           <div class="wrap land-section">
             <h2 class="land-title">Votre entreprise intelligente en quatre étapes</h2>
-            <p class="land-sub">La prise en main est simple, même si vous n'êtes pas à l'aise avec les outils informatiques.</p>
             <ol class="steps">
-              <li><span class="step-number" aria-hidden="true">1</span><h3>Créez votre espace entreprise</h3><p>Votre compte, puis votre entreprise : son espace se prépare en une minute environ.</p></li>
-              <li><span class="step-number" aria-hidden="true">2</span><h3>Présentez votre activité</h3><p>Votre métier, votre organisation et vos collaborateurs.</p></li>
-              <li><span class="step-number" aria-hidden="true">3</span><h3>Configurez votre équipe d'agents IA</h3><p>Les agents utiles à votre métier, avec les autorisations que vous leur donnez.</p></li>
-              <li><span class="step-number" aria-hidden="true">4</span><h3>Commencez à piloter</h3><p>Chaque matin, le point du jour et les décisions qui vous attendent.</p></li>
+              <li><span class="step-number" aria-hidden="true">1</span><h3>Créez votre espace entreprise</h3></li>
+              <li><span class="step-number" aria-hidden="true">2</span><h3>Présentez votre activité</h3></li>
+              <li><span class="step-number" aria-hidden="true">3</span><h3>Configurez votre équipe d'agents IA</h3></li>
+              <li><span class="step-number" aria-hidden="true">4</span><h3>Commencez à piloter</h3></li>
             </ol>
           </div>
 
           <!-- 4 bis. The presentation video: silent, with subtitles drawn in it. -->
           <div class="wrap land-section film">
             <h2 class="land-title">Découvrez Le Gérant en 75 secondes</h2>
-            <p class="land-sub">Une matinée dans l'espace d'un atelier fictif : le point du jour, les agents, les validations.</p>
             <video class="film-player" controls preload="none" playsinline poster="/le-gerant-presentation.jpg" width="1280" height="720" aria-label="Vidéo de présentation de Le Gérant">
               <source src="/le-gerant-presentation.mp4" type="video/mp4">
             </video>
@@ -282,7 +288,7 @@
           <div class="land-night">
             <div class="wrap land-section" data-section="copilote" tabindex="-1">
               <h2 class="land-title">Plus qu'un logiciel. Un véritable copilote.</h2>
-              <p class="land-sub">Vous écrivez ou dictez votre demande. Le Gérant répond, propose une action et attend votre accord quand elle est sensible.</p>
+              <p class="land-sub">Vous demandez, il répond et propose. Vous validez.</p>
               <div class="talks">
                 <figure class="talk">
                   <p class="bubble me">Quels clients doivent être relancés aujourd'hui ?</p>
@@ -321,19 +327,18 @@
           <!-- 5 bis. The cockpit itself, in three real screens (demo data). -->
           <div class="wrap land-section shots-section">
             <h2 class="land-title">Ce que vous voyez dans votre cockpit</h2>
-            <p class="land-sub">Trois écrans réels de la démonstration, avec ses données fictives.</p>
             <div class="shots">
               <figure class="shot shot-wide">
                 <img src="/cockpit-briefing.webp" alt="Le point du jour : la caisse, les décisions à prendre, les commandes à surveiller et le résumé du Gérant" width="1230" height="844" loading="lazy" decoding="async">
-                <figcaption><strong>Chaque matin, le point du jour.</strong> La caisse, les décisions qui vous attendent, les retards, résumés par Le Gérant.</figcaption>
+                <figcaption><strong>Chaque matin, le point du jour.</strong></figcaption>
               </figure>
               <figure class="shot">
                 <img src="/cockpit-validation.webp" alt="Une remise au-delà du seuil attend l'accord de la direction, avec les boutons Autoriser et Refuser" width="1230" height="362" loading="lazy" decoding="async">
-                <figcaption><strong>Vous validez.</strong> Une remise hors du seuil attend votre accord : rien ne part sans vous.</figcaption>
+                <figcaption><strong>Vous validez.</strong></figcaption>
               </figure>
               <figure class="shot">
                 <img src="/cockpit-commandes.webp" alt="Les commandes en cours, réparties par étape de l'atelier, avec celles à surveiller" width="1230" height="435" loading="lazy" decoding="async">
-                <figcaption><strong>L'atelier d'un coup d'œil.</strong> Chaque commande à son étape, et celles qui prennent du retard.</figcaption>
+                <figcaption><strong>L'atelier d'un coup d'œil.</strong></figcaption>
               </figure>
             </div>
             <p class="shots-note">Exemple avec des données fictives : ni client réel, ni chiffre de H-KIDS.</p>
@@ -342,7 +347,7 @@
           <!-- 6. The modules: what the agents work on. -->
           <div class="wrap land-section" data-section="fonctions" tabindex="-1">
             <h2 class="land-title">Toutes vos opérations dans un seul espace</h2>
-            <p class="land-sub">L'ERP est l'infrastructure sur laquelle vos agents travaillent : ils lisent les mêmes chiffres que vous, au même endroit.</p>
+            <p class="land-sub">Le socle sur lequel vos agents travaillent, avec vos chiffres.</p>
             <ul class="modules">
               <li><svg class="i" aria-hidden="true"><use href="#p-file"/></svg>Gestion commerciale</li>
               <li><svg class="i" aria-hidden="true"><use href="#p-users"/></svg>CRM et suivi client</li>
@@ -362,7 +367,6 @@
           <div class="land-band">
             <div class="wrap land-section">
               <h2 class="land-title">À qui s'adresse Le Gérant ?</h2>
-              <p class="land-sub">Chaque entreprise adapte son espace et ses agents à son activité.</p>
               <ul class="sectors">
                 <li>TPE et PME</li>
                 <li>Entreprises industrielles</li>
@@ -381,15 +385,13 @@
             <div class="case-intro">
               <p class="eyebrow dark">Cas pratique · H-KIDS</p>
               <h2 class="land-title">Une solution née des besoins réels d'une entreprise</h2>
-              <p class="land-text">Le Gérant est né d'une expérience entrepreneuriale concrète, face aux difficultés quotidiennes de gestion, de coordination des équipes, de suivi des commandes et de maîtrise des coûts.</p>
-              <p class="land-text">H-KIDS est notre premier cas d'application : l'entreprise y suit ses commandes, de la demande du client à la livraison.</p>
+              <p class="land-text">Né des besoins réels de H-KIDS, notre premier cas d'application.</p>
             </div>
             <h3 class="journey-title">Le parcours d'une commande</h3>
             <ol class="journey">
               <li>
                 <span class="agent-face" aria-hidden="true"><!-- face commercial --></span>
                 <h3>La génération d'un devis</h3>
-                <p>L'agent commercial prépare le devis à partir de la demande du client.</p>
                 <div class="journey-card">
                   <span>Devis · 12 bureaux</span>
                   <b>38 400 DH</b>
@@ -399,7 +401,6 @@
               <li>
                 <span class="agent-face" aria-hidden="true"><!-- face production --></span>
                 <h3>Le suivi de la production</h3>
-                <p>La commande passe à l'atelier et avance étape par étape.</p>
                 <div class="journey-card">
                   <span>Atelier · découpe terminée</span>
                   <b>3 étapes sur 5</b>
@@ -409,7 +410,6 @@
               <li>
                 <span class="agent-face" aria-hidden="true"><!-- face production --></span>
                 <h3>Les alertes de retard</h3>
-                <p>Une étape prend du retard : vous le savez avant le client.</p>
                 <div class="journey-card">
                   <span>Finition</span>
                   <b>2 jours de retard</b>
@@ -419,7 +419,6 @@
               <li>
                 <span class="agent-face" aria-hidden="true"><!-- face finance --></span>
                 <h3>Le suivi des dépenses</h3>
-                <p>Les achats et les dépenses sont rattachés à la commande.</p>
                 <div class="journey-card">
                   <span>Dépenses de la commande</span>
                   <b>24 960 DH</b>
@@ -429,7 +428,6 @@
               <li>
                 <span class="agent-face" aria-hidden="true"><!-- face finance --></span>
                 <h3>Le calcul de la rentabilité</h3>
-                <p>Le prix vendu est comparé à ce que la commande a coûté.</p>
                 <div class="journey-card">
                   <span>Marge de la commande</span>
                   <b>13 440 DH · 35 %</b>
@@ -439,7 +437,6 @@
               <li>
                 <span class="agent-face" aria-hidden="true"><!-- photo director agent-logo 56 --></span>
                 <h3>Les échanges avec les agents IA</h3>
-                <p>Vous demandez où en est la commande, Le Gérant répond avec vos chiffres.</p>
                 <div class="journey-card">
                   <span>« Où en est la commande ? »</span>
                   <b>Livraison prévue jeudi</b>
@@ -458,27 +455,22 @@
                 <li>
                   <span class="feature-icon" aria-hidden="true"><svg class="i"><use href="#p-building"/></svg></span>
                   <h3>Un espace par entreprise</h3>
-                  <p>Les données de chaque entreprise restent dans son propre espace, séparé de celui des autres.</p>
                 </li>
                 <li>
                   <span class="feature-icon" aria-hidden="true"><svg class="i"><use href="#p-users"/></svg></span>
                   <h3>Des droits d'accès par personne</h3>
-                  <p>Chaque collaborateur est invité par e-mail, avec son rôle et ce qu'il peut voir.</p>
                 </li>
                 <li>
                   <span class="feature-icon" aria-hidden="true"><svg class="i"><use href="#p-shield"/></svg></span>
                   <h3>Votre accord avant toute action sensible</h3>
-                  <p>Un agent prépare ; un envoi, un paiement ou une modification importante attend votre validation.</p>
                 </li>
                 <li>
                   <span class="feature-icon" aria-hidden="true"><svg class="i"><use href="#p-clock"/></svg></span>
                   <h3>Un historique des actions</h3>
-                  <p>Ce que les agents ont fait et ce que vous avez validé reste consultable.</p>
                 </li>
                 <li>
                   <span class="feature-icon" aria-hidden="true"><svg class="i"><use href="#p-lock"/></svg></span>
                   <h3>Des sauvegardes chaque nuit</h3>
-                  <p>Les données et les documents de votre entreprise sont sauvegardés automatiquement chaque nuit.</p>
                 </li>
               </ul>
             </div>
@@ -508,7 +500,7 @@
             <div class="wrap land-section contact" data-section="contact" tabindex="-1">
               <div>
                 <h2 class="land-title">Une question, une démonstration ?</h2>
-                <p class="land-sub">Écrivez-nous avant de vous inscrire : une personne de l'équipe vous répond par e-mail et convient d'un moment avec vous.</p>
+                <p class="land-sub">Une personne de l'équipe vous répond par e-mail.</p>
                 <p class="contact-point"><svg class="i" aria-hidden="true"><use href="#p-message"/></svg>Aucun compte n'est nécessaire pour poser une question.</p>
               </div>
               <form class="contact-form" data-form="contact" novalidate>
@@ -534,7 +526,7 @@
 
           <footer class="land-foot">
             <div class="wrap">
-              <span class="brand"><img class="brand-mark" src="/logo.svg?v=2" alt="" width="32" height="32"><span data-platform-name>Le Gérant</span></span>
+              <span class="brand"><img class="brand-mark" src="/logo.svg?v=3" alt="" width="32" height="32"><span data-platform-name>Le Gérant</span></span>
               <p class="land-foot-line">Vous dirigez. Votre équipe IA vous accompagne.</p>
               <nav class="links" aria-label="Accès">
                 <a href="#/connexion">Se connecter</a>

@@ -73,9 +73,9 @@ function fakeDirector() {
   };
 }
 
-async function whatsAppApi(t, { config = loadWhatsAppCloudConfig(ENV), meta = fakeMeta(), director = fakeDirector(), transcriber = null } = {}) {
-  const teamBook = createMemoryTeamBook({ clock, agents: SPECIALIST_IDS });
-  const inbox = createMemoryWhatsAppInbox({ clock });
+async function whatsAppApi(t, { config = loadWhatsAppCloudConfig(ENV), meta = fakeMeta(), director = fakeDirector(), transcriber = null, clock: now = clock } = {}) {
+  const teamBook = createMemoryTeamBook({ clock: now, agents: SPECIALIST_IDS });
+  const inbox = createMemoryWhatsAppInbox({ clock: now });
   const { app, inject } = await buildAuthenticatedApi({
     repository: new InMemoryRepository(),
     directorAgent: director,
@@ -84,7 +84,7 @@ async function whatsAppApi(t, { config = loadWhatsAppCloudConfig(ENV), meta = fa
     whatsAppStore: inbox,
     whatsAppFetch: meta.fetchImpl,
     whatsAppTranscriber: transcriber,
-    clock
+    clock: now
   });
   t.after(() => app.close());
   return { app, inject, teamBook, inbox, meta, director };
@@ -257,6 +257,39 @@ function mediaWebhook(from, type, mediaId, extra = {}, id = `wamid.${mediaId}`) 
   };
 }
 
+test("the direction corrects a voice note by writing, drops it with « non », and a late « oui » runs nothing", async (t) => {
+  let now = new Date("2026-12-17T09:00:00Z");
+  const meta = fakeMeta({ media: {
+    "media-v1": { mimeType: "audio/ogg", bytes: Buffer.from("v1") },
+    "media-v2": { mimeType: "audio/ogg", bytes: Buffer.from("v2") },
+    "media-v3": { mimeType: "audio/ogg", bytes: Buffer.from("v3") }
+  } });
+  const heard = ["Relance le client du devis 107", "Envoie la facture à Atlas Bois", "Commande du bois chez le fournisseur"];
+  const transcriber = { async transcribe() { return heard.shift(); } };
+  const { app, director } = await whatsAppApi(t, { meta, transcriber, clock: () => now });
+  const say = async (body) => {
+    await app.inject({ method: "POST", url: "/webhooks/whatsapp", ...signed(body) });
+    await app.whatsApp.idle();
+  };
+
+  // Misheard: the direction writes what it meant, and that is what is read.
+  await say(mediaWebhook("212661000001", "audio", "media-v1"));
+  await say(webhook("212661000001", "Relance le client du devis 170", "wamid.correction"));
+  assert.deepEqual(director.chats.map((chat) => chat.message), ["Relance le client du devis 170"]);
+
+  // « non » drops it: nothing reaches the Director.
+  await say(mediaWebhook("212661000001", "audio", "media-v2"));
+  await say(webhook("212661000001", "Annule", "wamid.non"));
+  assert.equal(director.chats.length, 1);
+  assert.match(meta.sent.at(-1).text, /je laisse tomber ce vocal\. Rien n'a été fait/);
+
+  // A « oui » two hours later is not taken for that voice note.
+  await say(mediaWebhook("212661000001", "audio", "media-v3"));
+  now = new Date("2026-12-17T11:30:00Z");
+  await say(webhook("212661000001", "oui", "wamid.tard"));
+  assert.deepEqual(director.chats.map((chat) => chat.message), ["Relance le client du devis 170", "oui"], "the late « oui » is an ordinary message");
+});
+
 function fakeTranscriber(words) {
   const heard = [];
   return {
@@ -268,7 +301,7 @@ function fakeTranscriber(words) {
   };
 }
 
-test("a voice note from the direction is transcribed, read by the Director, and what was heard is said back", async (t) => {
+test("a voice note from the direction is transcribed and said back, and the Director reads it only after « oui »", async (t) => {
   const meta = fakeMeta({ media: { "media-voice": { mimeType: "audio/ogg", bytes: Buffer.from("OggS-voice") } } });
   const transcriber = fakeTranscriber("J'ai payé 500 DH de transport pour la livraison de Guéliz");
   const { app, inject, director } = await whatsAppApi(t, { meta, transcriber });
@@ -279,10 +312,15 @@ test("a voice note from the direction is transcribed, read by the Director, and 
   assert.deepEqual(meta.downloads.map((download) => download.authorization), ["Bearer test-access", "Bearer test-access"], "the file is fetched with the access token");
   assert.equal(transcriber.heard[0].mimeType, "audio/ogg");
   assert.equal(transcriber.heard[0].bytes.toString(), "OggS-voice");
+  assert.equal(director.chats.length, 0, "nothing is done before the direction confirms");
+  assert.match(meta.sent[0].text, /^J'ai compris : « J'ai payé 500 DH de transport pour la livraison de Guéliz »\n\nRépondez « oui »/);
+
+  await app.inject({ method: "POST", url: "/webhooks/whatsapp", ...signed(webhook("212661000001", "Oui vas-y", "wamid.oui")) });
+  await app.whatsApp.idle();
   assert.deepEqual(director.chats.map((chat) => chat.message), ["(Message vocal) J'ai payé 500 DH de transport pour la livraison de Guéliz"]);
-  assert.match(meta.sent[0].text, /^J'ai entendu : « J'ai payé 500 DH de transport pour la livraison de Guéliz »\n\nBien noté/);
+  assert.match(meta.sent.at(-1).text, /Bien noté/);
   const listed = JSON.parse((await inject({ method: "GET", url: "/api/whatsapp" })).body);
-  const received = listed.messages.find((message) => message.direction === "in");
+  const received = listed.messages.find((message) => message.direction === "in" && message.type === "audio");
   assert.deepEqual([received.type, received.transcribed, received.text], ["audio", true, "J'ai payé 500 DH de transport pour la livraison de Guéliz"]);
 });
 

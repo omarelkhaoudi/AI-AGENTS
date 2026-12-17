@@ -36,9 +36,22 @@ import { MAX_TEXT_LENGTH, WhatsAppCloudError, parseWebhookMessages } from "../in
 // caption (« BC 171 »), or on their only order in progress, and waits there for
 // the direction's validation, which is told at once.
 //
-// A voice note from the direction or the team is transcribed first, and its
-// words are read like typed ones; a photo or a document from the direction
-// reaches the Director as if joined in the cockpit.
+// A voice note from the direction is transcribed and its words are said back
+// first: nothing is done before the direction answers « oui », or writes the
+// corrected words, which are then read as the order (cahier des charges
+// WhatsApp, section 3: « transcrire → afficher et corriger → valider
+// l'instruction »). « non » drops it. A voice note from the team is a report:
+// transcribed into the feed. A photo or a document from the direction reaches
+// the Director as if joined in the cockpit.
+
+// A voice note waiting for the direction's « oui »: one per number, the last
+// one heard, and only for two hours: a « oui » sent later goes to the Director
+// as any other message.
+const HEARD_KEY = "vocal";
+const HEARD_MINUTES = 120;
+const YES_WORDS = "oui|ouais|ok|okay|d'accord|dac|vas-y|vas y|go|lance|lance-le|c'est bon|c'est ça|exact|parfait|wakha|waxa|iyeh|eyeh|نعم|واخا|إيه|ايه";
+const YES = new RegExp(`^\\s*(?:(?:${YES_WORDS})[\\s,.!]*)+$`, "iu");
+const NO = /^\s*(?:non|nan|annul(?:e|er|ez)?|laisse tomber|oublie|la|lla|لا)[\s,.!]*$/iu;
 
 // The Director's own limits for what it reads (src/agent/director-agent.js).
 const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
@@ -501,13 +514,66 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     }
   }
 
-  async function fromDirection(message, recorded) {
-    // The person behind the number: the Director works within the rights of
-    // their role, as in the cockpit. A number linked to a closed account gets
-    // nothing; a number linked to none is the direction named at installation.
+  // The person behind the number: the Director works within the rights of
+  // their role, as in the cockpit. A number linked to a closed account gets
+  // nothing; a number linked to none is the direction named at installation.
+  async function personOf(message) {
     const person = identity ? await identity.of(message.from) : null;
     if (person && !person.active) {
-      return reply(message, "Ce numéro est relié à un compte qui n'est plus actif : je ne peux rien faire pour lui. Voyez la direction.");
+      await reply(message, "Ce numéro est relié à un compte qui n'est plus actif : je ne peux rien faire pour lui. Voyez la direction.");
+      return { closed: true };
+    }
+    return { person };
+  }
+
+  // A voice note from the direction: transcribed, said back, and kept until
+  // its « oui ». Nothing is asked of the Director yet.
+  async function heardFromDirection(message, recorded) {
+    const { closed } = await personOf(message);
+    if (closed) {
+      return;
+    }
+    const read = await readMedia(message, { forDirector: true });
+    if (!read.heard) {
+      return reply(message, read.problem ?? "Je n'ai rien entendu dans ce vocal. Pouvez-vous le refaire ou l'écrire ?");
+    }
+    await inbox.transcribed(recorded.id, read.heard);
+    await inbox.addPending(message.from, [{ key: HEARD_KEY, kind: "vocal", label: `le vocal « ${clip(read.heard, 60)} »`, text: read.heard }]);
+    return reply(message, `J'ai compris : « ${clip(read.heard, 900)} »\n\nRépondez « oui » pour que je m'en occupe, ou écrivez la version corrigée. « Non » : je laisse tomber.`);
+  }
+
+  // The direction's answer to a voice note said back: « oui » runs it (with
+  // the code joined to the « oui », if any), « non » drops it, anything else
+  // written replaces it and is read as usual. True when the answer was used.
+  async function answerToHeard(message) {
+    if (message.type !== "text") {
+      return false;
+    }
+    const waiting = (await inbox.pendingOf(message.from)).find((item) => item.key === HEARD_KEY);
+    if (!waiting) {
+      return false;
+    }
+    await inbox.removePending(message.from, [HEARD_KEY]);
+    if (Date.parse(waiting.at) < clock().getTime() - HEARD_MINUTES * 60 * 1000) {
+      return false;
+    }
+    const said = withoutCode(message.text);
+    if (YES.test(said)) {
+      const code = actionCode(message.text);
+      await fromDirection({ ...message, text: code ? `${waiting.text} code ${code}` : waiting.text }, { voice: true });
+      return true;
+    }
+    if (NO.test(said)) {
+      await reply(message, "Entendu, je laisse tomber ce vocal. Rien n'a été fait.");
+      return true;
+    }
+    return false;
+  }
+
+  async function fromDirection(message, { voice = false } = {}) {
+    const { person, closed } = await personOf(message);
+    if (closed) {
+      return;
     }
     // An order that ends with « code 123456 »: the code is checked before
     // anything is read or done, and used once.
@@ -518,11 +584,10 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
         return reply(message, refused);
       }
     }
+    // A voice note comes here only once confirmed (heardFromDirection), its
+    // words in place of the « oui »: a photo or a document is read here.
     const read = await readMedia(message, { forDirector: true });
-    if (read.heard) {
-      await inbox.transcribed(recorded.id, [read.heard, message.text].filter(Boolean).join("\n\n"));
-    }
-    const typed = [read.heard ? `(Message vocal) ${read.heard}` : "", withoutCode(message.text)].filter(Boolean).join("\n\n");
+    const typed = voice ? `(Message vocal) ${withoutCode(message.text)}` : withoutCode(message.text);
     const hasContent = typed !== "" || read.photos || read.files;
     if (!hasContent) {
       return reply(message, read.problem ?? "Je n'ai rien trouvé à lire dans ce message.");
@@ -555,9 +620,7 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
         ? error.message
         : "Je n'ai pas pu traiter ce message. Réessayez dans un instant, ou passez par le cockpit.";
     }
-    // What was heard comes first, so a misheard word is caught at once.
     await reply(message, [
-      read.heard ? `J'ai entendu : « ${clip(read.heard, 500)} »` : "",
       read.problem ?? "",
       answer
     ].filter(Boolean).join("\n\n"));
@@ -702,6 +765,10 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     await deliverHeld(message.from).catch(log);
     if (workshop && message.type === "document" && isCncFileName(message.media?.filename) && (owner || team || drafter?.orders.length > 0)) {
       await fromDrafting(message, { name: owner ? "La direction" : team?.member.name ?? drafter.name, orders: drafter?.orders ?? null });
+    } else if (owner && message.type === "audio") {
+      await heardFromDirection(message, recorded);
+    } else if (owner && await answerToHeard(message)) {
+      // The voice note said back was run, or dropped.
     } else if (owner) {
       const word = await directionTaskWord(message);
       const decision = word ? null : await directionDecision(message);
@@ -711,7 +778,7 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
         await reply(message, decision.text);
         await sendFiles(message, decision.files ?? []);
       } else {
-        await fromDirection(message, recorded);
+        await fromDirection(message);
       }
     } else if (team) {
       await fromTeam(message, team, recorded);

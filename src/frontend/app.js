@@ -3212,11 +3212,8 @@ async function welcomeChooseFace(id) {
   try {
     if (id) {
       await companyRequest("PUT", "/api/agents/director/face", { avatar: id });
+      // His earlier words, and every place he is shown, wear the face chosen.
       await loadAgentPersonas();
-      // His earlier words wear the face just chosen.
-      for (const node of welcomeThread.querySelectorAll('.bubble.agent [data-avatar="director"]')) {
-        node.outerHTML = avatar("director");
-      }
     }
     welcomeStore(WELCOME_FACE_KEY, "1");
     welcomeSay("gerant", `<p>${id ? "Parfait, c'est mon visage désormais." : "Entendu, je garde mon visage."} Faisons connaissance avec votre entreprise.</p>`);
@@ -4727,6 +4724,12 @@ const teamFeed = document.querySelector("#team-feed");
 const teamView = { data: null, config: new Map(), open: new Set(), responded: new Set() };
 document.querySelector("#refresh-team").addEventListener("click", () => refreshTeam());
 agentRoster.addEventListener("submit", async (event) => {
+  const faceForm = event.target.closest?.("[data-director-face]");
+  if (faceForm) {
+    event.preventDefault();
+    await saveDirectorFace(faceForm);
+    return;
+  }
   const settingsForm = event.target.closest?.("[data-agent-settings]");
   if (settingsForm) {
     event.preventDefault();
@@ -5527,7 +5530,7 @@ function renderTeam() {
   // The company's team first, then the agents its plan can still open.
   const team = teamView.team;
   const isOn = (id) => !team || team.active.includes(id);
-  agentRoster.innerHTML = [...agents.filter((agent) => isOn(agent.id)), ...agents.filter((agent) => !isOn(agent.id))].map((agent) => teamCard(agent)).join("");
+  agentRoster.innerHTML = directorCard() + [...agents.filter((agent) => isOn(agent.id)), ...agents.filter((agent) => !isOn(agent.id))].map((agent) => teamCard(agent)).join("");
   renderTeamPlan();
   const feed = teamView.data?.activity ?? [];
   teamFeed.innerHTML = feed.length > 0
@@ -5566,6 +5569,60 @@ function teamToggle(agentId) {
     return `<span class="tag" title="${escapeHtml(why)}">${escapeHtml(why)}</span>`;
   }
   return `<button type="button" class="secondary" data-agent="${id}" data-agent-active="on">${icon("plus")}Activer</button>`;
+}
+
+// Le Gérant leads the team: the direction changes his face here, the one
+// chosen in the welcome conversation. Shown to the direction only.
+function directorCard() {
+  if (teamView.config.size === 0) {
+    return "";
+  }
+  const color = AGENT_ROSTER.find((entry) => entry.id === "director")?.color ?? "#0d7a58";
+  const chosen = agentPersonas.get("director")?.avatar ?? "";
+  const own = faceOf("director");
+  const photo = agentPhotoAddresses.director;
+  const official = typeof photo === "string" && photo.startsWith("/app/visages/")
+    ? `<span class="avatar is-photo lg"><img src="${escapeHtml(photo)}" alt=""></span>`
+    : own ? `<span class="avatar is-drawn lg">${avatarSvg(own)}</span>` : '<span class="avatar lg">Gé</span>';
+  return `
+    <article class="team-card team-director">
+      <header>
+        ${avatar("director", "lg")}
+        <div class="min-w-0 flex-1">
+          <h3>Le Gérant</h3>
+          <p>Il dirige l'équipe : il confie le travail aux agents et vous rend le point.</p>
+        </div>
+      </header>
+      <details class="team-block" data-settings-of="director" ${teamView.open.has("director") ? "open" : ""}>
+        <summary><h4>Son visage</h4><small class="muted">${chosen && isAvatar(chosen) ? escapeHtml(avatarLabel(chosen)) : "Son visage officiel"}</small></summary>
+        <form data-director-face class="team-edit-form">
+          <fieldset class="agent-avatars" style="--c:${color}">
+            <legend class="visually-hidden">Le visage du Gérant</legend>
+            <label title="Son visage officiel"><input type="radio" name="avatar" value="" ${chosen ? "" : "checked"}>${official}<span class="visually-hidden">Son visage officiel</span></label>
+            ${AVATAR_IDS.filter((id) => id.startsWith("p") && id !== own).map((id) => `<label title="${escapeHtml(avatarLabel(id))}"><input type="radio" name="avatar" value="${id}" ${chosen === id ? "checked" : ""}><span class="avatar is-drawn lg">${avatarSvg(id)}</span><span class="visually-hidden">${escapeHtml(avatarLabel(id))}</span></label>`).join("")}
+            <small class="muted"><strong>Mon double numérique</strong> · bientôt, avec l'offre Premium : un avatar à votre image et à votre voix, créé seulement avec votre accord et supprimable à tout moment.</small>
+          </fieldset>
+          <div class="flex flex-wrap gap-2"><button type="submit">Enregistrer</button></div>
+        </form>
+      </details>
+    </article>
+  `;
+}
+
+async function saveDirectorFace(form) {
+  const button = form.querySelector("button[type='submit']");
+  const chosen = String(new FormData(form).get("avatar") ?? "");
+  button.disabled = true;
+  try {
+    await companyRequest("PUT", "/api/agents/director/face", { avatar: chosen });
+    welcomeStore(WELCOME_FACE_KEY, "1");
+    await loadAgentPersonas();
+    showToast(chosen ? "Le Gérant a changé de visage." : "Le Gérant reprend son visage officiel.");
+  } catch (error) {
+    showToast(error.message, "warn");
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function teamCard(agent) {
@@ -7919,6 +7976,29 @@ const agentPersonas = new Map();
 let agentPhotoAddresses = {};
 let agentPickerList = null;
 
+// The faces already on the page (the headers, Le Gérant's button, the
+// conversations) take those the direction chose.
+function refreshPageAvatars() {
+  for (const node of document.querySelectorAll("[data-avatar]")) {
+    const id = node.dataset.avatar;
+    if (!AGENT_ROSTER.some((entry) => entry.id === id)) {
+      continue;
+    }
+    const template = document.createElement("template");
+    template.innerHTML = avatar(id, node.classList.contains("lg") ? "lg" : "");
+    const next = template.content.firstElementChild;
+    if (!next) {
+      continue;
+    }
+    if (node.getAttribute("aria-hidden") === "true") {
+      next.setAttribute("aria-hidden", "true");
+      next.removeAttribute("role");
+      next.removeAttribute("aria-label");
+    }
+    node.replaceWith(next);
+  }
+}
+
 async function loadAgentPersonas() {
   try {
     const response = await fetch("/api/agents/personas", { headers: await authHeaders() });
@@ -7931,7 +8011,8 @@ async function loadAgentPersonas() {
     for (const [id, persona] of Object.entries(payload.personas ?? {})) {
       agentPersonas.set(id, persona);
     }
-    // What is already on screen takes the names.
+    // What is already on screen takes the names and the faces.
+    refreshPageAvatars();
     if (agentPickerList) {
       renderAgentPicker(agentPickerList);
     }

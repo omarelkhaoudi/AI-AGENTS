@@ -22,7 +22,7 @@
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
       <defs>
         <!-- Le Gérant's mark, as on the portal: the same for every company. -->
-        <symbol id="mark-gerant" viewBox="0 0 96 96"><circle cx="48" cy="48" r="48" fill="#1f4fff"/><path d="M63.56 32.44 A22 22 0 1 0 70 48" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/><path d="M70 48 L58 48" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/><circle cx="46" cy="48" r="5.5" fill="#0a1230"/></symbol>
+        <symbol id="mark-gerant" viewBox="0 0 96 96"><circle cx="48" cy="48" r="48" fill="#0d7a58"/><path d="M63.56 32.44 A22 22 0 1 0 70 48" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/><path d="M70 48 L58 48" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/><circle cx="46" cy="48" r="5.5" fill="#0a1230"/></symbol>
         <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" /><path d="M20 2v4" /><path d="M22 4h-4" /><circle cx="4" cy="20" r="2" /></symbol>
         <symbol id="i-layout" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1" /><rect width="7" height="5" x="14" y="3" rx="1" /><rect width="7" height="9" x="14" y="12" rx="1" /><rect width="7" height="5" x="3" y="16" rx="1" /></symbol>
         <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="m16 9-5.5 5.5L8 12" /></symbol>
@@ -296,7 +296,7 @@
           <!-- The start of the company as a conversation: Le Gérant asks its questionnaire, one question at a time. -->
           <section id="welcome" class="welcome" aria-labelledby="welcome-name" hidden>
             <header class="welcome-head">
-              <span class="avatar lg" data-avatar="director" style="--c:#1f4fff" title="Le Gérant">Gé</span>
+              <span class="avatar lg" data-avatar="director" style="--c:#0d7a58" title="Le Gérant">Gé</span>
               <div class="min-w-0 flex-1">
                 <h2 id="welcome-name" class="font-display text-[19px] leading-tight font-bold tracking-[-0.01em]">Faisons connaissance</h2>
                 <p class="truncate text-[13px] text-muted"><span class="max-sm:hidden">Avec Le Gérant · </span><span id="welcome-count">quelques questions</span></p>
@@ -315,7 +315,7 @@
           <!-- The day's brief: what Le Gérant reads in the books today (agent/day-brief.js). Each line opens the view it is checked in. -->
           <section id="day-brief" class="day-brief" aria-labelledby="day-brief-title" hidden>
             <header class="day-brief-head">
-              <span class="avatar lg" data-avatar="director" style="--c:#1f4fff" title="Le Gérant">Gé</span>
+              <span class="avatar lg" data-avatar="director" style="--c:#0d7a58" title="Le Gérant">Gé</span>
               <div class="min-w-0 flex-1">
                 <h2 id="day-brief-title">Le point du jour</h2>
                 <p id="day-brief-meta">Par Le Gérant, d'après les livres du cockpit</p>
@@ -330,7 +330,7 @@
           <div class="briefing-grid grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_372px] 2xl:grid-cols-[minmax(0,1fr)_400px] [&>*]:min-w-0">
             <section class="conversation flex min-w-0 flex-col overflow-hidden rounded-3xl border border-line bg-surface shadow-card" aria-labelledby="conversation-name">
               <header class="flex items-center gap-3 border-b border-line px-4 py-3.5 md:px-6">
-                <span id="conversation-avatar" class="contents"><span class="avatar lg" data-avatar="director" style="--c:#1f4fff" title="Le Gérant">Gé</span></span>
+                <span id="conversation-avatar" class="contents"><span class="avatar lg" data-avatar="director" style="--c:#0d7a58" title="Le Gérant">Gé</span></span>
                 <div class="min-w-0 flex-1">
                   <h2 id="conversation-name" class="font-display text-[19px] leading-tight font-bold tracking-[-0.01em]">Le Gérant</h2>
                   <p id="conversation-role" class="truncate text-[13px] text-muted">Orchestre l'équipe et consolide le point du jour.</p>
@@ -1460,7 +1460,7 @@
     </aside>
 
     <button type="button" id="gerant-open" class="gerant-fab" aria-controls="gerant-panel" aria-expanded="false" title="Écrire au Gérant (touche /)">
-      <span class="avatar" data-avatar="director" style="--c:#1f4fff" aria-hidden="true">Gé</span>
+      <span class="avatar" data-avatar="director" style="--c:#0d7a58" aria-hidden="true">Gé</span>
       <span class="gerant-fab-label">Le Gérant</span>
     </button>
     <aside id="gerant-panel" class="gerant-panel" aria-label="Le Gérant, depuis cette page" hidden>

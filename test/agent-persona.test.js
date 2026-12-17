@@ -155,6 +155,7 @@ test("the direction gives Le Gérant a face when its company starts, apart from 
   const script = (await inject({ method: "GET", url: "/app/app.js" })).body;
   assert.match(script, /quel visage voulez-vous me donner/);
   assert.match(script, /Mon double numérique/);
+  assert.match(script, /data-director-face/, "the direction changes it later in « Équipe IA »");
 });
 
 async function config(store) {

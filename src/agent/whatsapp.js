@@ -14,7 +14,7 @@ export const WHATSAPP_MESSAGE_TOOL = Object.freeze({
     additionalProperties: false,
     properties: {
       destinataire: { type: "string", description: "Nom du client ou du fournisseur." },
-      telephone: { type: "string", description: "Son numéro s'il figure dans les données, sinon chaîne vide (Hiba le complétera). Ne jamais l'inventer." },
+      telephone: { type: "string", description: "Son numéro s'il figure dans les données, sinon chaîne vide (la direction le complétera). Ne jamais l'inventer." },
       type: { type: "string", enum: MESSAGE_KINDS },
       message: { type: "string", description: "Le texte exact à envoyer : court, poli, vouvoiement, signé « L'équipe H-KIDS »." }
     },

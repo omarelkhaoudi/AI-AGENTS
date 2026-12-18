@@ -7327,12 +7327,12 @@ const MESSAGE_KIND_LABELS = Object.freeze({
 function messageCard(draft) {
   const viaApi = whatsAppView.configured;
   return `
-    <article class="msg-card" data-recipient="${escapeHtml(draft.recipient)}" data-kind="${escapeHtml(draft.kind)}">
+    <article class="msg-card" data-recipient="${escapeHtml(draft.recipient)}" data-kind="${escapeHtml(draft.kind)}"${draft.number ? ` data-draft-number="${draft.number}"` : ""}>
       <header>
         ${avatar(draft.agent)}
         <div>
           <strong>${escapeHtml(draft.recipient)}</strong>
-          <span>${escapeHtml(MESSAGE_KIND_LABELS[draft.kind] ?? "Message")} · préparé par ${escapeHtml(formatAgent(draft.agent))}</span>
+          <span>${escapeHtml(MESSAGE_KIND_LABELS[draft.kind] ?? "Message")} · préparé par ${escapeHtml(formatAgent(draft.agent))}${draft.number ? ` · n° ${draft.number} dans Validations` : ""}</span>
         </div>
         <span class="tag ${draft.phone ? "ok" : "warning"} msg-status">${draft.phone ? "Prêt" : "Numéro à compléter"}</span>
       </header>
@@ -7352,7 +7352,7 @@ function messageCard(draft) {
       <div class="doc-actions">
         ${viaApi
           ? `<button type="button" class="whatsapp-button" data-whatsapp-api>${icon("send")}Envoyer depuis le numéro H-KIDS</button>
-             <button type="button" class="link-button" data-whatsapp>Ouvrir dans WhatsApp</button>
+             ${draft.number ? "" : '<button type="button" class="link-button" data-whatsapp>Ouvrir dans WhatsApp</button>'}
              <span class="muted">Part tout de suite, tel que vous l'avez relu.</span>`
           : `<button type="button" class="whatsapp-button" data-whatsapp>${icon("send")}Envoyer via WhatsApp</button>
              <span class="muted">S'ouvre dans WhatsApp : vous relisez, puis vous appuyez sur Envoyer.</span>`}
@@ -7370,7 +7370,7 @@ function whatsAppNumber(value) {
   return /^[1-9]\d{7,14}$/.test(digits) ? digits : null;
 }
 
-function openWhatsApp(button) {
+async function openWhatsApp(button) {
   const card = button.closest(".msg-card");
   const number = whatsAppNumber(card.querySelector(".msg-phone").value);
   const status = card.querySelector(".msg-status");
@@ -7381,9 +7381,35 @@ function openWhatsApp(button) {
     return;
   }
   const text = card.querySelector(".msg-text").value;
+  // Kept in the validation centre: validated there, rights read again, then
+  // opened with the text as validated.
+  if (card.dataset.draftNumber) {
+    const sent = await sendKeptDraft(card, { message: text, phone: card.querySelector(".msg-phone").value });
+    if (sent?.link) {
+      globalThis.open?.(sent.link, "_blank", "noopener");
+      status.className = "tag ok msg-status";
+      status.textContent = "Ouvert dans WhatsApp";
+    }
+    return;
+  }
   globalThis.open?.(`https://wa.me/${number}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
   status.className = "tag ok msg-status";
   status.textContent = "Ouvert dans WhatsApp";
+}
+
+// A chat card's message kept in the validation centre (its number there).
+async function sendKeptDraft(card, { message, phone }) {
+  const status = card.querySelector(".msg-status");
+  try {
+    const sent = await companyRequest("POST", `/api/whatsapp/drafts/${card.dataset.draftNumber}/send`, { message, phone });
+    refreshDrafts();
+    return sent;
+  } catch (error) {
+    status.className = "tag warning msg-status";
+    status.textContent = "Non envoyé";
+    showToast(error.message, "warn");
+    return null;
+  }
 }
 
 async function sendDraftFromNumber(button) {
@@ -7397,6 +7423,16 @@ async function sendDraftFromNumber(button) {
     return;
   }
   button.disabled = true;
+  if (card.dataset.draftNumber) {
+    const kept = await sendKeptDraft(card, { message: card.querySelector(".msg-text").value, phone: card.querySelector(".msg-phone").value });
+    if (kept) {
+      status.className = kept.waiting ? "tag warning msg-status" : "tag ok msg-status";
+      status.textContent = kept.waiting ? "En attente de sa réponse" : "Envoyé";
+    } else {
+      button.disabled = false;
+    }
+    return;
+  }
   const sent = await sendWhatsApp({ to: number, message: card.querySelector(".msg-text").value, recipient: card.dataset.recipient ?? "", kind: card.dataset.kind ?? "autre" });
   if (sent.ok) {
     status.className = sent.waiting ? "tag warning msg-status" : "tag ok msg-status";
@@ -7628,6 +7664,7 @@ const SOCIAL_REPLY_LABELS = {
 };
 
 async function refreshApprovals() {
+  refreshDrafts();
   try {
     const response = await fetch("/api/approvals", { headers: await authHeaders() });
     if (!response.ok) {
@@ -7806,13 +7843,244 @@ function renderAgents(response) {
   }).join("");
 }
 
+// --- The validation centre's messages (/api/whatsapp/drafts) ---------------
+// Each message an agent prepared, with what the cahier des charges asks to see
+// before deciding: recipient, exact text, objective, agent, attachments,
+// consequence, priority. Several can be validated at once.
+const draftCenter = document.querySelector("#draft-center");
+const draftList = document.querySelector("#draft-list");
+const draftGroup = document.querySelector("#draft-group");
+const draftDone = document.querySelector("#draft-done");
+const draftView = { waiting: [], settled: [], configured: false, loaded: false, selected: new Set(), editing: null, later: null };
+const DRAFT_DONE_LABELS = Object.freeze({ envoye: "envoyé", ouvert: "ouvert dans WhatsApp", refuse: "refusé", envoi_en_cours: "envoi en cours" });
+
+async function refreshDrafts() {
+  try {
+    const response = await fetch("/api/whatsapp/drafts", { headers: await authHeaders() });
+    if (!response.ok) {
+      return;
+    }
+    const payload = await response.json();
+    Object.assign(draftView, { waiting: payload.waiting ?? [], settled: payload.settled ?? [], configured: payload.configured === true, loaded: true });
+    const open = new Set(draftView.waiting.map((draft) => draft.number));
+    draftView.selected = new Set([...draftView.selected].filter((number) => open.has(number)));
+  } catch {
+    return;
+  }
+  renderDrafts();
+  renderApprovals();
+}
+
+function renderDrafts() {
+  if (!draftCenter || !draftList) {
+    return;
+  }
+  draftCenter.hidden = !draftView.loaded || (draftView.waiting.length === 0 && draftView.settled.length === 0);
+  draftList.innerHTML = draftView.waiting.length > 0
+    ? draftView.waiting.map((draft) => draftCard(draft)).join("")
+    : '<p class="muted text-[13px]">Aucun message n\'attend votre décision.</p>';
+  const chosen = draftView.waiting.filter((draft) => draftView.selected.has(draft.number));
+  draftGroup.hidden = chosen.length === 0;
+  draftGroup.innerHTML = chosen.length === 0 ? "" : `
+    <p class="min-w-0 flex-1"><strong>${chosen.length} message${chosen.length > 1 ? "s" : ""} choisi${chosen.length > 1 ? "s" : ""}</strong> : ${chosen.map((draft) => `n° ${draft.number} ${escapeHtml(draft.recipient)}`).join(", ")}</p>
+    <button type="button" data-draft-group>${icon("check")}Valider la sélection</button>`;
+  draftDone.hidden = draftView.settled.length === 0;
+  draftDone.querySelector("ul").innerHTML = draftView.settled.slice(0, 15).map((draft) => `
+    <li><strong>n° ${draft.number} · ${escapeHtml(draft.recipient)}</strong> : ${escapeHtml(DRAFT_DONE_LABELS[draft.status] ?? draft.status)}${draft.settledAt ? ` ${escapeHtml(formatStamp(draft.settledAt))}` : ""}${draft.settledBy ? ` par ${escapeHtml(draft.settledBy)}` : ""}${draft.reason ? ` (${escapeHtml(draft.reason)})` : ""}</li>`).join("");
+}
+
+// « +212 6 00 00 00 10 » for a Moroccan number, « +33… » as it is otherwise.
+function spacedPhone(digits) {
+  const moroccan = /^212(\d)(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(String(digits ?? ""));
+  return moroccan ? `+212 ${moroccan.slice(1).join(" ")}` : `+${digits}`;
+}
+
+function draftCard(draft) {
+  const later = draft.status === "reporte";
+  const phone = draft.phone ? spacedPhone(draft.phone) : "numéro à compléter";
+  const consequence = !draft.phone
+    ? "Rien ne peut partir sans numéro : modifiez le message pour l'ajouter."
+    : draftView.configured
+      ? `Part sur WhatsApp vers ${phone}, depuis le numéro de l'entreprise. Si la personne n'a pas écrit depuis 24 h, elle est d'abord invitée à répondre, et le message part à sa réponse.`
+      : `WhatsApp s'ouvre sur votre appareil vers ${phone}, le texte déjà écrit : vous appuyez sur Envoyer.`;
+  const editing = draftView.editing === draft.number;
+  return `
+    <article class="approval-card draft-card${draft.priority === "haute" ? " is-high" : ""}${later ? " is-later" : ""}" data-draft="${draft.number}">
+      <header>
+        <label class="draft-pick" title="Choisir pour une validation groupée"><input type="checkbox" data-draft-pick="${draft.number}" ${draftView.selected.has(draft.number) ? "checked" : ""} ${later || !draft.phone || !draftView.configured ? "disabled" : ""}><span class="visually-hidden">Choisir le message n° ${draft.number}</span></label>
+        <div class="min-w-0 flex-1">
+          <h3>${escapeHtml(draft.recipient)} <small class="muted">n° ${draft.number}</small></h3>
+          <p>${escapeHtml(MESSAGE_KIND_LABELS[draft.kind] ?? "Message")} · ${draft.origin === "whatsapp" ? "demandé sur WhatsApp" : "demandé dans le cockpit"} · ${escapeHtml(formatStamp(draft.createdAt))}</p>
+        </div>
+        <span class="tag ${draft.priority === "haute" ? "danger" : "warning"}">Priorité ${draft.priority === "haute" ? "haute" : "normale"}</span>
+      </header>
+      <div class="approval-meta">${avatar(draft.agent)}<span>Préparé par ${escapeHtml(formatAgent(draft.agent))}</span>${later ? `<span class="tag">Reporté : ${escapeHtml(formatStamp(draft.until))}</span>` : ""}${draft.edited ? '<span class="tag">Modifié</span>' : ""}</div>
+      <dl class="draft-facts">
+        <div><dt>Objectif</dt><dd>${escapeHtml(draft.objective || MESSAGE_KIND_LABELS[draft.kind] || "Message")}</dd></div>
+        <div><dt>Destinataire</dt><dd>${escapeHtml(draft.recipient)} · ${escapeHtml(phone)}</dd></div>
+        <div><dt>Pièces jointes</dt><dd>Aucune</dd></div>
+        <div><dt>Ce qui se passera</dt><dd>${escapeHtml(consequence)}</dd></div>
+      </dl>
+      ${editing ? `
+        <form class="draft-edit" data-draft-edit="${draft.number}">
+          <label>Numéro WhatsApp<input name="phone" value="${escapeHtml(draft.phone ? `+${draft.phone}` : "")}" placeholder="06 12 34 56 78"></label>
+          <label>Message exact<textarea name="message" rows="${Math.min(10, Math.max(3, draft.message.split("\n").length + 1))}">${escapeHtml(draft.message)}</textarea></label>
+          <div class="flex flex-wrap gap-2"><button type="submit">Enregistrer</button><button type="button" class="secondary" data-draft-cancel>Annuler</button></div>
+        </form>` : `
+        <p class="draft-label">Message exact</p>
+        <blockquote class="draft-text">${escapeHtml(draft.message)}</blockquote>`}
+      ${draft.lastError ? `<p class="draft-error">Dernier essai non parti : ${escapeHtml(draft.lastError)}</p>` : ""}
+      ${editing ? "" : `
+        <div class="approval-actions">
+          <button type="button" data-draft-send="${draft.number}" ${draft.phone ? "" : "disabled"}>${icon("check")}Valider${later ? " maintenant" : ""}</button>
+          <button type="button" class="secondary" data-draft-modify="${draft.number}">${icon("file-pen")}Modifier</button>
+          <button type="button" class="secondary" data-draft-later="${draft.number}" aria-expanded="${draftView.later === draft.number}">${icon("clock")}Reporter</button>
+          <button type="button" class="danger" data-draft-refuse="${draft.number}">${icon("x")}Refuser</button>
+        </div>
+        ${draftView.later === draft.number ? `
+          <div class="draft-later" role="group" aria-label="Reporter le message n° ${draft.number}">
+            <span>Reporter à :</span>
+            <button type="button" class="secondary" data-draft-until="heure">Dans 1 h</button>
+            <button type="button" class="secondary" data-draft-until="demain">Demain 9 h</button>
+            <button type="button" class="secondary" data-draft-until="lundi">Lundi 9 h</button>
+          </div>` : ""}`}
+    </article>
+  `;
+}
+
+// « Dans 1 h », « Demain 9 h », « Lundi 9 h », on the person's clock.
+function draftLaterDate(choice) {
+  const date = new Date();
+  if (choice === "heure") {
+    return new Date(date.getTime() + 3_600_000);
+  }
+  date.setDate(date.getDate() + (choice === "lundi" ? ((8 - date.getDay()) % 7 || 7) : 1));
+  date.setHours(9, 0, 0, 0);
+  return date;
+}
+
+async function sendDraft(number, button) {
+  button.disabled = true;
+  try {
+    const result = await companyRequest("POST", `/api/whatsapp/drafts/${number}/send`, {});
+    if (result.link) {
+      globalThis.open?.(result.link, "_blank", "noopener");
+    }
+    showToast(result.link ? "Validé : WhatsApp s'ouvre avec le message, appuyez sur Envoyer." : result.waiting ? "Validé : la personne est invitée à répondre, et le message part à sa réponse." : "Validé et envoyé.");
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+  draftView.selected.delete(number);
+  await refreshDrafts();
+}
+
+async function sendDraftGroup(button) {
+  const chosen = draftView.waiting.filter((draft) => draftView.selected.has(draft.number));
+  if (chosen.length === 0) {
+    return;
+  }
+  const list = chosen.map((draft) => `• n° ${draft.number}, ${draft.recipient} (+${draft.phone}) :\n« ${draft.message.length > 220 ? `${draft.message.slice(0, 217)}…` : draft.message} »`).join("\n\n");
+  if (!globalThis.confirm?.(`Envoyer ces ${chosen.length} messages depuis le numéro de l'entreprise ?\n\n${list}`)) {
+    return;
+  }
+  button.disabled = true;
+  try {
+    const { results } = await companyRequest("POST", "/api/whatsapp/drafts/send", { numbers: chosen.map((draft) => draft.number) });
+    const failed = results.filter((result) => !result.ok);
+    showToast(failed.length === 0
+      ? `${results.length} message${results.length > 1 ? "s" : ""} validé${results.length > 1 ? "s" : ""} et envoyé${results.length > 1 ? "s" : ""}.`
+      : `${results.length - failed.length} parti${results.length - failed.length > 1 ? "s" : ""}, ${failed.length} non parti${failed.length > 1 ? "s" : ""} : ${failed.map((result) => `n° ${result.number} (${result.error})`).join(" ; ")}`, failed.length > 0 ? "warn" : "ok");
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+  draftView.selected.clear();
+  await refreshDrafts();
+}
+
+async function changeDraft(number, body, done) {
+  try {
+    await companyRequest("PUT", `/api/whatsapp/drafts/${number}`, body);
+    showToast(done);
+  } catch (error) {
+    showToast(error.message, "warn");
+    return false;
+  }
+  draftView.editing = null;
+  draftView.later = null;
+  draftView.selected.delete(number);
+  await refreshDrafts();
+  return true;
+}
+
+draftCenter?.addEventListener?.("click", (event) => {
+  const button = event.target.closest?.("button");
+  if (!button || button.disabled) {
+    return;
+  }
+  const number = Number(button.closest("[data-draft]")?.dataset.draft);
+  const data = button.dataset;
+  if ("draftGroup" in data) {
+    sendDraftGroup(button);
+  } else if ("draftSend" in data) {
+    sendDraft(number, button);
+  } else if ("draftModify" in data) {
+    draftView.editing = number;
+    draftView.later = null;
+    renderDrafts();
+    draftList.querySelector(`[data-draft-edit="${number}"] textarea`)?.focus();
+  } else if ("draftCancel" in data) {
+    draftView.editing = null;
+    renderDrafts();
+  } else if ("draftLater" in data) {
+    draftView.later = draftView.later === number ? null : number;
+    renderDrafts();
+  } else if ("draftUntil" in data) {
+    const until = draftLaterDate(data.draftUntil);
+    changeDraft(number, { action: "reporter", until: until.toISOString() }, `Reporté : il revient ${formatStamp(until.toISOString())}.`);
+  } else if ("draftRefuse" in data) {
+    const draft = draftView.waiting.find((entry) => entry.number === number);
+    if (globalThis.confirm?.(`Refuser le message n° ${number} pour ${draft?.recipient ?? "ce destinataire"} ? Il ne partira pas.`)) {
+      changeDraft(number, { action: "refuser" }, "Refusé : ce message ne partira pas.");
+    }
+  }
+});
+
+draftCenter?.addEventListener?.("change", (event) => {
+  const pick = event.target.closest?.("[data-draft-pick]");
+  if (pick) {
+    const number = Number(pick.dataset.draftPick);
+    if (pick.checked) {
+      draftView.selected.add(number);
+    } else {
+      draftView.selected.delete(number);
+    }
+    renderDrafts();
+  }
+});
+
+draftCenter?.addEventListener?.("submit", (event) => {
+  const form = event.target.closest?.("[data-draft-edit]");
+  if (!form) {
+    return;
+  }
+  event.preventDefault();
+  const fields = new FormData(form);
+  changeDraft(Number(form.dataset.draftEdit), { action: "modifier", message: String(fields.get("message") ?? ""), phone: String(fields.get("phone") ?? "") }, "Message modifié : relisez-le, puis validez.");
+});
+
 function renderApprovals() {
   const localApprovals = state.current?.decisionsRequired?.filter((decision) => decision.type === "approval") ?? [];
   const approvals = mergeApprovals(localApprovals, state.approvals);
-  const pending = approvals.filter((approval) => approval.status === "pending").length;
+  // The messages waiting in the validation centre count with the approvals.
+  const drafts = draftView.waiting.filter((draft) => draft.status === "a_valider").length;
+  const pending = approvals.filter((approval) => approval.status === "pending").length + drafts;
   approvalCount.textContent = String(pending);
   approvalCount.hidden = pending === 0;
   updateOverview({ approvals: pending });
+  if (approvals.length === 0 && draftView.waiting.length > 0) {
+    approvalList.innerHTML = "";
+    return;
+  }
   if (approvals.length === 0) {
     approvalList.innerHTML = `
       <div class="all-clear">

@@ -3091,7 +3091,7 @@ function recordMessage(args, agent, outcome) {
     ok: true,
     destinataire: result.draft.recipient,
     numero_connu: result.draft.phone !== null,
-    statut: "Message prêt dans le cockpit : Hiba l'envoie avec le bouton WhatsApp."
+    statut: "Message gardé dans le centre de validation du cockpit : il ne part que lorsqu'une personne autorisée le valide."
   };
 }
 

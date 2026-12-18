@@ -2705,6 +2705,87 @@
     @apply mt-4 flex flex-wrap gap-2;
   }
 
+  /* The validation centre's messages: what leaves, to whom, and why. */
+  .draft-center {
+    @apply flex flex-col gap-3;
+  }
+
+  .draft-head h3 {
+    @apply text-base font-semibold;
+  }
+
+  .draft-head p {
+    @apply text-[13px] text-muted;
+  }
+
+  .draft-group {
+    @apply sticky top-2 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand/30 bg-brand-soft px-4 py-3 text-sm shadow-card;
+  }
+
+  .draft-card.is-high::before {
+    @apply bg-danger;
+  }
+
+  .draft-card.is-later {
+    @apply opacity-80;
+  }
+
+  .draft-card header {
+    @apply items-start;
+  }
+
+  .draft-pick {
+    @apply mt-0.5 flex size-6 shrink-0 cursor-pointer items-center justify-center;
+  }
+
+  .draft-pick input {
+    @apply size-4 accent-brand;
+  }
+
+  .draft-facts {
+    @apply mt-3 grid gap-x-4 gap-y-2 text-[13px] sm:grid-cols-2;
+  }
+
+  .draft-facts dt {
+    @apply text-[11.5px] font-semibold tracking-wide text-muted uppercase;
+  }
+
+  .draft-facts dd {
+    @apply text-ink-2;
+  }
+
+  .draft-label {
+    @apply mt-3 text-[11.5px]! font-semibold tracking-wide uppercase;
+  }
+
+  .draft-text {
+    @apply mt-1 rounded-xl border border-line bg-surface-2 px-3.5 py-2.5 text-[14px] whitespace-pre-line text-ink;
+  }
+
+  .draft-error {
+    @apply mt-2 text-[13px]! text-danger!;
+  }
+
+  .draft-edit {
+    @apply mt-3 flex flex-col gap-2.5;
+  }
+
+  .draft-edit label {
+    @apply flex flex-col gap-1 text-[13px] font-medium;
+  }
+
+  .draft-later {
+    @apply mt-2.5 flex flex-wrap items-center gap-2 text-[13px];
+  }
+
+  .draft-done summary {
+    @apply cursor-pointer text-[13px] font-semibold text-muted;
+  }
+
+  .draft-done ul {
+    @apply mt-2 flex flex-col gap-1.5 text-[13px] text-ink-2;
+  }
+
   .history-item {
     @apply flex cursor-pointer gap-2.5 p-3 transition hover:border-brand/40 hover:bg-brand-soft;
   }

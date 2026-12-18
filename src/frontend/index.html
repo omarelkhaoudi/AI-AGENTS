@@ -1014,6 +1014,16 @@
             <p>Aucune action sensible n'est exécutée automatiquement : l'agent prépare, vous décidez.</p>
             <button type="button" class="secondary" id="refresh-approvals"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Rafraîchir</button>
           </header>
+          <!-- The messages the agents prepared: Valider, Modifier, Refuser, Reporter (message-drafts.js). -->
+          <section id="draft-center" class="draft-center" aria-labelledby="draft-title" hidden>
+            <div class="draft-head">
+              <h3 id="draft-title">Messages à envoyer</h3>
+              <p>Préparés par les agents : aucun ne part avant la décision d'une personne autorisée.</p>
+            </div>
+            <div id="draft-group" class="draft-group" role="status" hidden></div>
+            <div id="draft-list" class="approval-list"></div>
+            <details id="draft-done" class="draft-done" hidden><summary>Décidés récemment</summary><ul></ul></details>
+          </section>
           <div id="approval-list" class="approval-list"></div>
         </section>
 

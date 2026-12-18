@@ -185,7 +185,7 @@ function firstName(name) {
 // gets nothing.
 // clients: the clients' sheets (client-book.js); an unknown number that writes
 // gets its prospect sheet.
-export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, workshop = null, recordFollowUp = null, tasks = null, transcriber = null, documents = null, secondFactor = null, identity = null, clients = null, suspended = false, halted = async () => false, clock = () => new Date(), log = () => {} }) {
+export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, workshop = null, recordFollowUp = null, tasks = null, transcriber = null, documents = null, secondFactor = null, identity = null, clients = null, suspended = false, halted = async () => false, messageDrafts = null, draftCheck = null, clock = () => new Date(), log = () => {} }) {
   const wrongCodes = new Map();
   // One number's messages are handled in the order they came.
   const lanes = new Map();
@@ -283,7 +283,7 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
 
   // What the Director's answer brings besides its words: the files to send
   // after it, what now waits for the direction's word, and the lines saying so.
-  async function deliveryOf(outcome) {
+  async function deliveryOf(outcome, kept = []) {
     const lines = [];
     const files = [];
     const pending = [];
@@ -310,7 +310,8 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     const drafts = outcome.messages ?? [];
     const sendable = drafts.filter((draft) => draft.phone);
     for (const draft of sendable) {
-      pending.push({ key: `message:${draft.phone}:${draft.kind}`, kind: "message", label: `message pour ${draft.recipient}`, recipient: draft.recipient, phone: draft.phone, messageKind: draft.kind, text: draft.message });
+      const draftNumber = kept.find((entry) => entry.recipient.toLowerCase() === String(draft.recipient).toLowerCase() && entry.kind === draft.kind)?.number ?? null;
+      pending.push({ key: `message:${draft.phone}:${draft.kind}`, kind: "message", draftNumber, label: `message pour ${draft.recipient}`, recipient: draft.recipient, phone: draft.phone, messageKind: draft.kind, text: draft.message });
     }
     if (sendable.length > 0) {
       lines.push(...sendable.map((draft) => `Message préparé pour ${draft.recipient} (${draft.phone}) :\n« ${clip(draft.message, 900)} »`));
@@ -421,6 +422,10 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
         return null;
       }
       await inbox.removePending(message.from, dropped.map((item) => item.key));
+      // A message dropped here is refused in the cockpit's validation centre too.
+      for (const item of dropped.filter((entry) => entry.kind === "message" && entry.draftNumber && messageDrafts)) {
+        await messageDrafts.refuse(item.draftNumber, { reason: "annulé sur WhatsApp", by: "direction (WhatsApp)" }).catch(() => {});
+      }
       return { text: `Abandonné : ${dropped.map((item) => item.label).join(", ")}. Rien n'a été généré ni envoyé.` };
     }
     if (word.action === "envoyer") {
@@ -436,10 +441,32 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       }
       const lines = [];
       for (const draft of drafts) {
+        // The one in the validation centre: its rights read again, and taken
+        // once, so a message validated in the cockpit does not leave twice.
+        const tracked = Boolean(draft.draftNumber && messageDrafts);
+        if (tracked) {
+          const refusedDraft = draftCheck ? await draftCheck(draft.draftNumber).catch((error) => error.message) : null;
+          if (refusedDraft) {
+            lines.push(`Message pour ${draft.recipient} non envoyé : ${refusedDraft}`);
+            continue;
+          }
+          try {
+            await messageDrafts.claim(draft.draftNumber, { by: "direction (WhatsApp)" });
+          } catch (error) {
+            lines.push(`Message pour ${draft.recipient} non envoyé : ${error.message}`);
+            continue;
+          }
+        }
         try {
           await send({ to: draft.phone, text: draft.text, name: draft.recipient, by: "direction (WhatsApp)", kind: draft.messageKind ?? "autre" });
+          if (tracked) {
+            await messageDrafts.settle(draft.draftNumber, { status: "envoye", by: "direction (WhatsApp)", via: "validé sur WhatsApp" }).catch(log);
+          }
           lines.push(`Message envoyé à ${draft.recipient}.`);
         } catch (error) {
+          if (tracked) {
+            await messageDrafts.settle(draft.draftNumber, { status: "echec", by: "direction (WhatsApp)", error: error.message }).catch(log);
+          }
           log(error);
           lines.push(`Message pour ${draft.recipient} non envoyé${error instanceof WhatsAppCloudError ? ` : ${error.message}` : "."}`);
         }
@@ -606,7 +633,14 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
         ...(person ? { rights: person.rights ?? null, ownership: person.ownership ?? null, confidential: person.confidential === true, author: person.name ?? "" } : {})
       });
       await inbox.setConversation(message.from, outcome.conversationId);
-      delivery = await deliveryOf(outcome);
+      // The messages prepared wait in the validation centre as well.
+      const kept = messageDrafts && (outcome.messages ?? []).length > 0
+        ? await messageDrafts.record(outcome.messages, { origin: "whatsapp", objective: typed, by: person?.name || "direction (WhatsApp)", conversationId: outcome.conversationId ?? null }).catch((error) => {
+          log(error);
+          return [];
+        })
+        : [];
+      delivery = await deliveryOf(outcome, kept);
       if (outcome.needsCode) {
         delivery.lines.push(CODE_HOW);
       }

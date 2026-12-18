@@ -81,6 +81,8 @@ import { createEmailPoller } from "../agent/email-poller.js";
 import { imapSettingsFromEnv } from "../integrations/email-imap.js";
 import { EmailError, MAX_ATTACHMENTS, createSmtpMailer, emailSettingsFromEnv, isEmailAddress } from "../integrations/email-smtp.js";
 import { createWhatsAppGateway } from "../agent/whatsapp-gateway.js";
+import { MessageDraftError, createMemoryMessageDraftBook, createMessageDrafts } from "../agent/message-drafts.js";
+import { WHATSAPP_MESSAGE_TOOL, whatsAppLink } from "../agent/whatsapp.js";
 import { FOLLOW_UP_CHANNELS, SALE_CHANNELS, SalesBookError, createMemoryFollowUpBook, dueReminders, isoDay, quotePipeline, salesReport } from "../agent/sales-book.js";
 import { createCatalogueLoader } from "../agent/catalogue.js";
 import { REPORT_AXES, commercialReport } from "../agent/commercial-report.js";
@@ -261,6 +263,9 @@ export function buildApi({
   // The direction's automations and their waiting actions
   // (data/automatisations.json for the server process).
   automationBook = null,
+  // The messages the agents prepared, waiting for a person's decision
+  // (data/messages-a-valider.json for the server process).
+  messageDraftBook = null,
   // The subscription of this instance (HKIDS_PLAN); null for the pilot.
   subscription = planFromEnv(),
   // The pilot's indicators: the day it started (HKIDS_PILOT_START, AAAA-MM-JJ),
@@ -984,6 +989,26 @@ export function buildApi({
   // Voice into text: WhatsApp's voice notes and the cockpit's microphone use
   // the same transcriber, and the same OpenAI key as the agents.
   const voiceTranscriber = whatsAppTranscriber === undefined ? createOpenAiTranscriberFromEnv({ onUsage: (heard) => usage.recordTranscription(heard) }) : whatsAppTranscriber;
+  // The validation centre's messages (message-drafts.js). Before one leaves,
+  // the rights are read again: its number, and its agent, still in the team
+  // and still allowed to prepare messages. The person's own right to send is
+  // the route's, read at that moment too.
+  const messageDrafts = createMessageDrafts({ book: messageDraftBook ?? createMemoryMessageDraftBook(), clock });
+  const draftRefused = async (draft) => {
+    if (!draft.phone) {
+      return "Numéro WhatsApp à compléter : modifiez le message pour l'ajouter.";
+    }
+    if (SPECIALIST_IDS.includes(draft.agent)) {
+      if (typeof agentSettings.isActive === "function" && !(await agentSettings.isActive(draft.agent))) {
+        return `L'agent « ${draft.agent} » n'est plus dans l'équipe : ce message ne part pas. Refusez-le, ou demandez-le à nouveau.`;
+      }
+      const settings = typeof agentSettings.settings === "function" ? await agentSettings.settings(draft.agent) : null;
+      if ((settings?.forbiddenTools ?? []).includes(WHATSAPP_MESSAGE_TOOL.name)) {
+        return `L'agent « ${draft.agent} » n'a plus le droit de préparer des messages : ce message ne part pas.`;
+      }
+    }
+    return null;
+  };
   const whatsApp = createWhatsAppGateway({
     config: whatsAppSettings,
     suspended,
@@ -995,6 +1020,8 @@ export function buildApi({
     teamBook: teamFeed,
     agent,
     workshop,
+    messageDrafts,
+    draftCheck: async (number) => draftRefused(await messageDrafts.get(number)),
     // A follow-up a team member reports (« relance du devis 170 faite »).
     // A task's person and the direction move tasks from WhatsApp.
     tasks: {
@@ -4402,6 +4429,104 @@ export function buildApi({
       }
     });
 
+    // --- The validation centre: the messages the agents prepared ----------
+    // Whoever reads the clients sees them. A person with the right to send
+    // validates one, or several with the whole list before their eyes; the
+    // right to modify lets them change, refuse or put one off.
+    const sendDraftError = (reply, error) => (error instanceof MessageDraftError
+      ? reply.code(error.statusCode).send({ error: error.message, details: { code: error.code } })
+      : sendDomainError(reply, "Message à valider : l'opération a échoué.", error));
+    const draftBy = (request) => request.principal.name ?? request.principal.userId ?? "direction";
+
+    // « Valider »: the rights read again, taken once, then sent from the
+    // company's number, or opened in WhatsApp when the number is not linked.
+    const validateDraft = async (number, { message, phone, by }) => {
+      let draft = await messageDrafts.get(number);
+      if (message !== undefined || phone !== undefined) {
+        draft = await messageDrafts.edit(number, { message, phone }, { by });
+      }
+      const refused = await draftRefused(draft);
+      if (refused) {
+        return { ok: false, error: refused, code: "DRAFT_NOT_ALLOWED", statusCode: 409 };
+      }
+      const claimed = await messageDrafts.claim(number, { by });
+      if (!whatsApp.configured) {
+        const opened = await messageDrafts.settle(number, { status: "ouvert", by, via: "WhatsApp du téléphone" });
+        await teamFeed.log({ agent: claimed.agent, kind: "validation", text: `Message n° ${claimed.number} pour ${claimed.recipient} validé et ouvert dans WhatsApp.`, by });
+        return { ok: true, draft: opened, link: whatsAppLink(claimed.phone, claimed.message) };
+      }
+      try {
+        const sent = await whatsApp.send({ to: claimed.phone, text: claimed.message, name: claimed.recipient, kind: claimed.kind, by });
+        const waiting = sent?.status === "waiting";
+        const settled = await messageDrafts.settle(number, { status: "envoye", by, via: waiting ? "part à sa réponse (fenêtre de 24 h)" : "numéro de l'entreprise" });
+        await teamFeed.log({ agent: claimed.agent, kind: "validation", text: `Message n° ${claimed.number} pour ${claimed.recipient} validé et ${waiting ? "gardé jusqu'à sa réponse" : "envoyé"}.`, by });
+        return { ok: true, draft: settled, waiting };
+      } catch (error) {
+        await messageDrafts.settle(number, { status: "echec", by, error: error.message });
+        if (error instanceof WhatsAppCloudError) {
+          return { ok: false, error: error.message, code: error.code, statusCode: WHATSAPP_STATUS[error.code] ?? 502 };
+        }
+        throw error;
+      }
+    };
+
+    app.get("/api/whatsapp/drafts", readRouteOptions(), async () => ({ ...(await messageDrafts.list()), configured: whatsApp.configured }));
+
+    app.put("/api/whatsapp/drafts/:number", writeRouteOptions(), async (request, reply) => {
+      const by = draftBy(request);
+      const action = request.body?.action;
+      try {
+        if (action === "modifier") {
+          return { draft: await messageDrafts.edit(request.params.number, { message: request.body?.message, phone: request.body?.phone }, { by }) };
+        }
+        if (action === "refuser") {
+          const draft = await messageDrafts.refuse(request.params.number, { reason: request.body?.reason, by });
+          await teamFeed.log({ agent: draft.agent, kind: "validation", text: `Message n° ${draft.number} pour ${draft.recipient} refusé : il ne part pas.`, by });
+          return { draft };
+        }
+        if (action === "reporter") {
+          return { draft: await messageDrafts.postpone(request.params.number, { until: request.body?.until, by }) };
+        }
+        return reply.code(400).send({ error: "Action : modifier, refuser ou reporter.", details: { code: "DRAFT_ACTION" } });
+      } catch (error) {
+        return sendDraftError(reply, error);
+      }
+    });
+
+    app.post("/api/whatsapp/drafts/:number/send", writeRouteOptions(), async (request, reply) => {
+      try {
+        const result = await validateDraft(request.params.number, { message: request.body?.message, phone: request.body?.phone, by: draftBy(request) });
+        return result.ok
+          ? reply.code(201).send({ draft: result.draft, link: result.link ?? null, waiting: result.waiting === true })
+          : reply.code(result.statusCode).send({ error: result.error, details: { code: result.code } });
+      } catch (error) {
+        return sendDraftError(reply, error);
+      }
+    });
+
+    // Several at once: each is validated as if alone, and the answer says
+    // what became of each. Only from the company's number.
+    app.post("/api/whatsapp/drafts/send", writeRouteOptions(), async (request, reply) => {
+      const numbers = Array.isArray(request.body?.numbers) ? [...new Set(request.body.numbers.map(Number).filter(Number.isInteger))].slice(0, 30) : [];
+      if (numbers.length === 0) {
+        return reply.code(400).send({ error: "Choisissez les messages à valider.", details: { code: "DRAFT_NONE" } });
+      }
+      if (!whatsApp.configured) {
+        return reply.code(503).send({ error: "La validation groupée envoie depuis le numéro WhatsApp de l'entreprise, qui n'est pas branché : validez-les un par un.", details: { code: "WHATSAPP_NOT_CONFIGURED" } });
+      }
+      const by = draftBy(request);
+      const results = [];
+      for (const number of numbers) {
+        try {
+          const result = await validateDraft(number, { by });
+          results.push(result.ok ? { number, ok: true, waiting: result.waiting === true } : { number, ok: false, error: result.error });
+        } catch (error) {
+          results.push({ number, ok: false, error: error.message });
+        }
+      }
+      return { results };
+    });
+
     // --- E-mail: the company's address, out -------------------------------
     app.get("/api/email", readRouteOptions(), async () => ({
       configured: mailer.configured,
@@ -4913,7 +5038,7 @@ export function buildApi({
         }
       }
       try {
-        return reply.code(200).send(await agent.chat({
+        const answer = await agent.chat({
           message: request.body?.message,
           photos: request.body?.photos,
           files: request.body?.files,
@@ -4930,7 +5055,19 @@ export function buildApi({
           // To one agent directly (CDC section 2), rather than the Director.
           agent: typeof request.body?.agent === "string" && request.body.agent !== "" ? request.body.agent : null,
           author: request.principal.name ?? ""
-        }));
+        });
+        // The messages the agents prepared wait in the validation centre; the
+        // answer gives each its number there.
+        const drafted = Array.isArray(answer?.messages) ? answer.messages : [];
+        if (drafted.length === 0) {
+          return reply.code(200).send(answer);
+        }
+        const kept = await messageDrafts.record(drafted, { origin: "cockpit", objective: typeof request.body?.message === "string" ? request.body.message : "", by: request.principal.name ?? request.principal.userId ?? "direction", conversationId: answer.conversationId ?? null }).catch((error) => {
+          app.log.error(error);
+          return [];
+        });
+        const numberOf = (draft) => kept.find((entry) => entry.recipient.toLowerCase() === String(draft.recipient).toLowerCase() && entry.kind === draft.kind)?.number ?? null;
+        return reply.code(200).send({ ...answer, messages: drafted.map((draft) => ({ ...draft, number: numberOf(draft) })) });
       } catch (error) {
         if (error instanceof DirectorAgentError) {
           const statusCode = error.code === "AGENT_FORBIDDEN" ? 403 : ["AGENT_MESSAGE_EMPTY", "AGENT_PHOTO_INVALID", "AGENT_FILE_INVALID", "AGENT_UNKNOWN"].includes(error.code) ? 400 : 503;

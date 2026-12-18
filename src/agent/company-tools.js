@@ -443,6 +443,121 @@ export const ASSIGN_TASK_TOOL = Object.freeze({
   }
 });
 
+// An instruction of the direction with several actions, some waiting for
+// others (CDC section 3: « demande à la production où en est la commande 165,
+// vérifie le règlement avec la comptabilité et informe le client après ma
+// validation »): one task per action, linked.
+export const LINKED_TASKS_TOOL = Object.freeze({
+  type: "function",
+  name: "decouper_en_taches",
+  description: "Découpe une instruction de la direction en tâches liées, une par action distincte, chacune confiée à un métier et à une personne (ou au client), et dont certaines attendent la fin d'autres (« informe le client après » attend les réponses). Les tâches sans attente partent en validation tout de suite ; une tâche qui attend est préparée par son agent avec les réponses des tâches dont elle dépend, puis validée par la direction. Un message au client attend toujours au moins une tâche. À n'utiliser que quand la direction demande des actions à des personnes (« demande à… », « vérifie avec… », « informe… ») ; pour une question à laquelle tes données répondent, réponds toi-même.",
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      instruction: { type: "string", description: "L'instruction de la direction, telle qu'elle l'a donnée." },
+      commande: { type: "string", description: "Numéro de la commande ou du dossier concerné ; chaîne vide sinon." },
+      taches: {
+        type: "array",
+        minItems: 1,
+        maxItems: 8,
+        items: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            etiquette: { type: "string", description: "T1, T2, T3… dans l'ordre." },
+            agent: { type: "string", enum: OWNERS, description: "Le métier qui porte la tâche (commercial pour un message au client)." },
+            destinataire: { type: "string", enum: ["equipe", "client"], description: "equipe = une personne de l'entreprise qui exécute et répond ; client = un message au client, rédigé quand les tâches attendues ont répondu." },
+            personne: { type: "string", description: "Qui s'en charge (ou le nom du client) ; chaîne vide pour la personne reliée au métier." },
+            telephone: { type: "string", description: "Son numéro WhatsApp s'il est donné ; chaîne vide sinon." },
+            demande: { type: "string", description: "Ce que la tâche demande, précis : « Dire où en est la commande 165 et sa date de livraison »." },
+            depend_de: { type: "array", items: { type: "string" }, description: "Les étiquettes des tâches qu'elle attend (« T1 », « T2 ») ; liste vide si aucune." },
+            echeance: { type: "string", description: "Date limite JJ/MM/AAAA." },
+            priorite: { type: "string", enum: Object.keys(SEVERITIES) }
+          },
+          required: ["etiquette", "agent", "destinataire", "personne", "telephone", "demande", "depend_de", "echeance", "priorite"]
+        }
+      }
+    },
+    required: ["instruction", "commande", "taches"]
+  }
+});
+
+export async function createLinkedTasks(args, context, by) {
+  const { books } = context;
+  const list = Array.isArray(args.taches) ? args.taches : [];
+  const labels = list.map((entry) => text(entry.etiquette).toUpperCase());
+  if (list.length === 0) {
+    return { ok: false, erreur: "Aucune tâche à créer." };
+  }
+  if (new Set(labels).size !== labels.length || labels.some((label) => !label)) {
+    return { ok: false, erreur: "Chaque tâche a sa propre étiquette (T1, T2…)." };
+  }
+  // A task waits only for tasks before it: no loop, and each exists when it is created.
+  for (const [index, entry] of list.entries()) {
+    const unknown = (entry.depend_de ?? []).map((label) => text(label).toUpperCase()).filter((label) => !labels.slice(0, index).includes(label));
+    if (unknown.length > 0) {
+      return { ok: false, erreur: `${labels[index]} attend ${unknown.join(", ")}, qui doit venir avant elle dans la liste.` };
+    }
+    if (entry.destinataire === "client" && (entry.depend_de ?? []).length === 0) {
+      return { ok: false, erreur: `${labels[index]} : un message au client qui n'attend aucune tâche se prépare avec preparer_message_whatsapp.` };
+    }
+  }
+  const outcome = context.outcome ?? null;
+  const numbers = {};
+  const created = [];
+  try {
+    for (const [index, entry] of list.entries()) {
+      const agent = OWNERS.includes(entry.agent) ? entry.agent : "director";
+      const client = entry.destinataire === "client";
+      const member = client ? null : await books.team.member(agent);
+      const given = text(entry.telephone) ? normalizeWhatsAppNumber(text(entry.telephone)) : "";
+      if (given === null) {
+        return { ok: false, erreur: `${labels[index]} : numéro WhatsApp illisible.`, creees: created };
+      }
+      const person = text(entry.personne) || member?.name || "";
+      const phone = given || (client ? "" : !text(entry.personne) || text(entry.personne) === member?.name ? member?.phone ?? "" : "");
+      const anomaly = await books.improvement.createTask({
+        fact: text(entry.demande),
+        agent,
+        person,
+        phone,
+        dueDate: text(entry.echeance),
+        severity: SEVERITIES[entry.priorite] ? entry.priorite : "moyenne",
+        orderNumber: text(args.commande),
+        by,
+        validated: !outcome,
+        group: { id: created[0]?.numero ? String(created[0].numero) : "", instruction: text(args.instruction) },
+        dependsOn: (entry.depend_de ?? []).map((label) => numbers[text(label).toUpperCase()]),
+        client
+      });
+      numbers[labels[index]] = anomaly.number;
+      const waiting = anomaly.task.waitingFor?.length > 0;
+      if (!client && !waiting && anomaly.task.status === "a_valider" && outcome) {
+        const message = taskMessageText(anomaly);
+        outcome.messages = [...(outcome.messages ?? []).filter((draft) => draft.task !== anomaly.number), { agent: SPECIALISTS[agent] ? agent : "director", recipient: person || anomaly.task.phone, kind: "tache_equipe", phone: anomaly.task.phone, message, link: whatsAppLink(anomaly.task.phone, message), task: anomaly.number, priority: anomaly.severity === "haute" ? "haute" : "normale" }];
+      }
+      created.push({
+        etiquette: labels[index],
+        numero: anomaly.number,
+        pour: `${person || (client ? "le client" : agent)}${client ? " (client)" : ` (${SPECIALISTS[agent]?.label ?? agent})`}`,
+        etat: waiting
+          ? `attend les tâches n° ${anomaly.task.waitingFor.join(", ")} ; ${client ? "le message au client sera rédigé avec leurs réponses, puis validé par la direction" : "son message partira en validation avec leurs réponses"}`
+          : anomaly.task.status === "a_valider" ? (phone ? "message en attente dans le centre de validation" : "sans numéro WhatsApp : à remettre en main propre")
+            : phone ? "message WhatsApp demandé" : "sans numéro WhatsApp : à remettre en main propre"
+      });
+    }
+    await books.team.log({ agent: "director", kind: "amelioration", text: `Instruction découpée en ${created.length} tâches liées : ${created.map((entry) => `n° ${entry.numero}`).join(", ")}.`, ref: `anomalie:${created[0].numero}`, by });
+    return {
+      ok: true,
+      taches: created,
+      rappel: "Rien n'est envoyé sans validation. Présente les tâches avec leur numéro et ce que chacune attend ; ne dis jamais qu'un message est parti ou qu'une réponse est arrivée."
+    };
+  } catch (error) {
+    return { ...bookError(error), ...(created.length > 0 ? { creees: created } : {}) };
+  }
+}
+
 export const TASK_TOOL = Object.freeze({
   type: "function",
   name: "suivre_tache",
@@ -716,6 +831,7 @@ export function describeAnomaly(anomaly) {
     cause: anomaly.cause ?? null,
     regle: anomaly.rule ?? null,
     gravite: SEVERITIES[anomaly.severity ?? "moyenne"],
+    ...(anomaly.group ? { instruction: anomaly.group.instruction, groupe: Number(anomaly.group.id) || anomaly.group.id } : {}),
     tache: anomaly.task
       ? {
         confiee_a: anomaly.task.person || anomaly.task.agent,
@@ -725,7 +841,9 @@ export function describeAnomaly(anomaly) {
         ...(anomaly.task.instruction ? { consigne: anomaly.task.instruction } : {}),
         ...(anomaly.task.blockedReason && anomaly.task.status === "bloquee" ? { blocage: anomaly.task.blockedReason } : {}),
         ...(anomaly.task.resolution ? { resolution: anomaly.task.resolution } : {}),
-        ...((anomaly.task.proofs ?? []).length > 0 ? { preuves: anomaly.task.proofs.length } : {})
+        ...((anomaly.task.proofs ?? []).length > 0 ? { preuves: anomaly.task.proofs.length } : {}),
+        ...(anomaly.task.dependsOn?.length > 0 ? { depend_de: anomaly.task.dependsOn, attend_encore: anomaly.task.waitingFor ?? [] } : {}),
+        ...(anomaly.task.client ? { pour: "message au client" } : {})
       }
       : "non assignée"
   };

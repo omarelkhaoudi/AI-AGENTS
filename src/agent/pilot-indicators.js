@@ -20,7 +20,9 @@ export function minutesPerMissionFromEnv(env = process.env) {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
-export function pilotIndicators({ anomalies = [], rules = [], orders = [], missions = [], from, to, today = new Date(), minutesPerMission = null }) {
+export function pilotIndicators({ anomalies: given = [], rules = [], orders = [], missions = [], from, to, today = new Date(), minutesPerMission = null }) {
+  // The tasks of an instruction of the direction are no anomaly.
+  const anomalies = given.filter((anomaly) => anomaly.source !== "instruction");
   const inPeriod = (stamp) => {
     const day = typeof stamp === "string" ? stamp.slice(0, 10) : "";
     return day !== "" && day >= from && day <= to;

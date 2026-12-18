@@ -4429,6 +4429,40 @@
     @apply mt-3 flex flex-wrap items-center gap-2;
   }
 
+  /* A linked task: its instruction, what it waits for, who waits for it. */
+  .task-links {
+    @apply mt-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-[13px] text-muted;
+  }
+  .task-links p + p,
+  .task-links ul {
+    @apply mt-1;
+  }
+  .task-links ul {
+    @apply grid gap-1 pl-1;
+  }
+  .task-links li {
+    @apply flex flex-wrap items-center gap-1.5;
+  }
+  .task-links li::before {
+    content: "";
+    @apply inline-block h-2 w-2 shrink-0 rounded-full bg-line;
+  }
+  .task-links li.is-done::before {
+    @apply bg-brand;
+  }
+  .task-links li.is-waiting::before {
+    @apply bg-warn;
+  }
+  .task-client {
+    @apply flex items-center gap-1.5;
+  }
+  .task-wait {
+    @apply flex items-center gap-1.5 text-[13px] text-muted;
+  }
+  .task-wait.is-stuck {
+    @apply text-danger;
+  }
+
   .task-finish {
     @apply mt-3 flex flex-col gap-2.5 rounded-2xl bg-surface-2 p-3;
   }

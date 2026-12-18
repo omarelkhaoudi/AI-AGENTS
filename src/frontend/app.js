@@ -4578,8 +4578,20 @@ improvementList.addEventListener("submit", async (event) => {
   await refreshImprovement();
 });
 improvementList.addEventListener("click", async (event) => {
-  const target = event.target.closest?.("[data-rule-decision], [data-analyse], [data-lift], [data-task-move], [data-closure], [data-false-alarm], [data-task-proof], [data-task-finish-cancel]");
+  const target = event.target.closest?.("[data-rule-decision], [data-analyse], [data-lift], [data-task-move], [data-closure], [data-false-alarm], [data-task-proof], [data-task-finish-cancel], [data-task-prepare]");
   if (!target) {
+    return;
+  }
+  if (target.dataset.taskPrepare) {
+    target.disabled = true;
+    target.classList.add("is-loading");
+    try {
+      const result = await postJson(`/api/improvement/anomalies/${target.dataset.taskPrepare}/prepare`, {});
+      showToast(result.prepared ? "Message préparé : il attend dans « Validations »." : "Toujours rien de préparé : voir l'historique de la tâche.", result.prepared ? undefined : "warn");
+    } catch (error) {
+      showToast(error.message, "warn");
+    }
+    await refreshImprovement();
     return;
   }
   if (target.dataset.falseAlarm) {
@@ -4683,8 +4695,9 @@ function renderImprovement(data) {
   const proposed = rules.filter((rule) => rule.status === "proposee");
   const inForce = rules.filter((rule) => rule.status === "active");
   // An anomaly given as a task stays open until the direction confirms its closure.
-  const open = anomalies.filter(isOpenAnomaly);
-  const waiting = anomalies.filter((anomaly) => anomaly.status === "a_analyser");
+  // The tasks of an instruction of the direction live in the task register only.
+  const open = anomalies.filter((anomaly) => anomaly.source !== "instruction" && isOpenAnomaly(anomaly));
+  const waiting = anomalies.filter((anomaly) => anomaly.source !== "instruction" && anomaly.status === "a_analyser");
   improvementCount.textContent = String(proposed.length);
   improvementCount.hidden = proposed.length === 0;
   if (anomalies.length === 0 && rules.length === 0) {
@@ -4721,7 +4734,7 @@ function renderImprovement(data) {
   if (show("rules") && inForce.length > 0) {
     sections.push(improvementSection("Règles en vigueur", "Données à leur agent, et au Gérant, à chaque mission.", inForce.map((rule) => ruleCard(rule, anomalyOf)).join("")));
   }
-  const past = [...anomalies.filter((anomaly) => !isOpenAnomaly(anomaly)), ...rules.filter((rule) => ["refusee", "retiree"].includes(rule.status))];
+  const past = [...anomalies.filter((anomaly) => anomaly.source !== "instruction" && !isOpenAnomaly(anomaly)), ...rules.filter((rule) => ["refusee", "retiree"].includes(rule.status))];
   if (improvementView.filter === null && past.length > 0) {
     sections.push(`
       <details class="panel improvement-history">
@@ -4805,6 +4818,14 @@ function taskActions(anomaly) {
   const { task } = anomaly;
   if (!task) {
     return "";
+  }
+  // A linked task waiting for others has no message yet; freed but not
+  // prepared (an answer short or contradictory), its history says why.
+  if (task.status === "a_valider" && task.waitingFor?.length > 0) {
+    return `<span class="task-wait">${icon("clock")}Préparée quand ${task.waitingFor.length === 1 ? `la tâche n° ${task.waitingFor[0]} sera terminée` : `les tâches n° ${task.waitingFor.join(", ")} seront terminées`}</span>`;
+  }
+  if (task.status === "a_valider" && task.prepared === false) {
+    return `<span class="task-wait is-stuck">${icon("alert")}Rien n'est préparé : voir l'historique</span><button type="button" class="secondary" data-task-prepare="${anomaly.number}">${icon("sparkles")}Préparer à nouveau</button>`;
   }
   if (task.status === "a_valider") {
     return `<button type="button" class="secondary" data-goto="approvals">${icon("shield")}À valider dans Validations</button>`;
@@ -4896,11 +4917,35 @@ function taskRegister(anomalies) {
             <div><dt>Priorité</dt><dd>${escapeHtml(labels.severities?.[anomaly.severity ?? "moyenne"] ?? anomaly.severity ?? "moyenne")}</dd></div>
           </dl>
           ${anomaly.task.status === "bloquee" && anomaly.task.blockedReason ? `<p class="task-blocked">${icon("alert")}Bloquée : ${escapeHtml(anomaly.task.blockedReason)}</p>` : ""}
+          ${taskLinks(anomaly, given)}
           <div class="task-actions">${taskActions(anomaly)}</div>
           ${taskFinishForm(anomaly)}
           ${taskHistory(anomaly)}
         </article>`).join("")}</div>`}
     </section>`;
+}
+
+// A task of an instruction: the instruction it comes from, the tasks it
+// waits for (and where they stand), and those waiting for it.
+function taskLinks(anomaly, tasks) {
+  const { task } = anomaly;
+  const of = (number) => tasks.find((entry) => entry.number === number);
+  const waitingFor = task.waitingFor ?? [];
+  const before = (task.dependsOn ?? []).map((number) => {
+    const other = of(number);
+    return `<li class="${waitingFor.includes(number) ? "is-waiting" : "is-done"}">n° ${number}${other ? ` · ${escapeHtml(other.fact)} · ${taskTag(other.task)}` : ""}</li>`;
+  });
+  const after = tasks.filter((entry) => entry.task?.dependsOn?.includes(anomaly.number)).map((entry) => `n° ${entry.number}`);
+  if (!anomaly.group && before.length === 0 && after.length === 0) {
+    return "";
+  }
+  return `
+    <div class="task-links">
+      ${anomaly.group?.instruction ? `<p><b>Instruction</b> « ${escapeHtml(anomaly.group.instruction)} »</p>` : ""}
+      ${task.client ? `<p class="task-client">${icon("chat")}Message au client : rédigé avec les réponses des tâches qu'il attend, puis validé par la direction.</p>` : ""}
+      ${before.length > 0 ? `<p><b>${waitingFor.length > 0 ? `Attend ${waitingFor.length === 1 ? "la tâche" : "les tâches"} n° ${waitingFor.join(", ")}` : "Tâches attendues terminées"}</b></p><ul>${before.join("")}</ul>` : ""}
+      ${after.length > 0 ? `<p><b>Attendue par</b> ${after.join(", ")}</p>` : ""}
+    </div>`;
 }
 
 function anomalyCard(anomaly, canAnalyse) {

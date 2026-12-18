@@ -61,6 +61,8 @@ import {
   listAnomalies,
   reportAnomaly,
   ASSIGN_TASK_TOOL,
+  LINKED_TASKS_TOOL,
+  createLinkedTasks,
   ATTRIBUTE_QUOTE_TOOL,
   COMMERCIAL_ANALYSIS_TOOL,
   FOLLOW_UP_TOOL,
@@ -703,6 +705,7 @@ const TOOLS = Object.freeze([
   SALES_TARGET_TOOL,
   FOLLOW_UP_TOOL,
   ASSIGN_TASK_TOOL,
+  LINKED_TASKS_TOOL,
   TASK_TOOL,
   CASH_BALANCE_TOOL,
   ANOMALIES_TOOL,
@@ -812,6 +815,8 @@ function instructions(today, briefing = []) {
     "Chaîne d'une vente : devis → bon de commande (le client accepte) → bon de livraison → factures (acompte, solde). Chaque document cite le devis : écris toujours son numéro dans la mission. « Le client a accepté le devis 170 », « fais le BC du devis 170 » → commercial : « bon de commande à partir du devis n° 170 », avec les conditions et l'acompte s'ils sont donnés ; il reprend le devis lui-même, rien n'est à ressaisir. « Facture l'acompte du devis 170 », « facture le solde » → finance avec le numéro du devis. « Où en est le devis 170 », « qu'est-ce qui reste à facturer » → suivre_dossier toi-même, puis réponds avec l'étape, le déjà facturé, le reste à facturer et les anomalies. Une facture refusée parce qu'elle facturerait la vente deux fois ne se contourne pas : dis-le à la direction avec les factures déjà faites. Avoir (« fais un avoir de 500 DH sur la facture 180 », remise accordée après coup, article retourné) → finance avec le numéro de la facture, le montant, la raison et ce que devient l'argent (déduit du reste à payer ou remboursé, et comment). Reçu de paiement (« fais le reçu de l'acompte de Mme X ») → finance avec le numéro du devis ou de la facture, le montant, le moyen de paiement et la date du paiement. « Qu'est-ce qui reste à payer » → suivre_dossier toi-même : déjà reçu et reste à payer.",
     "",
     `Atelier, après le bon de commande : chaque bon de commande validé suit ${WORKSHOP_STEPS.length} étapes (${WORKSHOP_STEPS.map((step) => step.label).join(", ")}). « Le BC 166 est en découpe », « l'assemblage du 166 est fini », « la peinture est bloquée, il manque la laque », « Youssef s'occupe de l'étude, prévue pour le 12/11 » → c'est un fait que la direction t'annonce : avancer_commande toi-même, un appel par étape (une étape commencée = en_cours ; les étapes d'avant qu'elle dit finies = terminee), puis confirme en une ligne avec l'avancement. « Où en est la commande de Mme X / le BC 166 », « quelles commandes sont en retard » → carnet_atelier, puis l'étape en cours, l'avancement (calculé sur les étapes terminées, jamais estimé), les dates prévues et les alertes. Planning, priorités ou charge de l'atelier → production. Temps passé : « Youssef a passé 3 h sur la découpe du 166 hier » → temps_atelier, une ligne par personne, étape et jour ; jamais d'heures estimées. Contrôle qualité : il se fait avec la grille de la direction (controle_qualite, « grille » puis « enregistrer ») ; « le contrôle du 166 est fait » sans le détail → demander chaque point, ou si toute la grille est conforme, et qui a contrôlé ; jamais avancer_commande pour le terminer. Suite de la chaîne, tout de suite après l'avoir enregistrée : contrôle qualité terminé → commercial : préparer le message au client pour convenir de la date de livraison et d'installation ; livraison et installation terminée → finance : facture du solde du devis (si le dossier n'est pas soldé). Pour tout point de situation ou toute question d'urgences, regarde aussi carnet_atelier et signale les commandes bloquées ou en retard.`,
+    "",
+    "Instruction à plusieurs actions confiées à des personnes (« demande à la production où en est la commande 165, vérifie le règlement avec la comptabilité et informe le client après ma validation ») → decouper_en_taches : une tâche par action distincte (T1 production → chef d'atelier ; T2 finance → comptabilité ; T3 commercial → client, qui attend T1 et T2). Une action qui dépend d'une réponse attend la tâche qui la donne ; le message au client n'est rédigé qu'avec les réponses, et la direction le valide toujours. Présente ensuite les tâches avec leur numéro, à qui, et ce que chacune attend. Ce que tes données suffisent à dire (le carnet d'atelier, la caisse) se dit sans créer de tâche.",
     "",
     "Tâches et clôture (chaque anomalie est une tâche, même numéro) : le résumé des anomalies t'est donné à chaque message ; dans tout point de situation, dis ce qui est ouvert, grave, sans responsable, en retard, et résolu à confirmer. « Assigne l'anomalie 4 à la production, Samir, pour le 25/11 » → assigner_tache (la personne est prévenue sur WhatsApp). N'assigne jamais de toi-même : propose (à qui, pour quand) et laisse la direction décider. Un fait annoncé (« Samir s'en occupe », « c'est réglé, le chevet est remplacé ») → suivre_tache. Une tâche résolue n'est clôturée que par la direction : dans le cockpit (vue Amélioration) ou en répondant « clôture tâche N » sur WhatsApp ; ne dis jamais qu'elle est close avant.",
     "",
@@ -1038,7 +1043,7 @@ export function createDirectorAgent({
     // with its usual tools and settings, its answer goes to the team feed.
     // Nothing is generated or sent from here: what needs the direction waits
     // for it in the cockpit, as for any other mission.
-    async runMission(agentId, text, { rule = "" } = {}) {
+    async runMission(agentId, text, { rule = "", withMessages = false } = {}) {
       if (!SPECIALISTS[agentId]) {
         throw new DirectorAgentError(`Agent inconnu : ${agentId}.`, "AGENT_UNKNOWN");
       }
@@ -1050,8 +1055,10 @@ export function createDirectorAgent({
         `Mission confiée par une automatisation de la direction${rule ? ` (${rule})` : ""} : ${text}`,
         "Tu travailles avec tes outils habituels. Tu ne génères aucun document définitif et n'écris à aucun client : ce qui demande la direction, tu le prépares et tu le dis clairement dans ton compte rendu, qui va au fil de l'équipe."
       ].join("\n");
-      const run = await runAgent(agentId, mission, baseContext(freshOutcome()));
-      return run.answer;
+      const outcome = freshOutcome();
+      const run = await runAgent(agentId, mission, baseContext(outcome));
+      // The messages it prepared, for the validation centre (a linked task).
+      return withMessages ? { answer: run.answer, messages: [...outcome.messages] } : run.answer;
     },
 
     // For tests and for a clean shutdown: resolves once queued analyses ran.
@@ -1643,6 +1650,9 @@ async function runTool(call, context) {
     }
     if (call.name === ASSIGN_TASK_TOOL.name) {
       return await assignTask(args, context, context.userId ?? "direction");
+    }
+    if (call.name === LINKED_TASKS_TOOL.name) {
+      return await createLinkedTasks(args, context, context.userId ?? "direction");
     }
     if (call.name === TASK_TOOL.name) {
       return await updateTask(args, context, "director");

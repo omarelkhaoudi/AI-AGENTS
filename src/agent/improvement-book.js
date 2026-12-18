@@ -113,9 +113,11 @@ function upgraded(book) {
 }
 
 // The message that gives the task to its person on WhatsApp.
-export function taskMessageText(anomaly) {
+export function taskMessageText(anomaly, answers = []) {
   const { task } = anomaly;
-  return `Bonjour${task.person ? ` ${task.person}` : ""}, la direction vous confie la tâche n° ${anomaly.number} (gravité ${anomaly.severity ?? "moyenne"}) : ${anomaly.fact}${task.instruction ? ` — ${task.instruction}` : ""}. À régler avant le ${frenchDay(task.dueDate)}.\n\nRépondez « tâche ${anomaly.number} acceptée » quand vous la prenez, « tâche ${anomaly.number} bloquée : … » si quelque chose vous en empêche, et « tâche ${anomaly.number} terminée : ce qui a été fait » une fois finie, avec une photo si possible.`;
+  // A linked task says what the tasks it waited for found.
+  const known = answers.length > 0 ? `\n\nCe qu'on sait déjà : ${answers.map((answer) => `tâche n° ${answer.number} (${answer.fact}) : ${answer.result}`).join(" ; ")}.` : "";
+  return `Bonjour${task.person ? ` ${task.person}` : ""}, la direction vous confie la tâche n° ${anomaly.number} (${anomaly.source === "instruction" ? "priorité" : "gravité"} ${anomaly.severity ?? "moyenne"}) : ${anomaly.fact}${task.instruction ? ` — ${task.instruction}` : ""}. À régler avant le ${frenchDay(task.dueDate)}.${known}\n\nRépondez « tâche ${anomaly.number} acceptée » quand vous la prenez, « tâche ${anomaly.number} bloquée : … » si quelque chose vous en empêche, et « tâche ${anomaly.number} terminée : ce qui a été fait » une fois finie, avec une photo si possible.`;
 }
 
 // The sources whose facts sync reads, beside the workshop book: what their
@@ -248,6 +250,108 @@ function createImprovementBook({ book: stored, clock }) {
           journal: [{ at, by: text(by) || "direction", text: "Anomalie signalée." }]
         };
         state.anomalies.push(anomaly);
+        return Object.freeze({ ...anomaly });
+      });
+    },
+
+    // A task of an instruction of the direction (CDC section 3): no anomaly
+    // behind it. Tasks of one instruction form a group; a task depending on
+    // others waits « à valider » until they are finished, then is prepared
+    // with what they found (releaseLinked). A task for a client is a message
+    // to write once the others answered: always validated, never a team task.
+    async createTask({ fact, agent, person = "", phone = "", dueDate, severity = "moyenne", instruction = "", orderNumber = "", by = "direction", validated = true, group = null, dependsOn = [], client = false }) {
+      const due = isoDay(dueDate);
+      if (!text(fact)) {
+        throw new ImprovementError("Dire ce que la tâche demande.", "IMPROVEMENT_FACT_MISSING");
+      }
+      if (!due) {
+        throw new ImprovementError("Donner une échéance lisible (JJ/MM/AAAA).", "IMPROVEMENT_DUE_DATE_INVALID");
+      }
+      if (!SEVERITIES[severity]) {
+        throw new ImprovementError(`Priorité attendue : ${Object.keys(SEVERITIES).join(", ")}.`, "IMPROVEMENT_SEVERITY_UNKNOWN");
+      }
+      if (!text(agent)) {
+        throw new ImprovementError("Dire à quel métier la tâche est confiée.", "IMPROVEMENT_ASSIGNEE_MISSING");
+      }
+      return book.change((state) => {
+        const needs = [...new Set((dependsOn ?? []).map(Number))];
+        for (const number of needs) {
+          if (!state.anomalies.some((entry) => entry.number === number && entry.task)) {
+            throw new ImprovementError(`La tâche n° ${number} dont elle dépend n'existe pas.`, "IMPROVEMENT_TASK_DEPENDENCY_UNKNOWN");
+          }
+        }
+        const done = (number) => ["terminee", "verifiee"].includes(state.anomalies.find((entry) => entry.number === number)?.task?.status);
+        const waitingFor = needs.filter((number) => !done(number));
+        const at = now();
+        const number = nextNumber(state.anomalies);
+        const status = client || waitingFor.length > 0 || (!validated && text(phone)) ? "a_valider" : "a_envoyer";
+        const anomaly = {
+          id: randomUUID(),
+          number,
+          key: `instruction:${randomUUID()}`,
+          source: "instruction",
+          kind: "tache",
+          fact: text(fact),
+          orderNumber: text(orderNumber),
+          client: "",
+          step: null,
+          owner: text(agent),
+          severity,
+          status: "analysee",
+          detectedAt: at,
+          ...(group ? { group: { id: text(group.id) || String(number), instruction: text(group.instruction).slice(0, 1000) } } : {}),
+          task: {
+            agent: text(agent), person: text(person), phone: text(phone), dueDate: due, instruction: text(instruction), status, assignedBy: by, assignedAt: at, proofs: [],
+            ...(needs.length > 0 ? { dependsOn: needs, waitingFor } : {}),
+            ...(client ? { client: true } : {})
+          },
+          journal: [{ at, by, text: `Tâche créée à partir de l'instruction de la direction, confiée à ${text(person) || text(agent)} pour le ${frenchDay(due)}${waitingFor.length > 0 ? ` ; elle attend la fin des tâches n° ${waitingFor.join(", ")}` : ""}.` }]
+        };
+        state.anomalies.push(anomaly);
+        return Object.freeze({ ...anomaly, task: Object.freeze({ ...anomaly.task }) });
+      });
+    },
+
+    // A task finished (or verified): the tasks waiting for it are told, and
+    // those that wait for nothing more come back, each with what the tasks it
+    // depended on found, to be prepared.
+    async releaseLinked(reference) {
+      return book.change((state) => {
+        const finished = find(state.anomalies, reference, "Tâche", "IMPROVEMENT_ANOMALY_NOT_FOUND");
+        if (!["terminee", "verifiee"].includes(finished.task?.status)) {
+          return [];
+        }
+        const ready = [];
+        const at = now();
+        for (const anomaly of state.anomalies) {
+          const task = anomaly.task;
+          if (!task?.waitingFor?.includes(finished.number)) {
+            continue;
+          }
+          task.waitingFor = task.waitingFor.filter((number) => number !== finished.number);
+          anomaly.journal.push({ at, by: "cockpit", text: `La tâche n° ${finished.number} est terminée${task.waitingFor.length > 0 ? ` ; elle attend encore les tâches n° ${task.waitingFor.join(", ")}` : " : la tâche peut être préparée"}.` });
+          if (task.waitingFor.length === 0 && task.status === "a_valider") {
+            ready.push(anomaly.number);
+          }
+        }
+        return ready.map((number) => linkedView(state.anomalies, number));
+      });
+    },
+
+    // A task waiting for nothing, with what the tasks it depended on found.
+    async linked(reference) {
+      const state = await book.load();
+      return linkedView(state.anomalies, find(state.anomalies, reference, "Tâche", "IMPROVEMENT_ANOMALY_NOT_FOUND").number);
+    },
+
+    // A line of a task's history, and whether its message was prepared.
+    async taskNote(reference, line, { by = "cockpit", prepared = null } = {}) {
+      return book.change((state) => {
+        const anomaly = find(state.anomalies, reference, "Tâche", "IMPROVEMENT_ANOMALY_NOT_FOUND");
+        anomaly.journal.push({ at: now(), by, text: text(line) });
+        if (prepared !== null && anomaly.task) {
+          anomaly.task.prepared = prepared === true;
+        }
         return Object.freeze({ ...anomaly });
       });
     },
@@ -542,6 +646,11 @@ function createImprovementBook({ book: stored, clock }) {
         }
         delete anomaly.task;
         anomaly.journal.push({ at: now(), by, text: `Attribution refusée${text(reason) ? ` : ${text(reason)}` : ""}.` });
+        // A task of an instruction has no anomaly behind it: refused, it is gone.
+        if (anomaly.source === "instruction") {
+          anomaly.status = "levee";
+          anomaly.liftedAt = now();
+        }
         return Object.freeze({ ...anomaly });
       });
     },
@@ -598,6 +707,18 @@ function workshopFacts(orders) {
 
 // The anomalies as the direction follows them: what is open, given to nobody,
 // late, and resolved but waiting for its closure to be confirmed.
+// What the tasks a linked task depended on found: their resolution and the
+// words of their proofs.
+function linkedView(anomalies, number) {
+  const anomaly = anomalies.find((entry) => entry.number === number);
+  const answers = (anomaly.task?.dependsOn ?? []).map((needed) => {
+    const before = anomalies.find((entry) => entry.number === needed);
+    const said = [before?.task?.resolution, ...(before?.task?.proofs ?? []).map((proof) => proof.text)].map((part) => String(part ?? "").trim()).filter(Boolean);
+    return Object.freeze({ number: needed, fact: before?.fact ?? "", person: before?.task?.person ?? "", result: [...new Set(said)].join(" ; ") || "terminée sans précision" });
+  });
+  return Object.freeze({ ...anomaly, task: Object.freeze({ ...anomaly.task }), answers: Object.freeze(answers) });
+}
+
 export function taskBoard(anomalies, today = new Date()) {
   const day = isoDay(today);
   const status = (anomaly) => storedStatus(anomaly.task);

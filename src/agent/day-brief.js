@@ -37,7 +37,7 @@ export const anomalyModule = (anomaly) => ANOMALY_MODULES[anomaly?.source] ?? "p
 const APPROVAL_LABELS = Object.freeze({ publish_social_publication: "Publication Instagram / Facebook", reply_social_message: "Réponse Instagram / Facebook" });
 const approvalLabel = (approval) => APPROVAL_LABELS[approval.requestedAction] ?? (approval.requestedAction || "Action à autoriser");
 const firstLine = (value) => String(value ?? "").split(/\r?\n/).map((part) => part.trim()).find(Boolean) ?? "";
-const SOURCE_LABELS = Object.freeze({ atelier: "Atelier", commercial: "Commercial", stock: "Stock", budget: "Budget", planning: "Planning", rh: "RH", administratif: "Administratif", signalee: "Signalée par l'équipe" });
+const SOURCE_LABELS = Object.freeze({ atelier: "Atelier", commercial: "Commercial", stock: "Stock", budget: "Budget", planning: "Planning", rh: "RH", administratif: "Administratif", signalee: "Signalée par l'équipe", instruction: "Tâche de la direction" });
 const SEVERITY_RANK = Object.freeze({ haute: 0, moyenne: 1, faible: 2 });
 // Shown with the delays, when the orders can be read: not twice.
 const DELAY_KINDS = Object.freeze(["retard", "date_promise_intenable"]);

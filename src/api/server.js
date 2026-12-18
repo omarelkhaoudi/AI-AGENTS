@@ -55,7 +55,7 @@ import { SubscriptionError, createMemorySubscriptionBook } from "../agent/subscr
 import { CASH_CATEGORIES, CASH_METHODS, CONFIDENTIAL_CATEGORIES, CashBookError, EXPENSE_STATUSES, OPENING_CATEGORY, createMemoryCashBook, describeEntry } from "../agent/cash-book.js";
 
 export const DEFAULT_COMPANY_ID = "hkids";
-import { ANOMALY_STATUSES, ImprovementError, RULE_STATUSES, SEVERITIES, TASK_STATUSES, createMemoryImprovementBook, taskBoard, taskStatus } from "../agent/improvement-book.js";
+import { ANOMALY_STATUSES, ImprovementError, RULE_STATUSES, SEVERITIES, TASK_STATUSES, createMemoryImprovementBook, taskBoard, taskMessageText, taskStatus } from "../agent/improvement-book.js";
 import { createMemoryReceiptStore } from "../agent/receipt-store.js";
 import { TeamBookError, createMemoryTeamBook } from "../agent/team-book.js";
 import { minutesPerMissionFromEnv, pilotIndicators, pilotPeriod } from "../agent/pilot-indicators.js";
@@ -856,6 +856,7 @@ export function buildApi({
     async updateTask(reference, action, input) {
       const anomaly = await improvementRecords.updateTask(reference, action, input);
       if (anomaly.task.status === "terminee") {
+        releaseLinked(anomaly.number);
         await whatsApp.taskResolved(anomaly);
       } else if (action === "rouvrir") {
         await whatsApp.taskReopened(anomaly);
@@ -865,6 +866,67 @@ export function buildApi({
       return anomaly;
     }
   });
+  // Linked tasks (CDC section 3): a task finished frees those that waited for
+  // it; each is prepared with what the others found, in the background, one
+  // at a time, and waits in the validation centre. A message to a client is
+  // written by its agent from those answers only; an answer missing, or
+  // answers the agent finds contradictory, are told to the direction instead.
+  let linkedWork = Promise.resolve();
+  function releaseLinked(number) {
+    linkedWork = linkedWork
+      .then(async () => {
+        for (const task of await improvementRecords.releaseLinked(number)) {
+          await prepareLinkedTask(task);
+        }
+      })
+      .catch((error) => app.log.error(error));
+    return linkedWork;
+  }
+  async function prepareLinkedTask(task) {
+    const { number } = task;
+    const instruction = task.group?.instruction ?? "";
+    const tell = async (line) => {
+      await improvementRecords.taskNote(number, line, { prepared: false });
+      await teamFeed.log({ agent: SPECIALISTS[task.task.agent] ? task.task.agent : "director", kind: "amelioration", text: `Tâche n° ${number} : ${line}`, ref: `anomalie:${number}`, by: "cockpit" });
+    };
+    const silent = task.answers.filter((answer) => answer.result === "terminée sans précision");
+    if (silent.length > 0) {
+      await tell(`la tâche n° ${silent.map((answer) => answer.number).join(", ")} est terminée sans dire ce qu'elle a trouvé : rien n'est préparé, la direction demande la réponse ou décide.`);
+      return;
+    }
+    const answered = task.answers.map((answer) => `tâche n° ${answer.number}`).join(" et ");
+    if (!task.task.client) {
+      if (!task.task.phone) {
+        await improvementRecords.updateTask(number, "valider", { by: "cockpit" });
+        await tell(`${answered} terminées : la tâche est à remettre en main propre (aucun numéro WhatsApp), avec leurs réponses.`);
+        return;
+      }
+      const message = taskMessageText(task, task.answers);
+      const [kept] = await messageDrafts.record([{ agent: SPECIALISTS[task.task.agent] ? task.task.agent : "director", recipient: task.task.person || task.task.phone, kind: "tache_equipe", phone: task.task.phone, message, task: number, priority: task.severity === "haute" ? "haute" : "normale" }], { origin: "tache", objective: instruction, by: "cockpit" });
+      await improvementRecords.taskNote(number, `${answered} terminées : message préparé avec leurs réponses, en attente dans le centre de validation (n° ${kept.number}).`, { prepared: true });
+      return;
+    }
+    const writer = SPECIALISTS[task.task.agent] ? task.task.agent : "commercial";
+    if (typeof agent.runMission !== "function" || agent.isConfigured?.() === false) {
+      await tell(`${answered} terminées : le message au client est à rédiger par la direction (l'agent IA n'est pas disponible). Réponses : ${task.answers.map((answer) => `n° ${answer.number} : ${answer.result}`).join(" ; ")}.`);
+      return;
+    }
+    const mission = [
+      `Tâche n° ${number} : ${task.fact}${task.task.person ? ` (client : ${task.task.person})` : ""}${task.orderNumber ? `, commande ${task.orderNumber}` : ""}.`,
+      instruction ? `Instruction de la direction : « ${instruction} ».` : "",
+      `Réponses des tâches dont elle dépend : ${task.answers.map((answer) => `tâche n° ${answer.number} (${answer.fact}${answer.person ? `, ${answer.person}` : ""}) : ${answer.result}`).join(" ; ")}.`,
+      "Prépare avec preparer_message_whatsapp le message au client, en n'écrivant que ce que ces réponses disent : aucune date, aucun montant, aucune promesse qu'elles ne donnent pas. Si elles se contredisent, ou ne suffisent pas à répondre au client, ne prépare aucun message et dis en une phrase ce qui manque ou se contredit."
+    ].filter(Boolean).join("\n");
+    const run = await agent.runMission(writer, mission, { rule: `tâche liée n° ${number}`, withMessages: true });
+    const drafted = typeof run === "object" && Array.isArray(run?.messages) ? run.messages : [];
+    const said = String(typeof run === "object" ? run?.answer ?? "" : run ?? "").trim().slice(0, 600);
+    if (drafted.length === 0) {
+      await tell(`le message au client n'est pas rédigé${said ? ` : ${said}` : "."}`);
+      return;
+    }
+    const [kept] = await messageDrafts.record([{ ...drafted[0], agent: writer, task: number }], { origin: "tache", objective: instruction, by: "cockpit" });
+    await improvementRecords.taskNote(number, `${answered} terminées : message au client rédigé avec leurs réponses, en attente de la validation de la direction (n° ${kept.number}).`, { prepared: true });
+  }
   // The task's message from the company's number: sent (Meta's id kept for
   // its receipts), or waiting behind the template for the person's answer.
   async function sendTask(anomaly) {
@@ -898,6 +960,10 @@ export function buildApi({
       await improvementRecords.taskSent(draft.task, { messageId: line.metaId, by });
     } else if (line?.status === "waiting") {
       await improvementRecords.taskHeld(draft.task, line.id);
+    }
+    // Informing a client is done once the validated message left.
+    if (current?.client && (draft.status === "ouvert" || line?.metaId)) {
+      await improvementRecords.updateTask(draft.task, "terminee", { note: `Message au client parti après validation : « ${String(draft.message ?? "").slice(0, 300)} »`, by });
     }
   }
   // A photo or a PDF kept as a task's proof.
@@ -1207,6 +1273,8 @@ export function buildApi({
   // server process calls this on a timer, so the anomaly is found anyway.
   app.decorate("sweepAnomalies", async () => syncAnomalies(await workshop.book()));
   app.decorate("whatsApp", whatsApp);
+  // For tests and a clean shutdown: resolves once the linked tasks freed are prepared.
+  app.decorate("linkedTasksIdle", () => linkedWork);
   // Files every document in its client's folder; run after each document,
   // at start and on the timer. A failure is logged, never in the way.
   app.decorate("syncArchive", () => archive.sync().catch((error) => {
@@ -2819,6 +2887,25 @@ export function buildApi({
       const by = request.principal.name ?? request.principal.userId ?? "direction";
       const result = await updateTask({ anomalie: request.params.number, action: decision === "confirmer" ? "cloturer" : "rouvrir", note: typeof request.body?.note === "string" ? request.body.note : "" }, taskContext(), by);
       return result.ok ? reply.code(200).send({ task: result.tache }) : reply.code(/introuvable/.test(result.erreur) ? 404 : 400).send({ error: result.erreur });
+    });
+
+    // A linked task whose answers came back but nothing was prepared (an
+    // answer short, or the agent found them contradictory): prepared again,
+    // once the direction completed what was missing.
+    app.post("/api/improvement/anomalies/:number/prepare", writeRouteOptions(), async (request, reply) => {
+      try {
+        const task = await improvementRecords.linked(request.params.number);
+        if (task.task?.status !== "a_valider" || !(task.task.dependsOn?.length > 0) || task.task.waitingFor?.length > 0) {
+          return reply.code(409).send({ error: "Seule une tâche liée dont les tâches attendues sont terminées se prépare à nouveau." });
+        }
+        const run = linkedWork.then(() => prepareLinkedTask(task));
+        linkedWork = run.catch((error) => app.log.error(error));
+        await run;
+        const after = await improvementRecords.linked(task.number);
+        return reply.code(200).send({ prepared: after.task.prepared === true, note: after.journal.at(-1)?.text ?? "" });
+      } catch (error) {
+        return sendBookError(reply, error, "Improvement book unavailable.");
+      }
     });
 
     // --- Commercial: the report of a period and the quotes' follow-ups -----

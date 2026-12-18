@@ -37,7 +37,7 @@ function arabicWords() {
   for (const key of Object.keys(fr.columns)) {
     words.set(fr.columns[key], ar.columns[key]);
   }
-  for (const key of ["totalHt", "totalTtc", "totalBrutHt", "totalNetHt", "received", "specifications", "paymentTerms", "paymentMethod", "note", "addressedTo"]) {
+  for (const key of ["totalHt", "totalTtc", "totalBrutHt", "totalNetHt", "optionsHt", "totalTtcWithoutOptions", "totalTtcWithOptions", "received", "specifications", "paymentTerms", "paymentMethod", "note", "addressedTo"]) {
     words.set(fr[key], ar[key]);
   }
   for (const type of Object.keys(fr.closing)) {
@@ -319,7 +319,8 @@ function wrapDocument(body) {
 function createQuoteBody(document) {
   const view = createQuotePresentation(document);
 
-  const rows = view.lines.map((item) => tr([...item.cells])).join("");
+  // A lot's title and its sub-total are set apart, in bold.
+  const rows = view.rows.map((row) => tr(row.kind === "line" ? [...row.cells] : [say(row.cells[0]), ...row.cells.slice(1)], { bold: row.kind !== "line", ...(row.kind === "lot" ? { shade: "EEF3F0" } : {}) })).join("");
   const totals = view.totalRows
     .map((row, index) => tr([rtl && /^REMISE\b/.test(row[0]) ? labels.discount(row[0]) : say(row[0]), ...row.slice(1)], { bold: index === view.totalRows.length - 1 }))
     .join("");

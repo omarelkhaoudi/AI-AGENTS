@@ -18,6 +18,13 @@ const FR = Object.freeze({
   totalTtc: "TOTAL TTC",
   totalBrutHt: "TOTAL BRUT HT",
   totalNetHt: "TOTAL NET HT",
+  // A quote by lots, with options beside its price.
+  option: "Option",
+  subtotal: "Sous-total",
+  inOption: "en option, hors total",
+  optionsHt: "OPTIONS HT",
+  totalTtcWithoutOptions: "TOTAL TTC SANS OPTION",
+  totalTtcWithOptions: "TOTAL TTC AVEC OPTION",
   received: "MONTANT REÇU",
   specifications: "CARACTÉRISTIQUES ET FINITIONS",
   paymentTerms: "CONDITIONS DE RÈGLEMENT",
@@ -49,6 +56,12 @@ const AR = Object.freeze({
   totalTtc: "المجموع مع الرسوم",
   totalBrutHt: "المجموع الخام دون الرسوم",
   totalNetHt: "المجموع الصافي دون الرسوم",
+  option: "اختياري",
+  subtotal: "المجموع الجزئي",
+  inOption: "اختياري، خارج المجموع",
+  optionsHt: "الاختيارات دون الرسوم",
+  totalTtcWithoutOptions: "المجموع مع الرسوم بدون الاختيارات",
+  totalTtcWithOptions: "المجموع مع الرسوم مع الاختيارات",
   received: "المبلغ المستلم",
   specifications: "المواصفات والتشطيبات",
   paymentTerms: "شروط الأداء",
@@ -73,6 +86,18 @@ const AR = Object.freeze({
 
 export function documentLabels(language = "fr") {
   return language === "ar" ? AR : FR;
+}
+
+// The designation of a line offered as an option, as printed: « Option : … »,
+// unless the company already wrote it so.
+export function optionDesignation(designation, t = FR) {
+  const given = String(designation ?? "").trim();
+  return /^option\b/i.test(given) || given.startsWith(t.option) ? given : `${t.option} : ${given}`;
+}
+
+// The title of a lot's sub-total row.
+export function subtotalLabel(run, t = FR) {
+  return `${t.subtotal} ${run.lot}${run.allOptions ? ` (${t.inOption})` : ""}`;
 }
 
 // The rate a document was counted with, as it is written: 20, or 5,5.

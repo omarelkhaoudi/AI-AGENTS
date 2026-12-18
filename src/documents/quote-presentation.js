@@ -1,5 +1,6 @@
 import { HKIDS_DOCUMENT_TYPES } from "./document-schema.js";
-import { vatPercent } from "./document-labels.js";
+import { documentLabels, optionDesignation, subtotalLabel, vatPercent } from "./document-labels.js";
+import { lotRuns } from "./document-calculations.js";
 import { printedDocumentNumber } from "../company/company-profile.js";
 import { HKIDS_FIXED_IDENTITY, documentTitleFor } from "./hkids-template.js";
 import { discountRowLabel, formatMoney } from "./pdf-renderer.js";
@@ -88,9 +89,12 @@ export function createQuotePresentation(quote) {
   const date = displayDate(quote.date);
   const totals = quote.totals;
 
+  const fr = documentLabels("fr");
   const lines = quote.items.map((item, index) => Object.freeze({
     index,
-    designation: shown(item.designation),
+    designation: item.option === true ? optionDesignation(shown(item.designation), fr) : shown(item.designation),
+    lot: text(item.lot),
+    option: item.option === true,
     quantity: String(item.quantity),
     unit: shown(item.unit),
     // Read from the line the calculation module produced, formatted once.
@@ -98,7 +102,7 @@ export function createQuotePresentation(quote) {
     discountAmount: Number(item.discountAmount) > 0 ? formatMoney(item.discountAmount) : "",
     netAmountHt: formatMoney(item.netAmountHt ?? item.amountHt),
     cells: Object.freeze([
-      shown(item.designation),
+      item.option === true ? optionDesignation(shown(item.designation), fr) : shown(item.designation),
       String(item.quantity),
       shown(item.unit),
       formatMoney(item.unitPriceHt),
@@ -120,8 +124,22 @@ export function createQuotePresentation(quote) {
       : []),
     ["TOTAL HT", formatMoney(totals.totalHt)],
     [`TVA ${vatPercent({ totals })} %`, formatMoney(totals.tva)],
-    ["TOTAL TTC", formatMoney(totals.totalTtc)]
+    // With options: the price without them, what they come to, and with them.
+    ...(totals.optionsHt !== undefined
+      ? [[fr.totalTtcWithoutOptions, formatMoney(totals.totalTtc)], [fr.optionsHt, formatMoney(totals.optionsHt)], [fr.totalTtcWithOptions, formatMoney(totals.totalTtcWithOptions)]]
+      : [["TOTAL TTC", formatMoney(totals.totalTtc)]])
   ];
+
+  // The table as printed: each lot's title, its lines, its sub-total. A quote
+  // without lots is its lines.
+  const runs = lotRuns(quote.items);
+  const rows = runs.flatMap((run) => (run.lot === ""
+    ? lines.slice(run.start, run.end + 1).map((line) => Object.freeze({ kind: "line", cells: line.cells }))
+    : [
+      Object.freeze({ kind: "lot", cells: Object.freeze([run.lot, "", "", "", "", ""]) }),
+      ...lines.slice(run.start, run.end + 1).map((line) => Object.freeze({ kind: "line", cells: line.cells })),
+      Object.freeze({ kind: "subtotal", cells: Object.freeze([subtotalLabel(run, fr), "", "", "", "", formatMoney(run.allOptions ? run.optionsHt : run.ht)]) })
+    ]));
 
   const schedule = quote.schedule ?? null;
   const installments = schedule
@@ -159,6 +177,7 @@ export function createQuotePresentation(quote) {
 
     columns: QUOTE_LINE_COLUMNS,
     lines: Object.freeze(lines),
+    rows: Object.freeze(rows),
     discounted,
     totalRows: Object.freeze(totalRows.map((row) => Object.freeze([...row]))),
 

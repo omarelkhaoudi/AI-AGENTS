@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DIRECTOR_LANGUAGE_RULE, darijaAmountNote } from "./languages.js";
-import { calculateDocumentTotals, roundMoney } from "../documents/document-calculations.js";
+import { calculateDocumentTotals, lotRuns, roundMoney } from "../documents/document-calculations.js";
 import { CREDIT_NOTE_SETTLEMENTS, HKIDS_DOCUMENT_TYPES, PAYMENT_RECEIPT_METHODS } from "../documents/document-schema.js";
 import { DocumentValidationError } from "../documents/document-validation.js";
 import { HKIDS_FIXED_IDENTITY } from "../documents/hkids-template.js";
@@ -326,10 +326,13 @@ const DOCUMENT_TOOL = Object.freeze({
             properties: {
               designation: { type: "string" },
               quantite: { type: "number" },
+              unite: { type: "string", description: "Unité de la ligne telle que donnée : « m² », « ml », « forfait », « U »… Chaîne vide = U." },
+              lot: { type: "string", description: "Devis par lots : le titre du lot de cette ligne, le même pour toutes ses lignes (« LOT 1 – TRAVAUX ET INSTALLATIONS ») ; les sous-totaux sont calculés. Chaîne vide si le document n'a pas de lots." },
+              option: { type: "boolean", description: "Devis seulement : true pour une ligne proposée en option (imprimée, hors du total ; le devis donne le TTC sans et avec options). false sinon." },
               prix_unitaire: { type: "number", description: "Prix unitaire en dirhams. Reçu de paiement : le montant reçu pour cette ligne (sans TVA)." },
               prix_ttc: { type: "boolean", description: "true si le prix donné est TTC (cas par défaut quand l'utilisatrice ne précise pas), false s'il est HT." }
             },
-            required: ["designation", "quantite", "prix_unitaire", "prix_ttc"]
+            required: ["designation", "quantite", "unite", "lot", "option", "prix_unitaire", "prix_ttc"]
           }
         },
         caracteristiques: { type: "array", items: { type: "string" }, description: "Finitions, coloris, dimensions… (bon de commande surtout). Liste vide si aucune." },
@@ -1771,9 +1774,11 @@ async function prepareDocument(args, { documentService, clock, outcome, books, o
     const unitPriceHt = receipt || line.prix_ttc === false ? unitPrice(price) : unitPrice(price / (1 + tvaRate));
     return {
       designation: text(line.designation),
-      unit: "U",
+      unit: text(line.unite) || "U",
       quantity: Number(line.quantite) || 1,
-      unitPriceHt
+      unitPriceHt,
+      ...(text(line.lot) ? { lot: text(line.lot) } : {}),
+      ...(line.option === true ? { option: true } : {})
     };
   });
   const calculated = calculateDocumentTotals(items, tvaRate);
@@ -1830,7 +1835,7 @@ async function prepareDocument(args, { documentService, clock, outcome, books, o
     date: text(args.date) || formatDate(clock()),
     object: text(args.objet),
     client: { name: text(args.client_nom), address: text(args.client_adresse) },
-    items: calculated.items.map((item) => ({ designation: item.designation, unit: item.unit, quantity: item.quantity, unitPriceHt: item.unitPriceHt, amountHt: item.amountHt })),
+    items: calculated.items.map((item) => ({ designation: item.designation, unit: item.unit, quantity: item.quantity, unitPriceHt: item.unitPriceHt, amountHt: item.amountHt, ...(item.lot ? { lot: item.lot } : {}), ...(item.option ? { option: true } : {}) })),
     totals: { totalHt: calculated.totals.totalHt, tva: calculated.totals.tva, totalTtc: calculated.totals.totalTtc },
     payment: purchaseOrder ? { termsRule } : settlementChoices ? { method: text(args.mode_paiement) } : { method: "virement bancaire", termsRule },
     ...(receipt || tvaRate !== UNSTATED_TVA_RATE || defaultVatRate() !== UNSTATED_TVA_RATE ? { tvaRate } : {}),
@@ -1901,6 +1906,8 @@ async function prepareDocument(args, { documentService, clock, outcome, books, o
     tva: document.totals.tva,
     ...(receipt || document.tvaRate === UNSTATED_TVA_RATE ? {} : { taux_tva: `${String(percentOfRate(document.tvaRate)).replace(".", ",")} %` }),
     total_ttc: document.totals.totalTtc,
+    ...(document.items.some((item) => item.lot) ? { lots: lotRuns(document.items).filter((run) => run.lot).map((run) => `${run.lot} : ${run.allOptions ? `${run.optionsHt} DH HT en option` : `${run.ht} DH HT`}`) } : {}),
+    ...(document.totals.optionsHt !== undefined ? { options_ht: document.totals.optionsHt, total_ttc_sans_options: document.totals.totalTtc, total_ttc_avec_options: document.totals.totalTtcWithOptions } : {}),
     echeances: (document.payment?.instalments ?? []).map((part) => `${part.percent} % ${part.due} : ${part.amount} DH`),
     conditions: document.payment?.terms ?? null,
     ...(settlementChoices ? { mode_paiement: document.payment.method } : {}),
@@ -2733,7 +2740,7 @@ async function consultDocument(args, { documentService }) {
     client_nom: input.client?.name ?? "",
     client_adresse: input.client?.address ?? "",
     objet: input.object ?? "",
-    lignes: (input.items ?? []).map((item) => ({ designation: item.designation, quantite: item.quantity, prix_unitaire: item.unitPriceHt, prix_ttc: false })),
+    lignes: (input.items ?? []).map((item) => ({ designation: item.designation, quantite: item.quantity, unite: item.unit ?? "U", lot: item.lot ?? "", option: item.option === true, prix_unitaire: item.unitPriceHt, prix_ttc: false })),
     total_ttc: input.totals?.totalTtc ?? null,
     remise: input.discount ?? (input.items ?? []).filter((item) => item.discountPercent || item.discountAmount).map((item) => ({ designation: item.designation, pourcentage: item.discountPercent ?? null, montant: item.discountAmount ?? null })),
     caracteristiques: input.specifications ?? [],

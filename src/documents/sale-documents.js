@@ -30,11 +30,19 @@ function text(value) {
   return typeof value === "string" ? value.trim() : value === undefined || value === null ? "" : String(value).trim();
 }
 
-// The quote's lines as it stated them: what is sold, and each line's own
-// rebate when it has one.
+// The positions of the quote's lines that are sold: a line the quote offered as
+// an option was never in its price, and does not pass to the order or the
+// invoices.
+function soldIndexes(quote) {
+  return (Array.isArray(quote.items) ? quote.items : []).flatMap((item, index) => (item?.option === true ? [] : [index]));
+}
+
+// The quote's lines as it stated them: what is sold, its lot, and each line's
+// own rebate when it has one.
 function quoteLines(quote) {
-  return (Array.isArray(quote.items) ? quote.items : []).map((item) => ({
+  return soldIndexes(quote).map((index) => quote.items[index]).map((item) => ({
     designation: text(item.designation),
+    ...(text(item.lot) ? { lot: text(item.lot) } : {}),
     unit: text(item.unit) || "U",
     quantity: Number(item.quantity),
     unitPriceHt: Number(item.unitPriceHt),
@@ -55,7 +63,10 @@ function quoteDiscount(quote) {
     return { fixedAmount: Number(discount.fixedAmount), ...(label ? { label } : {}) };
   }
   if (discount.percent !== undefined && discount.percent !== null && discount.percent !== "") {
-    return { percent: Number(discount.percent), appliesToIndexes: [...(discount.appliesToIndexes ?? [])], ...(label ? { label } : {}) };
+    // Positions among the lines sold, once the options are set aside.
+    const position = new Map(soldIndexes(quote).map((original, sold) => [original, sold]));
+    const targets = (discount.appliesToIndexes ?? []).filter((index) => position.has(Number(index))).map((index) => position.get(Number(index)));
+    return { percent: Number(discount.percent), appliesToIndexes: targets, ...(label ? { label } : {}) };
   }
   return null;
 }

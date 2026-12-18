@@ -246,9 +246,13 @@ export function calculateDocumentTotals(items = [], tvaRate = DEFAULT_TVA_RATE, 
     });
   });
 
-  const totalBrutHt = sumMoney(normalizedItems.map((item) => item.amountHt));
+  // A line offered as an option (a quote) is priced as any other, and is not in
+  // the total: the client takes it or not. Its figures are summed apart.
+  const counted = normalizedItems.filter((item) => item.option !== true);
+  const optional = normalizedItems.filter((item) => item.option === true);
+  const totalBrutHt = sumMoney(counted.map((item) => item.amountHt));
   // What the lines take off: their own rebates, and their shares of a percentage.
-  const linesDiscount = sumMoney(normalizedItems.map((item) => item.discountAmount));
+  const linesDiscount = sumMoney(counted.map((item) => item.discountAmount));
   // A fixed amount is taken on what the lines come to once theirs are off, and
   // never takes more than that: a document is not invoiced below zero.
   const linesNetHt = roundMoney(totalBrutHt - linesDiscount);
@@ -263,6 +267,8 @@ export function calculateDocumentTotals(items = [], tvaRate = DEFAULT_TVA_RATE, 
   const totalNetHt = roundMoney(totalBrutHt - totalDiscount);
   const tva = roundMoney(totalNetHt * rate);
   const totalTtc = roundMoney(totalNetHt + tva);
+  const optionsHt = sumMoney(optional.map((item) => item.netAmountHt));
+  const optionsTva = roundMoney(optionsHt * rate);
 
   return Object.freeze({
     items: Object.freeze(normalizedItems),
@@ -275,7 +281,15 @@ export function calculateDocumentTotals(items = [], tvaRate = DEFAULT_TVA_RATE, 
       totalHt: totalNetHt,
       tva,
       totalTtc,
-      tvaRate: rate
+      tvaRate: rate,
+      // Only on a document with options: the totals of every other stay as
+      // they always were.
+      ...(optional.length > 0 ? {
+        optionsHt,
+        optionsTva,
+        optionsTtc: roundMoney(optionsHt + optionsTva),
+        totalTtcWithOptions: roundMoney(totalTtc + optionsHt + optionsTva)
+      } : {})
     }),
     discount: percentDiscount
       ? Object.freeze({
@@ -284,7 +298,7 @@ export function calculateDocumentTotals(items = [], tvaRate = DEFAULT_TVA_RATE, 
         label: typeof discount.label === "string" ? discount.label.trim() : "",
         // The base the percentage was taken on, so a reader can check the
         // rebate without re-deriving which lines were concerned.
-        baseHt: sumMoney(normalizedItems.filter((_, index) => targets.has(index)).map((item) => item.amountHt)),
+        baseHt: sumMoney(normalizedItems.filter((item, index) => targets.has(index) && item.option !== true).map((item) => item.amountHt)),
         amount: totalDiscount
       })
       : fixedDiscount !== null
@@ -297,6 +311,34 @@ export function calculateDocumentTotals(items = [], tvaRate = DEFAULT_TVA_RATE, 
         })
         : null
   });
+}
+
+/**
+ * The lots of a document, in the order its lines give them: each run of lines
+ * under the same lot, with what it comes to. `ht` sums the lines in the total;
+ * `optionsHt` the lines offered as options. Lines without a lot make a run
+ * whose lot is "". A document with no lot at all gives one such run.
+ */
+export function lotRuns(items = []) {
+  const runs = [];
+  items.forEach((item, index) => {
+    const lot = typeof item.lot === "string" ? item.lot.trim() : "";
+    const amount = Number(item.netAmountHt ?? item.amountHt) || 0;
+    let run = runs.at(-1);
+    if (!run || run.lot !== lot) {
+      run = { lot, start: index, end: index, ht: 0, optionsHt: 0, lines: 0, options: 0 };
+      runs.push(run);
+    }
+    run.end = index;
+    run.lines += 1;
+    if (item.option === true) {
+      run.optionsHt = roundMoney(run.optionsHt + amount);
+      run.options += 1;
+    } else {
+      run.ht = roundMoney(run.ht + amount);
+    }
+  });
+  return Object.freeze(runs.map((run) => Object.freeze({ ...run, allOptions: run.options === run.lines })));
 }
 
 export function assertProvidedTotalsMatch(calculated, providedTotals = {}) {

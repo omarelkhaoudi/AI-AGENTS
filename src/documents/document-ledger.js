@@ -33,7 +33,7 @@ export function summarizeIssuedContent({ type, number, stem }, input) {
     discountPercent: discountShare(document),
     // What is sold, for the margin planned on a quote: each line's
     // designation and quantity, and the net HT of the whole document.
-    lines: Object.freeze(document.items.map((item) => Object.freeze({ designation: String(item.designation ?? ""), quantity: Number.isFinite(item.quantity) ? item.quantity : null }))),
+    lines: Object.freeze(document.items.filter((item) => item.option !== true).map((item) => Object.freeze({ designation: String(item.designation ?? ""), quantity: Number.isFinite(item.quantity) ? item.quantity : null }))),
     netHt: Number.isFinite(document.totals.totalNetHt) ? document.totals.totalNetHt : Number.isFinite(document.totals.totalHt) ? document.totals.totalHt : null,
     source: "content"
   });
@@ -45,7 +45,7 @@ export function summarizeIssuedContent({ type, number, stem }, input) {
 function discountShare(document) {
   const gross = Number.isFinite(document.totals.totalBrutHt)
     ? document.totals.totalBrutHt
-    : document.items.reduce((sum, item) => sum + (Number.isFinite(item.quantity) && Number.isFinite(item.unitPriceHt) ? item.quantity * item.unitPriceHt : 0), 0);
+    : document.items.filter((item) => item.option !== true).reduce((sum, item) => sum + (Number.isFinite(item.quantity) && Number.isFinite(item.unitPriceHt) ? item.quantity * item.unitPriceHt : 0), 0);
   const net = Number.isFinite(document.totals.totalNetHt) ? document.totals.totalNetHt : document.totals.totalHt;
   if (!(gross > 0) || !Number.isFinite(net)) {
     return null;

@@ -54,7 +54,12 @@ function normalizePricedLine(item) {
     discountAmount: item.discountAmount === undefined ? undefined : Number(item.discountAmount),
     // A line of a balance invoice that takes off an invoice already issued on
     // the sale (sale-documents.js): its amount is negative.
-    ...(item.deduction === true ? { deduction: true } : {})
+    ...(item.deduction === true ? { deduction: true } : {}),
+    // The lot the line belongs to (« LOT 1 – TRAVAUX »): its lines are printed
+    // under its title, with their sub-total.
+    ...(text(item.lot) !== "" ? { lot: text(item.lot) } : {}),
+    // A line a quote offers beside its price: printed, and not in the total.
+    ...(item.option === true ? { option: true } : {})
   });
 }
 
@@ -527,7 +532,18 @@ function validateItems(document, errors) {
   }
   const priced = carriesPricing(document.documentType, document.deliveryNoteProfile);
 
+  if (items.some((item) => item.option === true)) {
+    if (document.documentType !== HKIDS_DOCUMENT_TYPES.QUOTE) {
+      errors.push(error("items", "OPTION_NOT_ALLOWED", "Only a quote offers a line as an option."));
+    } else if (items.every((item) => item.option === true)) {
+      errors.push(error("items", "QUOTE_ONLY_OPTIONS", "A quote needs at least one line that is not an option."));
+    }
+  }
+
   items.forEach((item, index) => {
+    if (item.option === true && item.deduction === true) {
+      errors.push(error(`items.${index}.option`, "OPTION_NOT_ALLOWED", "A deduction is never an option."));
+    }
     if (isMissing(item.designation)) {
       errors.push(error(`items.${index}.designation`, "REQUIRED_FIELD_MISSING", "item designation is required."));
     }

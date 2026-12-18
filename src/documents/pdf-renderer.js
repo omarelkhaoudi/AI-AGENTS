@@ -23,7 +23,8 @@ import {
 } from "./hkids-template.js";
 import { amountInArabicWords, amountInWords } from "./amount-in-words.js";
 import { hasArabic, visualRuns } from "./arabic-text.js";
-import { documentLabels, vatPercent } from "./document-labels.js";
+import { documentLabels, optionDesignation, subtotalLabel, vatPercent } from "./document-labels.js";
+import { lotRuns } from "./document-calculations.js";
 import { documentCurrency, printedDocumentNumber } from "../company/company-profile.js";
 import { computeInstalments, parseReferenceImage, purchaseOrderPaymentPlan } from "./purchase-order.js";
 
@@ -209,6 +210,18 @@ const TABLE_LAYOUTS = Object.freeze({
     designation: { label: "Désignation", x: L + 6, width: 250 },
     columns: Object.freeze([
       { label: "Qté", key: "quantity", right: 340 },
+      { label: "Prix unitaire HT", key: "unitPriceHt", right: 440 },
+      { label: "Montant HT", key: "amountHt", right: R - 6 }
+    ])
+  }),
+  // The same, when its lines state their units (m², ml, forfait…).
+  standardWithUnit: Object.freeze({
+    size: 8.5,
+    headerSize: 7.8,
+    designation: { label: "Désignation", x: L + 6, width: 212 },
+    columns: Object.freeze([
+      { label: "Qté", key: "quantity", right: 300 },
+      { label: "Unité", key: "unit", right: 348 },
       { label: "Prix unitaire HT", key: "unitPriceHt", right: 440 },
       { label: "Montant HT", key: "amountHt", right: R - 6 }
     ])
@@ -512,7 +525,9 @@ function tableLayout(document) {
   if (INVOICE_LIKE.includes(document.documentType)) {
     return invoiceShowsLineTaxes(document) ? TABLE_LAYOUTS.invoice : TABLE_LAYOUTS.invoiceHtOnly;
   }
-  return TABLE_LAYOUTS.standard;
+  // « U » on every line says nothing: the column is printed when a line
+  // states another unit.
+  return document.items.some((item) => !["", "U"].includes(String(item.unit ?? "").trim())) ? TABLE_LAYOUTS.standardWithUnit : TABLE_LAYOUTS.standard;
 }
 
 function drawTableHeader(w, layout) {
@@ -536,8 +551,44 @@ function drawTableHeader(w, layout) {
 function drawItems(w, document) {
   const layout = tableLayout(document);
   drawTableHeader(w, layout);
-  for (const item of document.items) {
-    const lines = w.wrap(item.designation, layout.designation.width, layout.size + 0.5);
+  // Lines grouped by lot: the lot's title, its lines, its sub-total.
+  for (const run of lotRuns(document.items)) {
+    if (run.lot) {
+      drawLotRow(w, layout, run.lot);
+    }
+    drawItemRows(w, layout, document.items.slice(run.start, run.end + 1));
+    if (run.lot) {
+      drawLotRow(w, layout, subtotalLabel(run, w.t), run.allOptions ? run.optionsHt : run.ht);
+    }
+  }
+  w.y += 12;
+}
+
+// A lot's title (no amount), on a pale band, or its sub-total, in bold.
+function drawLotRow(w, layout, label, amount = null) {
+  const title = amount === null;
+  const height = w.compact ? 20 : 24;
+  // A title is not left alone at the foot of a page.
+  if (w.y + height + (title ? 33 : 0) > w.bottom) {
+    w.ensure(height + (title ? 33 : 0) + 23);
+    drawTableHeader(w, layout);
+  }
+  if (title) {
+    w.box(L, w.y, R - L, height, { fill: COLORS.pale, border: null });
+  }
+  const width = title ? R - L - 12 : layout.columns.at(-1).right - L - 100;
+  const [first] = w.wrap(label, width, layout.size + 0.5, true);
+  w.text(first ?? "", layout.designation.x, w.y + height - 8, { size: layout.size + 0.5, isBold: true });
+  if (!title) {
+    w.text(formatMoney(amount), layout.columns.at(-1).right, w.y + height - 8, { size: layout.size + 0.5, isBold: true, align: "right" });
+  }
+  w.y += height;
+  w.rule(w.y);
+}
+
+function drawItemRows(w, layout, items) {
+  for (const item of items) {
+    const lines = w.wrap(item.option === true ? optionDesignation(item.designation, w.t) : item.designation, layout.designation.width, layout.size + 0.5);
     const height = w.compact ? Math.max(24, 10 + lines.length * 12) : Math.max(33, 14 + lines.length * 12);
     const baseline = w.compact ? 15 : 19;
     if (w.y + height > w.bottom) {
@@ -551,7 +602,6 @@ function drawItems(w, document) {
     w.y += height;
     w.rule(w.y);
   }
-  w.y += 12;
 }
 
 function cellValue(item, key) {
@@ -577,17 +627,28 @@ function drawTotals(w, document) {
   const rows = discountLabel
     ? [[w.t.totalBrutHt, totals.totalBrutHt], [w.t.discount(discountLabel), totals.totalDiscount], [w.t.totalNetHt, totals.totalHt], [w.t.totalTva(tvaPercent), totals.tva]]
     : [[w.t.totalHt, totals.totalHt], [w.t.totalTva(tvaPercent), totals.tva]];
-  w.ensure(44 + rows.length * 18);
-  const labelX = 340;
+  // A quote with options gives its price without them, then what they come
+  // to and the price with them.
+  const options = totals.optionsHt !== undefined;
+  w.ensure(44 + rows.length * 18 + (options ? 40 : 0));
+  const labelX = options ? 316 : 340;
   for (const [label, value] of rows) {
     w.text(label, labelX, w.y + 12, { size: 9, isBold: true });
     w.text(formatMoney(value), R - 10, w.y + 12, { size: 9, align: "right" });
     w.y += 18;
   }
   const ink = w.band(labelX - 10, w.y, R - labelX + 10, 30);
-  w.text(w.t.totalTtc, labelX, w.y + 19, { size: 10.5, isBold: true, color: ink });
+  w.text(options ? w.t.totalTtcWithoutOptions : w.t.totalTtc, labelX, w.y + 19, { size: options ? 9.5 : 10.5, isBold: true, color: ink });
   w.text(formatMoney(document.totals.totalTtc), R - 10, w.y + 20, { size: 12.5, isBold: true, color: ink, align: "right" });
-  w.y += 46;
+  w.y += options ? 34 : 46;
+  if (options) {
+    w.text(w.t.optionsHt, labelX, w.y + 12, { size: 9, isBold: true });
+    w.text(formatMoney(totals.optionsHt), R - 10, w.y + 12, { size: 9, align: "right" });
+    w.y += 18;
+    w.text(w.t.totalTtcWithOptions, labelX, w.y + 12, { size: 9.5, isBold: true });
+    w.text(formatMoney(totals.totalTtcWithOptions), R - 10, w.y + 12, { size: 10.5, isBold: true, align: "right" });
+    w.y += 30;
+  }
 }
 
 // A receipt carries no tax: what the client paid, on the green band, and the

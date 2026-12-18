@@ -2822,6 +2822,19 @@
     @apply my-4 w-full border-collapse text-[13px] tabular-nums;
   }
 
+  /* A quote by lots: the lot's title, its sub-total, a line in option. */
+  .document-table .doc-lot td {
+    @apply bg-surface-2 font-semibold text-ink;
+  }
+
+  .document-table .doc-subtotal td {
+    @apply font-semibold text-ink;
+  }
+
+  .document-table .doc-option td {
+    @apply text-muted italic;
+  }
+
   .document-table th,
   .document-table td {
     @apply border-b border-line px-3 py-2.5 text-left;

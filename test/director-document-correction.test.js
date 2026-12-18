@@ -137,7 +137,7 @@ test("asked to correct a document, the Commercial reads it back and issues it ag
   const commercialCalls = calls.filter((payload) => payload.instructions.includes("Tu es l'agent Commercial"));
   assert.ok(commercialCalls[0].tools.some((tool) => tool.name === "consulter_document"));
   const read = JSON.parse(commercialCalls[1].input.at(-1).output);
-  assert.deepEqual(read.lignes, [{ designation: "Lit cabane 90x190", quantite: 1, prix_unitaire: 3750, prix_ttc: false }]);
+  assert.deepEqual(read.lignes, [{ designation: "Lit cabane 90x190", quantite: 1, unite: "U", lot: "", option: false, prix_unitaire: 3750, prix_ttc: false }]);
   assert.equal(read.conditions_paiement, "50/50");
   assert.equal(read.visuel, "oui, il sera conservé");
   assert.equal(read.referenceImage, undefined, "the picture itself is not sent to the model");

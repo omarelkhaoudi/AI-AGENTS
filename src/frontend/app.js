@@ -7705,6 +7705,61 @@ function formatAgentText(reply) {
   return blocks.join("");
 }
 
+// A line's designation as printed: « Option : … » for a line offered beside
+// the price; its quantity with its unit when it states one (m², ml…).
+function lineDesignation(item) {
+  const given = String(item.designation ?? "");
+  return item.option === true && !/^option\b/i.test(given.trim()) ? `Option : ${given}` : given;
+}
+function lineQuantity(item) {
+  const unit = String(item.unit ?? "").trim();
+  return `${item.quantity}${unit && unit !== "U" ? ` ${unit}` : ""}`;
+}
+
+// The lines grouped by lot, as the PDF prints them: the lot's title, its
+// lines, its sub-total. A document without lots is its lines.
+function documentLineRows(items, columns, lineRow) {
+  const rows = [];
+  let run = null;
+  const close = () => {
+    if (run?.lot) {
+      const allOptions = run.options === run.lines;
+      rows.push(`<tr class="doc-subtotal"><td colspan="${columns - 1}">Sous-total ${escapeHtml(run.lot)}${allOptions ? " (en option, hors total)" : ""}</td><td>${escapeHtml(formatDh(allOptions ? run.optionsHt : run.ht))}</td></tr>`);
+    }
+  };
+  for (const item of items) {
+    const lot = String(item.lot ?? "").trim();
+    if (!run || run.lot !== lot) {
+      close();
+      run = { lot, ht: 0, optionsHt: 0, lines: 0, options: 0 };
+      if (lot) {
+        rows.push(`<tr class="doc-lot"><td colspan="${columns}">${escapeHtml(lot)}</td></tr>`);
+      }
+    }
+    const amount = Number(item.netAmountHt ?? item.amountHt) || 0;
+    run.lines += 1;
+    if (item.option === true) {
+      run.options += 1;
+      run.optionsHt = Math.round((run.optionsHt + amount) * 100) / 100;
+    } else {
+      run.ht = Math.round((run.ht + amount) * 100) / 100;
+    }
+    rows.push(lineRow(item));
+  }
+  close();
+  return rows.join("");
+}
+
+// A quote with options: its price without them, what they come to, with them.
+function optionTotals(totals, tag = "li") {
+  if (totals?.optionsHt === undefined) {
+    return "";
+  }
+  return tag === "li"
+    ? `<li><span>Options HT</span><strong>${escapeHtml(formatDh(totals.optionsHt))}</strong></li><li class="grand"><span>Total TTC avec option</span><strong>${escapeHtml(formatDh(totals.totalTtcWithOptions))}</strong></li>`
+    : `<li><strong>Options HT</strong><span>${escapeHtml(formatDh(totals.optionsHt))}</span></li><li><strong>Total TTC avec option</strong><span>${escapeHtml(formatDh(totals.totalTtcWithOptions))}</span></li>`;
+}
+
 function documentCard(entry, index) {
   const preview = entry.preview.document;
   const instalments = preview.payment?.instalments ?? [];
@@ -7736,12 +7791,13 @@ function documentCard(entry, index) {
       </ul>` : `
       <table class="document-table">
         <thead><tr><th>Désignation</th><th>Qté</th><th>Montant HT</th></tr></thead>
-        <tbody>${preview.items.map((item) => `<tr><td>${escapeHtml(item.designation)}</td><td>${escapeHtml(String(item.quantity))}</td><td>${escapeHtml(formatDh(item.netAmountHt ?? item.amountHt))}</td></tr>`).join("")}</tbody>
+        <tbody>${documentLineRows(preview.items, 3, (item) => `<tr${item.option ? ' class="doc-option"' : ""}><td>${escapeHtml(lineDesignation(item))}</td><td>${escapeHtml(lineQuantity(item))}</td><td>${escapeHtml(formatDh(item.netAmountHt ?? item.amountHt))}</td></tr>`)}</tbody>
       </table>
       <ul class="doc-totals">
         <li><span>Total HT</span><strong>${escapeHtml(formatDh(preview.totals.totalHt))}</strong></li>
         <li><span>TVA ${escapeHtml(String(Math.round(Number(preview.tvaRate ?? 0.2) * 10_000) / 100).replace(".", ","))} %</span><strong>${escapeHtml(formatDh(preview.totals.tva))}</strong></li>
-        <li class="grand"><span>${preview.documentType === "credit_note" ? "Total de l'avoir TTC" : "Total TTC"}</span><strong>${escapeHtml(formatDh(preview.totals.totalTtc))}</strong></li>
+        <li class="grand"><span>${preview.documentType === "credit_note" ? "Total de l'avoir TTC" : preview.totals.optionsHt !== undefined ? "Total TTC sans option" : "Total TTC"}</span><strong>${escapeHtml(formatDh(preview.totals.totalTtc))}</strong></li>
+        ${optionTotals(preview.totals)}
       </ul>`}
       ${settlement ? `<p class="muted">${escapeHtml(settlement)}</p>` : ""}
       ${instalments.length > 0
@@ -9296,7 +9352,7 @@ function renderDocumentPreview(payload) {
             ? "<th>Désignation</th><th>Qté</th><th>Unité</th><th>PU HT</th><th>TVA</th><th>PU TTC</th><th>Total HT</th><th>Total TTC</th>"
             : "<th>Désignation</th><th>Qté</th><th>Prix unitaire HT</th><th>Montant HT</th>"
         }</tr></thead>
-        <tbody>${document.items.map((item) => `
+        <tbody>${documentLineRows(document.items, invoice ? 8 : 4, (item) => `
           ${invoice ? `
             <tr>
               <td>${escapeHtml(item.designation)}</td>
@@ -9309,19 +9365,20 @@ function renderDocumentPreview(payload) {
               <td>${escapeHtml(formatDh(item.totalTtc))}</td>
             </tr>
           ` : `
-            <tr>
-              <td>${escapeHtml(item.designation)}</td>
-              <td>${escapeHtml(String(item.quantity))}</td>
+            <tr${item.option ? ' class="doc-option"' : ""}>
+              <td>${escapeHtml(lineDesignation(item))}</td>
+              <td>${escapeHtml(lineQuantity(item))}</td>
               <td>${escapeHtml(formatDh(item.unitPriceHt))}</td>
               <td>${escapeHtml(formatDh(item.amountHt))}</td>
             </tr>
           `}
-        `).join("")}</tbody>
+        `)}</tbody>
       </table>
       <ul class="summary-list">
         <li><strong>Total HT</strong><span>${escapeHtml(formatDh(document.totals.totalHt))}</span></li>
         <li><strong>TVA</strong><span>${escapeHtml(formatDh(document.totals.tva))}</span></li>
-        <li><strong>Total TTC</strong><span>${escapeHtml(formatDh(document.totals.totalTtc))}</span></li>
+        <li><strong>${document.totals.optionsHt !== undefined ? "Total TTC sans option" : "Total TTC"}</strong><span>${escapeHtml(formatDh(document.totals.totalTtc))}</span></li>
+        ${optionTotals(document.totals, "summary")}
         <li><strong>Conditions de paiement</strong><span>${escapeHtml(document.payment.terms)}</span></li>
         ${(document.payment.instalments ?? []).map((instalment) => `<li><strong>${escapeHtml(`${instalment.percent} % ${instalment.due}`)}</strong><span>${escapeHtml(formatDh(instalment.amount))}</span></li>`).join("")}
         ${document.payment.method ? `<li><strong>Moyen de paiement</strong><span>${escapeHtml(document.payment.method)}</span></li>` : ""}

@@ -180,3 +180,70 @@ test("a message prepared on WhatsApp waits in the cockpit too: validated on one 
   const refused = (await list()).settled.find((draft) => draft.number === 2);
   assert.deepEqual([refused.status, refused.reason], ["refuse", "annulé sur WhatsApp"]);
 });
+
+// The agents' held actions and the repository's validations take the same four
+// buttons: « Modifier » keeps each value's kind and the agent's first values,
+// « Reporter » takes it out of the count until its day, and the agent's rights
+// are read again before it runs.
+test("an agent's held action is modified, put off, and does not run once its tool is taken from the agent", async (t) => {
+  const repository = new InMemoryRepository();
+  const agentConfigStore = createMemoryAgentConfig({ clock, agents: SPECIALIST_IDS });
+  const ran = [];
+  const { app, inject } = await buildAuthenticatedApi({
+    repository,
+    clock,
+    agentConfigStore,
+    directorAgent: { isConfigured: () => true, runHeldAction: async (action) => (ran.push(action.args), { ok: true }) }
+  });
+  t.after(() => app.close());
+  await agentConfigStore.holdAction("purchasing", { tool: "creer_commande_fournisseur", args: { fournisseur: "Fournisseur Exemple", quantite: 12, urgent: false, lignes: [{ article: "chêne" }] }, mission: "Commander le bois de la commande 165" });
+  await agentConfigStore.holdAction("commercial", { tool: "envoyer_devis", args: { devis: "172" } });
+
+  const edit = await inject({ method: "PUT", url: "/api/agents/held/1", payload: { action: "modifier", args: { quantite: "14,5", urgent: "true", fournisseur: "Fournisseur Exemple", lignes: "écrasé ?", inconnu: "non" } } });
+  assert.equal(edit.statusCode, 200);
+  const edited = JSON.parse(edit.body).action;
+  assert.deepEqual(edited.args, { fournisseur: "Fournisseur Exemple", quantite: 14.5, urgent: true, lignes: [{ article: "chêne" }] });
+  assert.equal(edited.original.quantite, 12);
+  assert.equal(edited.edited, true);
+  assert.equal((await inject({ method: "PUT", url: "/api/agents/held/1", payload: { action: "modifier", args: { quantite: "beaucoup" } } })).statusCode, 400);
+
+  assert.equal((await inject({ method: "PUT", url: "/api/agents/held/2", payload: { action: "reporter", until: "2026-12-17T09:00:00.000Z" } })).statusCode, 400);
+  assert.equal((await inject({ method: "PUT", url: "/api/agents/held/2", payload: { action: "reporter", until: "2026-12-19T09:00:00.000Z" } })).statusCode, 200);
+  const held = JSON.parse((await inject({ method: "GET", url: "/api/agents/held" })).body).held;
+  assert.deepEqual(held.map((entry) => [entry.number, entry.postponed]), [[2, true], [1, false]]);
+
+  await agentConfigStore.save("purchasing", { forbiddenTools: ["creer_commande_fournisseur"] });
+  const refused = await inject({ method: "POST", url: "/api/agents/held/1/decision", payload: { decision: "valider" } });
+  assert.equal(refused.statusCode, 409);
+  assert.match(JSON.parse(refused.body).error, /retiré à l'agent/);
+  assert.equal(ran.length, 0);
+  assert.equal((await agentConfigStore.heldAction(1)).status, "en_attente");
+
+  await agentConfigStore.save("purchasing", { forbiddenTools: [] });
+  const validated = await inject({ method: "POST", url: "/api/agents/held/1/decision", payload: { decision: "valider" } });
+  assert.equal(JSON.parse(validated.body).action.status, "executee");
+  assert.deepEqual(ran, [{ fournisseur: "Fournisseur Exemple", quantite: 14.5, urgent: true, lignes: [{ article: "chêne" }] }]);
+  assert.equal((await inject({ method: "PUT", url: "/api/agents/held/1", payload: { action: "modifier", args: { quantite: "1" } } })).statusCode, 409);
+});
+
+test("a document's validation is put off until its day, then counts again, and stays to decide", async (t) => {
+  let now = NOW;
+  const repository = new InMemoryRepository();
+  const { app, inject } = await buildAuthenticatedApi({ repository, clock: () => now });
+  t.after(() => app.close());
+  const approval = await repository.createApproval({ requestingAgent: "commercial", requestedAction: "Envoyer le devis 172", reason: "Remise de 10 %", affectedResource: "devis 172", risk: "medium" });
+  const pending = async () => JSON.parse((await inject({ method: "GET", url: "/api/approvals" })).body).approvals;
+
+  assert.equal((await inject({ method: "POST", url: `/api/approvals/${approval.id}/decision`, payload: { decision: "reporter", until: "2027-06-01T09:00:00.000Z" } })).statusCode, 400);
+  assert.equal((await inject({ method: "POST", url: `/api/approvals/${approval.id}/decision`, payload: { decision: "valider" } })).statusCode, 400);
+  const later = await inject({ method: "POST", url: `/api/approvals/${approval.id}/decision`, payload: { decision: "reporter", until: "2026-12-19T08:00:00.000Z" } });
+  assert.equal(later.statusCode, 200);
+  assert.equal((await pending())[0].postponedUntil, "2026-12-19T08:00:00.000Z");
+  assert.equal((await repository.getApproval(approval.id)).status, "pending");
+
+  now = new Date("2026-12-19T08:30:00.000Z");
+  assert.equal((await pending())[0].postponedUntil, undefined);
+
+  await inject({ method: "POST", url: `/api/approvals/${approval.id}/reject`, payload: { decisionReason: "À modifier : la remise est de 5 %." } });
+  assert.equal((await inject({ method: "POST", url: `/api/approvals/${approval.id}/decision`, payload: { decision: "reporter", until: "2026-12-20T08:00:00.000Z" } })).statusCode, 409);
+});

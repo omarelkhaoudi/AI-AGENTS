@@ -116,7 +116,7 @@ test("the approvals panel loads without an error card", async () => {
   assert.doesNotMatch(approvals.innerHTML, /Erreur approvals/);
   assert.doesNotMatch(approvals.innerHTML, /before initialization/);
   // With nothing pending, the panel says so rather than staying blank.
-  assert.match(approvals.innerHTML, /Aucune approval en attente/);
+  assert.match(approvals.innerHTML, /Aucune validation en attente/);
 });
 
 // The bootstrap must authenticate the way any client does: fetch a real token,

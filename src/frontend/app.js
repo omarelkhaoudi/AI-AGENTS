@@ -7665,6 +7665,7 @@ const SOCIAL_REPLY_LABELS = {
 
 async function refreshApprovals() {
   refreshDrafts();
+  refreshHeldCenter();
   try {
     const response = await fetch("/api/approvals", { headers: await authHeaders() });
     if (!response.ok) {
@@ -7937,13 +7938,7 @@ function draftCard(draft) {
           <button type="button" class="secondary" data-draft-later="${draft.number}" aria-expanded="${draftView.later === draft.number}">${icon("clock")}Reporter</button>
           <button type="button" class="danger" data-draft-refuse="${draft.number}">${icon("x")}Refuser</button>
         </div>
-        ${draftView.later === draft.number ? `
-          <div class="draft-later" role="group" aria-label="Reporter le message n° ${draft.number}">
-            <span>Reporter à :</span>
-            <button type="button" class="secondary" data-draft-until="heure">Dans 1 h</button>
-            <button type="button" class="secondary" data-draft-until="demain">Demain 9 h</button>
-            <button type="button" class="secondary" data-draft-until="lundi">Lundi 9 h</button>
-          </div>` : ""}`}
+        ${draftView.later === draft.number ? laterChoices("data-draft-until") : ""}`}
     </article>
   `;
 }
@@ -8035,7 +8030,7 @@ draftCenter?.addEventListener?.("click", (event) => {
     draftView.later = draftView.later === number ? null : number;
     renderDrafts();
   } else if ("draftUntil" in data) {
-    const until = draftLaterDate(data.draftUntil);
+    const until = draftLaterDate(data.until);
     changeDraft(number, { action: "reporter", until: until.toISOString() }, `Reporté : il revient ${formatStamp(until.toISOString())}.`);
   } else if ("draftRefuse" in data) {
     const draft = draftView.waiting.find((entry) => entry.number === number);
@@ -8073,11 +8068,12 @@ function renderApprovals() {
   const approvals = mergeApprovals(localApprovals, state.approvals);
   // The messages waiting in the validation centre count with the approvals.
   const drafts = draftView.waiting.filter((draft) => draft.status === "a_valider").length;
-  const pending = approvals.filter((approval) => approval.status === "pending").length + drafts;
+  const held = heldView.held.filter((entry) => entry.status === "en_attente" && !entry.postponed).length;
+  const pending = approvals.filter((approval) => approval.status === "pending" && !approval.postponedUntil).length + drafts + held;
   approvalCount.textContent = String(pending);
   approvalCount.hidden = pending === 0;
   updateOverview({ approvals: pending });
-  if (approvals.length === 0 && draftView.waiting.length > 0) {
+  if (approvals.length === 0 && (draftView.waiting.length > 0 || heldView.held.some((entry) => entry.status === "en_attente"))) {
     approvalList.innerHTML = "";
     return;
   }
@@ -8086,14 +8082,15 @@ function renderApprovals() {
       <div class="all-clear">
         <span class="badge">${icon("check-circle")}</span>
         <h3>Tout est à jour</h3>
-        <p>Aucune approval en attente.</p>
+        <p>Aucune validation en attente.</p>
       </div>
     `;
     return;
   }
 
-  approvalList.innerHTML = approvals.map((approval) => `
-    <article class="approval-card" data-approval-id="${escapeHtml(approval.id)}">
+  const postponed = (approval) => Boolean(approval.postponedUntil);
+  approvalList.innerHTML = `<div class="draft-head"><h3>Documents et autres actions</h3><p>Ce que les agents ont préparé dans le cockpit : rien ne s'exécute avant votre décision.</p></div>` + [...approvals.filter((approval) => !postponed(approval)), ...approvals.filter(postponed)].map((approval) => `
+    <article class="approval-card${postponed(approval) ? " is-later" : ""}" data-approval-id="${escapeHtml(approval.id)}">
       <header>
         <div>
           <h3>${escapeHtml(approval.action)}</h3>
@@ -8105,12 +8102,22 @@ function renderApprovals() {
         ${avatar(approval.agent)}
         <span>${escapeHtml(formatAgent(approval.agent))}</span>
         <span class="tag ${["high", "critical"].includes(approval.risk) ? "danger" : "warning"}">Risque ${escapeHtml(RISK_LABELS[approval.risk ?? "medium"] ?? approval.risk)}</span>
+        ${postponed(approval) ? `<span class="tag">Reporté : ${escapeHtml(formatStamp(approval.postponedUntil))}</span>` : ""}
       </div>
       <p class="approval-status muted">Validation requise. Aucune exécution avant autorisation humaine.</p>
-      <div class="approval-actions">
-        <button type="button" class="primary" data-approve="${escapeHtml(approval.id)}">${icon("check")}Autoriser</button>
-        <button type="button" class="danger" data-reject="${escapeHtml(approval.id)}">${icon("x")}Refuser</button>
-      </div>
+      ${approvalView.editing === approval.id ? `
+        <form class="draft-edit" data-approval-rework="${escapeHtml(approval.id)}">
+          <label>Ce qu'il faut changer<textarea name="note" rows="3" required placeholder="Par exemple : la remise est de 5 %, pas de 10 %."></textarea></label>
+          <p class="muted text-[13px]">Cette version est refusée, et votre demande est prête à envoyer au Gérant, qui la reprend.</p>
+          <div class="flex flex-wrap gap-2"><button type="submit">Refuser et faire reprendre</button><button type="button" class="secondary" data-approval-cancel>Annuler</button></div>
+        </form>` : `
+        <div class="approval-actions">
+          <button type="button" class="primary" data-approve="${escapeHtml(approval.id)}">${icon("check")}Valider</button>
+          <button type="button" class="secondary" data-approval-modify="${escapeHtml(approval.id)}">${icon("file-pen")}Modifier</button>
+          <button type="button" class="secondary" data-approval-later="${escapeHtml(approval.id)}" aria-expanded="${approvalView.later === approval.id}">${icon("clock")}Reporter</button>
+          <button type="button" class="danger" data-reject="${escapeHtml(approval.id)}">${icon("x")}Refuser</button>
+        </div>
+        ${approvalView.later === approval.id ? laterChoices(`data-approval-until="${escapeHtml(approval.id)}"`) : ""}`}
     </article>
   `).join("");
 
@@ -8120,7 +8127,227 @@ function renderApprovals() {
   approvalList.querySelectorAll("[data-reject]").forEach((button) => {
     button.addEventListener("click", () => decideApproval(button.dataset.reject, "reject"));
   });
+  approvalList.querySelectorAll("[data-approval-modify]").forEach((button) => {
+    button.addEventListener("click", () => {
+      approvalView.editing = button.dataset.approvalModify;
+      approvalView.later = null;
+      renderApprovals();
+      approvalList.querySelector("[data-approval-rework] textarea")?.focus();
+    });
+  });
+  approvalList.querySelectorAll("[data-approval-cancel]").forEach((button) => {
+    button.addEventListener("click", () => {
+      approvalView.editing = null;
+      renderApprovals();
+    });
+  });
+  approvalList.querySelectorAll("[data-approval-later]").forEach((button) => {
+    button.addEventListener("click", () => {
+      approvalView.later = approvalView.later === button.dataset.approvalLater ? null : button.dataset.approvalLater;
+      renderApprovals();
+    });
+  });
+  approvalList.querySelectorAll("[data-approval-until]").forEach((button) => {
+    button.addEventListener("click", () => postponeApproval(button.dataset.approvalUntil, button.dataset.until, button));
+  });
+  approvalList.querySelectorAll("[data-approval-rework]").forEach((form) => {
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      reworkApproval(form.dataset.approvalRework, String(new FormData(form).get("note") ?? "").trim(), form);
+    });
+  });
 }
+
+// What the approvals' cards remember between two renders.
+const approvalView = { editing: null, later: null };
+
+// « Reporter » : the three moments offered, for any kind of validation.
+function laterChoices(target) {
+  return `
+    <div class="draft-later" role="group" aria-label="Reporter à">
+      <span>Reporter à :</span>
+      <button type="button" class="secondary" ${target} data-until="heure">Dans 1 h</button>
+      <button type="button" class="secondary" ${target} data-until="demain">Demain 9 h</button>
+      <button type="button" class="secondary" ${target} data-until="lundi">Lundi 9 h</button>
+    </div>`;
+}
+
+async function postponeApproval(id, choice, button) {
+  button.disabled = true;
+  const until = draftLaterDate(choice);
+  try {
+    await postJson(`/api/approvals/${id}/decision`, { decision: "reporter", until: until.toISOString() });
+    showToast(`Reporté : la validation revient ${formatStamp(until.toISOString())}.`);
+  } catch (error) {
+    showToast(error.message, "warn");
+    button.disabled = false;
+    return;
+  }
+  approvalView.later = null;
+  await refreshApprovals();
+}
+
+// « Modifier » a prepared action: this version is refused with what to change,
+// and the request goes back to Le Gérant, written, for the person to send.
+async function reworkApproval(id, note, form) {
+  if (!note) {
+    return;
+  }
+  const approval = mergeApprovals(state.current?.decisionsRequired?.filter((decision) => decision.type === "approval") ?? [], state.approvals).find((entry) => entry.id === id);
+  form.querySelector("button[type='submit']").disabled = true;
+  try {
+    await postJson(`/api/approvals/${id}/reject`, { decisionReason: `À modifier : ${note}` });
+  } catch (error) {
+    showToast(error.message, "warn");
+    form.querySelector("button[type='submit']").disabled = false;
+    return;
+  }
+  approvalView.editing = null;
+  await refreshApprovals();
+  showView("director");
+  const input = document.querySelector("#director-message");
+  if (input) {
+    input.value = `Reprends « ${approval?.action ?? "l'action refusée"} » avec cette modification : ${note}`;
+    input.focus();
+  }
+  showToast("Cette version est refusée : votre modification est prête, envoyez-la au Gérant.");
+}
+
+// --- The agents' actions held for validation, in « Validations » -----------
+// The same actions as « Équipe IA » shows, with « Modifier » (their values)
+// and « Reporter ». The direction alone sees them.
+const heldCenter = document.querySelector("#held-center");
+const heldCenterList = document.querySelector("#held-center-list");
+const heldView = { held: [], loaded: false, editing: null, later: null };
+
+async function refreshHeldCenter() {
+  try {
+    const response = await fetch("/api/agents/held", { headers: await authHeaders() });
+    if (!response.ok) {
+      return;
+    }
+    heldView.held = (await response.json()).held ?? [];
+    heldView.loaded = true;
+  } catch {
+    return;
+  }
+  renderHeldCenter();
+  renderApprovals();
+}
+
+function renderHeldCenter() {
+  if (!heldCenter || !heldCenterList) {
+    return;
+  }
+  const waiting = heldView.held.filter((entry) => entry.status === "en_attente");
+  heldCenter.hidden = !heldView.loaded || waiting.length === 0;
+  heldCenterList.innerHTML = [...waiting.filter((entry) => !entry.postponed), ...waiting.filter((entry) => entry.postponed)].map((entry) => heldCenterCard(entry)).join("");
+}
+
+// The values a person can change: texts, amounts, yes or no.
+const heldScalars = (args) => Object.entries(args ?? {}).filter(([, value]) => ["string", "number", "boolean"].includes(typeof value));
+
+function heldCenterCard(entry) {
+  const tool = entry.tool.replace(/_/g, " ");
+  const editing = heldView.editing === entry.number;
+  const scalars = heldScalars(entry.args);
+  return `
+    <article class="approval-card draft-card${entry.postponed ? " is-later" : ""}" data-held-card="${entry.number}">
+      <header>
+        <div class="min-w-0 flex-1">
+          <h3>${escapeHtml(formatAgent(entry.agent))} : ${escapeHtml(tool)} <small class="muted">n° ${entry.number}</small></h3>
+          <p>Action d'agent · ${escapeHtml(formatStamp(entry.at))}</p>
+        </div>
+        <span class="tag warning">Priorité normale</span>
+      </header>
+      <div class="approval-meta">${avatar(entry.agent)}<span>Préparée par ${escapeHtml(formatAgent(entry.agent))}</span>${entry.postponed ? `<span class="tag">Reporté : ${escapeHtml(formatStamp(entry.until))}</span>` : ""}${entry.edited ? '<span class="tag">Modifiée</span>' : ""}</div>
+      <dl class="draft-facts">
+        <div><dt>Objectif</dt><dd>${escapeHtml(entry.mission || "Demandé au Gérant")}</dd></div>
+        <div><dt>Ce qui se passera</dt><dd>« ${escapeHtml(tool)} » s'exécute dès votre validation, avec les valeurs ci-dessous.</dd></div>
+        <div><dt>Pièces jointes</dt><dd>Aucune</dd></div>
+      </dl>
+      ${editing ? `
+        <form class="draft-edit" data-held-edit="${entry.number}">
+          ${scalars.map(([key, value]) => `<label>${escapeHtml(key.replace(/_/g, " "))}${typeof value === "boolean"
+            ? `<select name="${escapeHtml(key)}"><option value="true" ${value ? "selected" : ""}>oui</option><option value="false" ${value ? "" : "selected"}>non</option></select>`
+            : String(value).length > 60 ? `<textarea name="${escapeHtml(key)}" rows="3">${escapeHtml(String(value))}</textarea>` : `<input name="${escapeHtml(key)}" value="${escapeHtml(String(value))}"${typeof value === "number" ? ' inputmode="decimal"' : ""}>`}</label>`).join("")}
+          <div class="flex flex-wrap gap-2"><button type="submit">Enregistrer</button><button type="button" class="secondary" data-held-cancel>Annuler</button></div>
+        </form>` : `
+        <p class="draft-label">Valeurs</p>
+        <ul class="held-args">${heldArguments(entry.args)}</ul>`}
+      ${editing ? "" : `
+        <div class="approval-actions">
+          <button type="button" data-held-send="${entry.number}">${icon("check")}Valider${entry.postponed ? " maintenant" : ""}</button>
+          <button type="button" class="secondary" data-held-modify="${entry.number}" ${scalars.length > 0 ? "" : "disabled"}>${icon("file-pen")}Modifier</button>
+          <button type="button" class="secondary" data-held-later="${entry.number}" aria-expanded="${heldView.later === entry.number}">${icon("clock")}Reporter</button>
+          <button type="button" class="danger" data-held-refuse="${entry.number}">${icon("x")}Refuser</button>
+        </div>
+        ${heldView.later === entry.number ? laterChoices(`data-held-until="${entry.number}"`) : ""}`}
+    </article>
+  `;
+}
+
+async function decideHeldInCentre(number, decision, button) {
+  button.disabled = true;
+  try {
+    const { action } = await postJson(`/api/agents/held/${number}/decision`, { decision });
+    showToast(action.status === "executee" ? "Action validée et exécutée." : action.status === "refusee" ? "Action refusée : elle ne s'exécutera pas." : `Action validée, mais son exécution a échoué : ${action.result?.erreur ?? "voir le fil de l'équipe"}.`, action.status === "echouee" ? "warn" : "ok");
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+  await refreshHeldCenter();
+}
+
+async function changeHeld(number, body, done) {
+  try {
+    await companyRequest("PUT", `/api/agents/held/${number}`, body);
+    showToast(done);
+  } catch (error) {
+    showToast(error.message, "warn");
+    return;
+  }
+  heldView.editing = null;
+  heldView.later = null;
+  await refreshHeldCenter();
+}
+
+heldCenter?.addEventListener?.("click", (event) => {
+  const button = event.target.closest?.("button");
+  if (!button || button.disabled) {
+    return;
+  }
+  const number = Number(button.closest("[data-held-card]")?.dataset.heldCard);
+  const data = button.dataset;
+  if ("heldSend" in data) {
+    decideHeldInCentre(number, "valider", button);
+  } else if ("heldRefuse" in data) {
+    if (globalThis.confirm?.(`Refuser l'action n° ${number} ? Elle ne s'exécutera pas.`)) {
+      decideHeldInCentre(number, "refuser", button);
+    }
+  } else if ("heldModify" in data) {
+    heldView.editing = number;
+    heldView.later = null;
+    renderHeldCenter();
+  } else if ("heldCancel" in data) {
+    heldView.editing = null;
+    renderHeldCenter();
+  } else if ("heldLater" in data) {
+    heldView.later = heldView.later === number ? null : number;
+    renderHeldCenter();
+  } else if ("heldUntil" in data) {
+    const until = draftLaterDate(data.until);
+    changeHeld(number, { action: "reporter", until: until.toISOString() }, `Reporté : l'action revient ${formatStamp(until.toISOString())}.`);
+  }
+});
+
+heldCenter?.addEventListener?.("submit", (event) => {
+  const form = event.target.closest?.("[data-held-edit]");
+  if (!form) {
+    return;
+  }
+  event.preventDefault();
+  changeHeld(Number(form.dataset.heldEdit), { action: "modifier", args: Object.fromEntries(new FormData(form).entries()) }, "Action modifiée : relisez-la, puis validez.");
+});
 
 function renderHistory() {
   if (state.history.length === 0) {
@@ -8165,7 +8392,8 @@ function mergeApprovals(localApprovals, pendingApprovals) {
       reason: approval.reason,
       agent: approval.requestingAgent,
       risk: approval.risk,
-      status: approval.status
+      status: approval.status,
+      postponedUntil: approval.postponedUntil
     }))
   ];
   return [...new Map(mapped.map((approval) => [approval.id, approval])).values()];

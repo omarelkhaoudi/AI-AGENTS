@@ -82,6 +82,7 @@ import { imapSettingsFromEnv } from "../integrations/email-imap.js";
 import { EmailError, MAX_ATTACHMENTS, createSmtpMailer, emailSettingsFromEnv, isEmailAddress } from "../integrations/email-smtp.js";
 import { createWhatsAppGateway } from "../agent/whatsapp-gateway.js";
 import { MessageDraftError, createMemoryMessageDraftBook, createMessageDrafts } from "../agent/message-drafts.js";
+import { createMemoryValidationLaterBook, createValidationLater, postponeDate } from "../agent/validation-later.js";
 import { WHATSAPP_MESSAGE_TOOL, whatsAppLink } from "../agent/whatsapp.js";
 import { FOLLOW_UP_CHANNELS, SALE_CHANNELS, SalesBookError, createMemoryFollowUpBook, dueReminders, isoDay, quotePipeline, salesReport } from "../agent/sales-book.js";
 import { createCatalogueLoader } from "../agent/catalogue.js";
@@ -266,6 +267,9 @@ export function buildApi({
   // The messages the agents prepared, waiting for a person's decision
   // (data/messages-a-valider.json for the server process).
   messageDraftBook = null,
+  // The day each validation of the repository put off comes back
+  // (data/validations-reportees.json for the server process).
+  validationLaterBook = null,
   // The subscription of this instance (HKIDS_PLAN); null for the pilot.
   subscription = planFromEnv(),
   // The pilot's indicators: the day it started (HKIDS_PILOT_START, AAAA-MM-JJ),
@@ -994,6 +998,7 @@ export function buildApi({
   // and still allowed to prepare messages. The person's own right to send is
   // the route's, read at that moment too.
   const messageDrafts = createMessageDrafts({ book: messageDraftBook ?? createMemoryMessageDraftBook(), clock });
+  const validationLater = createValidationLater({ book: validationLaterBook ?? createMemoryValidationLaterBook(), clock });
   const draftRefused = async (draft) => {
     if (!draft.phone) {
       return "Numéro WhatsApp à compléter : modifiez le message pour l'ajouter.";
@@ -1807,10 +1812,13 @@ export function buildApi({
 
     app.get("/api/approvals", readRouteOptions(), async (request, reply) => {
       try {
-        const approvals = await repository.listPendingApprovals({
+        const pending = await repository.listPendingApprovals({
           requestId: typeof request.query?.requestId === "string" ? request.query.requestId : undefined,
           planStepId: typeof request.query?.planStepId === "string" ? request.query.planStepId : undefined
         });
+        // Those put off say until when (validation-later.js).
+        const later = await validationLater.untilOf(pending.map((approval) => approval.id));
+        const approvals = pending.map((approval) => (later[approval.id] ? { ...approval, postponedUntil: later[approval.id] } : approval));
         return { approvals };
       } catch (error) {
         return sendDomainError(reply, "Approval listing failed.", error);
@@ -1904,6 +1912,24 @@ export function buildApi({
       } catch (error) {
         return sendDomainError(reply, "Approval approval failed.", error);
       }
+    });
+
+    // « Reporter »: the approval stays as it is, out of the count until its
+    // day. Valider and Refuser keep their own routes.
+    app.post("/api/approvals/:id/decision", decisionRouteOptions(), async (request, reply) => {
+      if (request.body?.decision !== "reporter") {
+        return reply.code(400).send({ error: "Décision : reporter (valider et refuser ont leurs propres boutons).", details: { code: "APPROVAL_DECISION" } });
+      }
+      const approval = await repository.getApproval(request.params.id);
+      if (!approval || approval.status !== "pending") {
+        return reply.code(approval ? 409 : 404).send({ error: approval ? "Cette validation est déjà décidée." : "Validation introuvable.", details: { code: approval ? "APPROVAL_DECIDED" : "APPROVAL_NOT_FOUND" } });
+      }
+      const date = postponeDate(request.body?.until, clock().getTime());
+      if (date.error) {
+        return reply.code(400).send({ error: date.error, details: { code: "APPROVAL_POSTPONE_DATE" } });
+      }
+      await validationLater.postpone(approval.id, date.at, { by: request.principal.userId ?? "direction" });
+      return { approval: { ...approval, postponedUntil: date.at } };
     });
 
     app.post("/api/approvals/:id/reject", decisionRouteOptions(), async (request, reply) => {
@@ -2963,7 +2989,7 @@ export function buildApi({
     };
     const sendAgentConfigError = (reply, error) => {
       if (error instanceof AgentConfigError || error instanceof ReferenceReadError) {
-        const status = /NOT_FOUND|UNKNOWN_AGENT/.test(error.code) ? 404 : error.code === "AGENT_DOCUMENT_DUPLICATE" ? 409 : error.code === "AGENT_DOCUMENT_TOO_LARGE" ? 413 : 400;
+        const status = /NOT_FOUND|UNKNOWN_AGENT/.test(error.code) ? 404 : ["AGENT_DOCUMENT_DUPLICATE", "AGENT_HELD_DECIDED"].includes(error.code) ? 409 : error.code === "AGENT_DOCUMENT_TOO_LARGE" ? 413 : 400;
         return reply.code(status).send({ error: error.message, details: { code: error.code } });
       }
       if (error?.code === "AGENT_NOT_CONFIGURED" || error?.code === "AGENT_MODEL_UNAVAILABLE") {
@@ -3135,7 +3161,36 @@ export function buildApi({
       if (await agentConfigRefused(request, reply)) {
         return reply;
       }
-      return { held: typeof agentSettings.heldActions === "function" ? (await agentSettings.heldActions()).slice(0, 60) : [] };
+      const now = clock().getTime();
+      const held = typeof agentSettings.heldActions === "function" ? (await agentSettings.heldActions()).slice(0, 60) : [];
+      return { held: held.map((entry) => ({ ...entry, postponed: entry.status === "en_attente" && Boolean(entry.until) && Date.parse(entry.until) > now })) };
+    });
+
+    // « Modifier » the values of an action before it runs, or « Reporter » it.
+    app.put("/api/agents/held/:number", writeRouteOptions(), async (request, reply) => {
+      if (await agentConfigRefused(request, reply)) {
+        return reply;
+      }
+      const by = request.principal.userId ?? "direction";
+      try {
+        if (request.body?.action === "modifier" && typeof agentSettings.editHeld === "function") {
+          const action = await agentSettings.editHeld(request.params.number, request.body?.args ?? {}, { by });
+          if (action.edited && action.editedBy === by) {
+            await teamFeed.log({ agent: action.agent, kind: "validation", text: `Action n° ${action.number} (« ${action.tool} ») modifiée par la direction avant validation.`, by });
+          }
+          return { action };
+        }
+        if (request.body?.action === "reporter" && typeof agentSettings.postponeHeld === "function") {
+          const date = postponeDate(request.body?.until, clock().getTime());
+          if (date.error) {
+            return reply.code(400).send({ error: date.error, details: { code: "AGENT_HELD_POSTPONE_DATE" } });
+          }
+          return { action: await agentSettings.postponeHeld(request.params.number, { until: date.at, by }) };
+        }
+        return reply.code(400).send({ error: "Action : modifier ou reporter.", details: { code: "AGENT_HELD_ACTION" } });
+      } catch (error) {
+        return sendAgentConfigError(reply, error);
+      }
     });
 
     app.post("/api/agents/held/:number/decision", decisionRouteOptions(), async (request, reply) => {
@@ -3151,6 +3206,15 @@ export function buildApi({
         const action = await agentSettings.heldAction(request.params.number);
         if (action.status !== "en_attente") {
           return reply.code(409).send({ error: `L'action n° ${action.number} est déjà décidée.`, details: { code: "AGENT_HELD_DECIDED" } });
+        }
+        // Before it runs, the agent's rights are read again: still in the
+        // team, and the tool not taken from it since.
+        if (decision === "valider" && SPECIALIST_IDS.includes(action.agent)) {
+          const inTeam = typeof agentSettings.isActive !== "function" || await agentSettings.isActive(action.agent);
+          const forbidden = ((typeof agentSettings.settings === "function" ? await agentSettings.settings(action.agent) : null)?.forbiddenTools ?? []).includes(action.tool);
+          if (!inTeam || forbidden) {
+            return reply.code(409).send({ error: `L'action n° ${action.number} ne s'exécute pas : ${inTeam ? `l'outil « ${action.tool} » a été retiré à l'agent` : "l'agent n'est plus dans l'équipe"} depuis. Refusez-la.`, details: { code: "AGENT_HELD_NOT_ALLOWED" } });
+          }
         }
         const reason = typeof request.body?.reason === "string" ? request.body.reason : "";
         let settled;

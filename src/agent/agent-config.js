@@ -357,6 +357,64 @@ function createAgentConfig({ book, texts, vectors = null, clock, agents, templat
       });
     },
 
+    // « Modifier »: the values of the action changed before it runs, each one
+    // of the same kind as the agent gave it (a text stays a text, an amount an
+    // amount); what the agent first asked is kept beside them.
+    async editHeld(number, values = {}, { by = "direction" } = {}) {
+      return book.change((state) => {
+        const action = (state.held ?? []).find((entry) => String(entry.number) === String(number));
+        if (!action) {
+          throw new AgentConfigError(`Aucune action n° ${number} en attente de validation.`, "AGENT_HELD_NOT_FOUND");
+        }
+        if (action.status !== "en_attente") {
+          throw new AgentConfigError(`L'action n° ${action.number} est déjà ${HELD_STATUSES[action.status]}.`, "AGENT_HELD_DECIDED");
+        }
+        const next = { ...(action.args ?? {}) };
+        const changed = [];
+        for (const [key, raw] of Object.entries(values && typeof values === "object" ? values : {})) {
+          const before = next[key];
+          if (!Object.hasOwn(next, key) || (before !== null && typeof before === "object")) {
+            continue;
+          }
+          let value = raw;
+          if (typeof before === "number") {
+            value = Number(String(raw).replace(/\s/g, "").replace(",", "."));
+            if (!Number.isFinite(value)) {
+              throw new AgentConfigError(`« ${key.replace(/_/g, " ")} » : un nombre est attendu.`, "AGENT_HELD_VALUE");
+            }
+          } else if (typeof before === "boolean") {
+            value = raw === true || raw === "true" || raw === "oui";
+          } else {
+            value = String(raw ?? "").trim().slice(0, 2000);
+          }
+          if (value !== before) {
+            next[key] = value;
+            changed.push(key.replace(/_/g, " "));
+          }
+        }
+        if (changed.length > 0) {
+          action.original ??= structuredClone(action.args ?? {});
+          Object.assign(action, { args: next, edited: true, editedBy: by, editedAt: clock().toISOString() });
+        }
+        return Object.freeze({ ...action });
+      });
+    },
+
+    // « Reporter »: the action waits, out of the count until its day.
+    async postponeHeld(number, { until, by = "direction" } = {}) {
+      return book.change((state) => {
+        const action = (state.held ?? []).find((entry) => String(entry.number) === String(number));
+        if (!action) {
+          throw new AgentConfigError(`Aucune action n° ${number} en attente de validation.`, "AGENT_HELD_NOT_FOUND");
+        }
+        if (action.status !== "en_attente") {
+          throw new AgentConfigError(`L'action n° ${action.number} est déjà ${HELD_STATUSES[action.status]}.`, "AGENT_HELD_DECIDED");
+        }
+        Object.assign(action, { until, postponedBy: by });
+        return Object.freeze({ ...action });
+      });
+    },
+
     // The direction's decision, with what running it gave.
     async settleHeld(number, { status, result = null, reason = "", by = "direction" }) {
       if (!["executee", "refusee", "echouee"].includes(status)) {

@@ -1024,6 +1024,14 @@
             <div id="draft-list" class="approval-list"></div>
             <details id="draft-done" class="draft-done" hidden><summary>Décidés récemment</summary><ul></ul></details>
           </section>
+          <!-- The agents' actions held for validation (agent-config.js), for the direction. -->
+          <section id="held-center" class="draft-center" aria-labelledby="held-center-title" hidden>
+            <div class="draft-head">
+              <h3 id="held-center-title">Actions des agents</h3>
+              <p>Les outils réglés sur « validation requise » attendent votre accord avant de s'exécuter.</p>
+            </div>
+            <div id="held-center-list" class="approval-list"></div>
+          </section>
           <div id="approval-list" class="approval-list"></div>
         </section>
 

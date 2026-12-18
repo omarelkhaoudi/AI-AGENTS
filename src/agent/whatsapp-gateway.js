@@ -3,7 +3,8 @@ import { TranscriptionError } from "./transcriber.js";
 import { taskWords } from "./languages.js";
 import { MAX_CNC_FILE_BYTES, WorkshopError, isCncFileName } from "./workshop-book.js";
 import { DOCUMENT_LABELS } from "./document-register.js";
-import { MAX_TEXT_LENGTH, WhatsAppCloudError, parseWebhookMessages } from "../integrations/whatsapp-cloud.js";
+import { MAX_TEXT_LENGTH, WhatsAppCloudError, parseWebhookMessages, parseWebhookStatuses } from "../integrations/whatsapp-cloud.js";
+import { taskMessageText } from "./improvement-book.js";
 
 // What happens to a message written to the company's WhatsApp number, by who
 // wrote it:
@@ -260,6 +261,8 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       try {
         const result = await client.sendText(number, item.text);
         await inbox.release(number, item.id, { status: "sent", metaId: result.id });
+        // A task whose message waited behind the template is sent now.
+        await tasks?.released?.(item.id, result.id)?.catch?.(log);
       } catch (error) {
         await inbox.release(number, item.id, { status: "failed", error: error.message });
         log(error);
@@ -310,7 +313,7 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     const drafts = outcome.messages ?? [];
     const sendable = drafts.filter((draft) => draft.phone);
     for (const draft of sendable) {
-      const draftNumber = kept.find((entry) => entry.recipient.toLowerCase() === String(draft.recipient).toLowerCase() && entry.kind === draft.kind)?.number ?? null;
+      const draftNumber = kept.find((entry) => entry.recipient.toLowerCase() === String(draft.recipient).toLowerCase() && entry.kind === draft.kind && (entry.task ?? null) === (draft.task ?? null))?.number ?? null;
       pending.push({ key: `message:${draft.phone}:${draft.kind}`, kind: "message", draftNumber, label: `message pour ${draft.recipient}`, recipient: draft.recipient, phone: draft.phone, messageKind: draft.kind, text: draft.message });
     }
     if (sendable.length > 0) {
@@ -458,9 +461,9 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
           }
         }
         try {
-          await send({ to: draft.phone, text: draft.text, name: draft.recipient, by: "direction (WhatsApp)", kind: draft.messageKind ?? "autre" });
+          const line = await send({ to: draft.phone, text: draft.text, name: draft.recipient, by: "direction (WhatsApp)", kind: draft.messageKind ?? "autre" });
           if (tracked) {
-            await messageDrafts.settle(draft.draftNumber, { status: "envoye", by: "direction (WhatsApp)", via: "validé sur WhatsApp" }).catch(log);
+            await messageDrafts.settle(draft.draftNumber, { status: "envoye", by: "direction (WhatsApp)", via: "validé sur WhatsApp", line }).catch(log);
           }
           lines.push(`Message envoyé à ${draft.recipient}.`);
         } catch (error) {
@@ -674,7 +677,7 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       text: `Compte rendu de ${member.name} par WhatsApp : ${said || `(${message.type} sans texte)`}`,
       by: member.name
     });
-    const task = await fromTaskWords(said, member.name);
+    const task = await fromTaskWords(said, member.name, message);
     // « Relance du devis 170 faite, elle réfléchit » is a follow-up made.
     const quote = /relanc/i.test(said) ? /devis\s*(?:n\s*[°o.]?\s*)?(\d{2,6})(?!\d)/i.exec(said)?.[1] : null;
     const followUp = quote && recordFollowUp ? await recordFollowUp(quote, { note: said, by: member.name }) : null;
@@ -725,17 +728,44 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
   // « tâche 4 prise en charge », « je m'en occupe, tâche 4 », « tâche 4
   // résolue : … » from the person it was given to, or the same in Darija
   // (« mohima 4 salat », « ana 3liha, tache 4 »). Returns what to answer.
-  async function fromTaskWords(said, by) {
+  //
+  // A photo or a document sent with the words is kept as the task's proof.
+  // « terminée » needs one: what was done, or the photo; reading a message
+  // proves nothing. Only the person the task was given to moves it.
+  async function fromTaskWords(said, by, message) {
     const word = tasks ? taskWords(said) : null;
     if (!word) {
       return null;
     }
-    const { number, action } = word;
-    const note = action === "resolue" ? (said.split(/\s*:\s*/).slice(1).join(" : ").trim() || said) : "";
-    const result = await tasks.update(number, action, { note, by });
-    return result.ok
-      ? (action === "resolue" ? `Tâche n° ${number} notée résolue : la direction va confirmer sa clôture.` : `Tâche n° ${number} notée prise en charge.`)
-      : result.erreur;
+    const { number, action, note } = word;
+    if (action === "terminee" && !note && !["image", "document"].includes(message.type)) {
+      return `Pour terminer la tâche n° ${number}, dites ce qui a été fait : « tâche ${number} terminée : … », ou envoyez une photo avec la légende « tâche ${number} terminée ».`;
+    }
+    if (action === "bloquee" && !note) {
+      return `Qu'est-ce qui bloque la tâche n° ${number} ? Répondez « tâche ${number} bloquée : … ».`;
+    }
+    let proof = null;
+    if (["image", "document"].includes(message.type) && message.media && typeof tasks.keepProof === "function") {
+      try {
+        const file = await client.downloadMedia(message.media.id, { maxBytes: MAX_DOCUMENT_BYTES });
+        proof = await tasks.keepProof({ bytes: file.bytes, mimeType: file.mimeType || message.media.mimeType, name: message.media.filename || (message.type === "image" ? "photo" : "document") });
+      } catch (error) {
+        if (!(error instanceof WhatsAppCloudError) && error?.code !== "TASK_PROOF_TYPE") {
+          throw error;
+        }
+        return `La pièce n'est pas enregistrée : ${error.message} La tâche n° ${number} n'a pas changé ; renvoyez une photo (JPEG ou PNG) ou un PDF.`;
+      }
+    }
+    const result = await tasks.update(number, action, { note, by, proof, from: message.from });
+    if (!result.ok) {
+      return result.erreur;
+    }
+    return {
+      acceptee: `Tâche n° ${number} acceptée. Répondez « tâche ${number} terminée : ce qui a été fait » une fois finie.`,
+      en_cours: `Tâche n° ${number} notée en cours.`,
+      bloquee: `Tâche n° ${number} notée bloquée : la direction est prévenue.`,
+      terminee: `Tâche n° ${number} notée terminée${proof ? ", avec la pièce jointe" : ""} : la direction va la vérifier.`
+    }[action];
   }
 
   // The direction's own word on a task: « clôture tâche 4 », « rouvrir tâche
@@ -744,7 +774,7 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     if (!tasks || message.type !== "text") {
       return null;
     }
-    const close = /^\s*(?:je\s+confirme\s+(?:la\s+)?)?cl[ôo]tur\w*\s+(?:de\s+)?(?:la\s+)?t[âa]che\s*(?:n\s*[°o.]?\s*)?(\d+)\s*[.!]?\s*$/i.exec(message.text);
+    const close = /^\s*(?:je\s+confirme\s+(?:la\s+)?)?(?:cl[ôo]tur|v[ée]rifi)\w*\s+(?:de\s+)?(?:la\s+)?t[âa]che\s*(?:n\s*[°o.]?\s*)?(\d+)\s*[.!]?\s*$/i.exec(message.text);
     const reopen = /^\s*rouvr\w*\s+(?:la\s+)?t[âa]che\s*(?:n\s*[°o.]?\s*)?(\d+)\s*[:,-]?\s*(.*)$/i.exec(message.text);
     if (!close && !reopen) {
       return null;
@@ -752,7 +782,7 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     const number = (close ?? reopen)[1];
     const result = await tasks.update(number, close ? "cloturer" : "rouvrir", { note: reopen ? reopen[2].trim() : "", by: "direction (WhatsApp)" });
     return result.ok
-      ? (close ? `Clôture de la tâche n° ${number} confirmée.` : `Tâche n° ${number} rouverte : la personne en charge est prévenue.`)
+      ? (close ? `Tâche n° ${number} vérifiée et clôturée.` : `Tâche n° ${number} rouverte : la personne en charge est prévenue.`)
       : result.erreur;
   }
 
@@ -843,7 +873,11 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     // its answer at once and does not send the call again.
     receive(body) {
       const messages = parseWebhookMessages(body);
-      return Promise.all(messages.map((message) => inLane(message.from, () => handle(message).catch(log))));
+      const receipts = tasks?.receipt ? parseWebhookStatuses(body) : [];
+      return Promise.all([
+        ...messages.map((message) => inLane(message.from, () => handle(message).catch(log))),
+        ...receipts.map((receipt) => Promise.resolve(tasks.receipt(receipt)).catch(log))
+      ]);
     },
 
     send,
@@ -924,26 +958,36 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       }
     },
 
+    // The task's message, from the company's number: the inbox line it gave
+    // (sent, or waiting behind the template), or null.
     async taskAssigned(anomaly) {
       const { task } = anomaly;
       if (!client || !task.phone) {
-        return;
+        return null;
       }
-      await send({
+      return send({
         to: task.phone,
-        text: `Bonjour${task.person ? ` ${task.person}` : ""}, la direction vous confie la tâche n° ${anomaly.number} (gravité ${anomaly.severity ?? "moyenne"}) : ${anomaly.fact}${task.instruction ? ` — ${task.instruction}` : ""}. À régler avant le ${frenchDate(task.dueDate)}. Répondez « tâche ${anomaly.number} prise en charge », puis « tâche ${anomaly.number} résolue : ce qui a été fait ».`,
+        text: taskMessageText(anomaly),
         name: task.person, by: "director", kind: "tache"
-      }).catch(log);
+      }).catch((error) => {
+        log(error);
+        return null;
+      });
+    },
+
+    async taskBlocked(anomaly) {
+      await toDirection(`Tâche n° ${anomaly.number} bloquée par ${anomaly.task.blockedBy} : ${anomaly.task.blockedReason} (${anomaly.fact}). Répondez pour décider de la suite, ou voyez la tâche dans le cockpit.`);
     },
 
     async taskResolved(anomaly) {
-      await toDirection(`Tâche n° ${anomaly.number} résolue par ${anomaly.task.resolvedBy} : ${anomaly.task.resolution} (${anomaly.fact}). Pour confirmer la clôture, répondez « clôture tâche ${anomaly.number} », ou « rouvrir tâche ${anomaly.number} : pourquoi ».`);
+      const files = (anomaly.task.proofs ?? []).filter((proof) => proof.file).length;
+      await toDirection(`Tâche n° ${anomaly.number} terminée par ${anomaly.task.resolvedBy} : ${anomaly.task.resolution} (${anomaly.fact}).${files > 0 ? ` ${files === 1 ? "Une pièce jointe" : `${files} pièces jointes`} à voir dans le cockpit.` : ""} Après vérification, répondez « clôture tâche ${anomaly.number} », ou « rouvrir tâche ${anomaly.number} : pourquoi ».`);
     },
 
     async taskReopened(anomaly) {
       const { task } = anomaly;
       if (client && task.phone) {
-        await send({ to: task.phone, text: `La direction rouvre la tâche n° ${anomaly.number} (${anomaly.fact}) : ${task.reopenReason}. Répondez « tâche ${anomaly.number} résolue : … » une fois réglée.`, name: task.person, by: "director", kind: "tache" }).catch(log);
+        await send({ to: task.phone, text: `La direction rouvre la tâche n° ${anomaly.number} (${anomaly.fact}) : ${task.reopenReason}. Répondez « tâche ${anomaly.number} terminée : ce qui a été fait » une fois réglée.`, name: task.person, by: "director", kind: "tache" }).catch(log);
       }
     },
 
@@ -955,7 +999,8 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
         `Résumé des anomalies du ${frenchDate(isoDate(today))} : ${board.open.length} ouverte(s)${board.severe.length > 0 ? `, dont ${board.severe.length} grave(s)` : ""}.`,
         ...(board.unassigned.length > 0 ? [`- Sans responsable (${board.unassigned.length}) :`, ...list(board.unassigned, short)] : []),
         ...(board.late.length > 0 ? [`- En retard sur l'échéance (${board.late.length}) :`, ...list(board.late, (anomaly) => `${anomaly.task.person || anomaly.task.agent}, prévue le ${frenchDate(anomaly.task.dueDate)}`)] : []),
-        ...(board.toConfirm.length > 0 ? [`- Résolues, à clôturer (${board.toConfirm.length}) :`, ...list(board.toConfirm, (anomaly) => `${clip(anomaly.task.resolution ?? "", 80)} → « clôture tâche ${anomaly.number} »`)] : []),
+        ...((board.blocked ?? []).length > 0 ? [`- Bloquées (${board.blocked.length}) :`, ...list(board.blocked, (anomaly) => `${anomaly.task.person || anomaly.task.agent} : ${clip(anomaly.task.blockedReason ?? "", 80)}`)] : []),
+        ...(board.toConfirm.length > 0 ? [`- Terminées, à vérifier (${board.toConfirm.length}) :`, ...list(board.toConfirm, (anomaly) => `${clip(anomaly.task.resolution ?? "", 80)} → « clôture tâche ${anomaly.number} »`)] : []),
         board.unassigned.length > 0 ? `Pour confier une tâche : « assigne l'anomalie ${board.unassigned[0].number} à la production pour le ${frenchDate(inDays(2, today))} ».` : ""
       ].filter(Boolean).join("\n"));
     },
@@ -966,7 +1011,7 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
         const { task } = anomaly;
         let reminded = false;
         if (client && task.phone) {
-          reminded = await send({ to: task.phone, text: `Rappel : la tâche n° ${anomaly.number} (${anomaly.fact}) devait être réglée le ${frenchDate(task.dueDate)}. Où en êtes-vous ? Répondez « tâche ${anomaly.number} résolue : … » une fois réglée.`, name: task.person, by: "director", kind: "tache" }).then(() => true, (error) => {
+          reminded = await send({ to: task.phone, text: `Rappel : la tâche n° ${anomaly.number} (${anomaly.fact}) devait être réglée le ${frenchDate(task.dueDate)}. Où en êtes-vous ? Répondez « tâche ${anomaly.number} terminée : … » une fois réglée.`, name: task.person, by: "director", kind: "tache" }).then(() => true, (error) => {
             log(error);
             return false;
           });

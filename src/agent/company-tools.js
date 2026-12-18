@@ -3,8 +3,8 @@ import { HKIDS_DOCUMENT_TYPES } from "../documents/document-schema.js";
 import { SPECIALISTS, SPECIALIST_IDS } from "./agent-team.js";
 import { brandKitBriefing } from "../company/brand-kit.js";
 import { CASH_CATEGORIES, CASH_METHODS, CONFIDENTIAL_CATEGORIES, CashBookError, OPENING_CATEGORY } from "./cash-book.js";
-import { ANOMALY_STATUSES, ImprovementError, RULE_STATUSES, SEVERITIES, TASK_STATUSES, rulesInstruction, taskBoard } from "./improvement-book.js";
-import { normalizeWhatsAppNumber } from "./whatsapp.js";
+import { ANOMALY_STATUSES, ImprovementError, RULE_STATUSES, SEVERITIES, TASK_STATUSES, rulesInstruction, taskBoard, taskMessageText, taskStatus } from "./improvement-book.js";
+import { normalizeWhatsAppNumber, whatsAppLink } from "./whatsapp.js";
 import { TeamBookError } from "./team-book.js";
 import { quantityText as stockQuantity } from "./stock-book.js";
 import { REPORT_AXES, UNLINKED, UNSET, commercialReport, describeRow } from "./commercial-report.js";
@@ -426,7 +426,7 @@ export async function recordFollowUp(args, { books, documentService, clock = () 
 export const ASSIGN_TASK_TOOL = Object.freeze({
   type: "function",
   name: "assigner_tache",
-  description: "Confie une anomalie à un métier et à une personne, avec une échéance (« assigne l'anomalie 4 à la production, Samir, pour le 25/11 »). La personne est prévenue sur WhatsApp et répond quand c'est pris en charge, puis résolu. Seulement sur décision de la direction.",
+  description: "Confie une anomalie à un métier et à une personne, avec une échéance (« assigne l'anomalie 4 à la production, Samir, pour le 25/11 »). Le message qui prévient la personne sur WhatsApp attend la validation d'une personne autorisée dans le centre de validation ; elle répond ensuite quand elle l'accepte, quand elle est bloquée, puis quand c'est terminé, avec une preuve. Seulement sur décision de la direction.",
   parameters: {
     type: "object",
     additionalProperties: false,
@@ -446,20 +446,21 @@ export const ASSIGN_TASK_TOOL = Object.freeze({
 export const TASK_TOOL = Object.freeze({
   type: "function",
   name: "suivre_tache",
-  description: "Enregistre où en est une tâche, pour un fait annoncé : prise en charge, résolue (avec ce qui a été fait), rouverte (avec pourquoi). La clôture d'une tâche résolue n'est jamais enregistrée par toi : la direction la confirme dans le cockpit ou en répondant « clôture tâche N » sur WhatsApp.",
+  description: "Enregistre où en est une tâche, pour un fait annoncé : acceptée, en cours, bloquée (avec ce qui bloque), terminée (avec ce qui a été fait : c'est sa preuve ; un message lu n'en est pas une), rouverte (avec pourquoi). La clôture d'une tâche résolue n'est jamais enregistrée par toi : la direction la confirme dans le cockpit ou en répondant « clôture tâche N » sur WhatsApp.",
   parameters: {
     type: "object",
     additionalProperties: false,
     properties: {
       anomalie: { type: "string", description: "Numéro de la tâche (celui de l'anomalie)." },
-      action: { type: "string", enum: ["prise_en_charge", "resolue", "rouvrir"] },
-      note: { type: "string", description: "Ce qui a été fait (resolue) ou pourquoi (rouvrir) ; chaîne vide sinon." }
+      action: { type: "string", enum: ["acceptee", "en_cours", "bloquee", "terminee", "rouvrir"] },
+      note: { type: "string", description: "Ce qui bloque (bloquee), ce qui a été fait (terminee) ou pourquoi (rouvrir) ; chaîne vide sinon." }
     },
     required: ["anomalie", "action", "note"]
   }
 });
 
-export async function assignTask(args, { books }, by) {
+export async function assignTask(args, context, by) {
+  const { books } = context;
   try {
     const agent = OWNERS.includes(args.agent) ? args.agent : "director";
     const member = await books.team.member(agent);
@@ -469,23 +470,36 @@ export async function assignTask(args, { books }, by) {
     }
     const person = text(args.personne) || member?.name || "";
     const phone = given || (!text(args.personne) || text(args.personne) === member?.name ? member?.phone ?? "" : "");
-    const anomaly = await books.improvement.assign(text(args.anomalie), { agent, person, phone, dueDate: text(args.echeance), severity: text(args.gravite), instruction: text(args.consigne), by });
+    // Given in an agent's turn (the Director's answer), the message to the
+    // person waits in the validation centre; given by a person's form in the
+    // cockpit, it leaves at once.
+    const outcome = context.outcome ?? null;
+    const anomaly = await books.improvement.assign(text(args.anomalie), { agent, person, phone, dueDate: text(args.echeance), severity: text(args.gravite), instruction: text(args.consigne), by, validated: !outcome });
+    if (anomaly.task.status === "a_valider" && outcome) {
+      const message = taskMessageText(anomaly);
+      const draft = { agent: SPECIALISTS[agent] ? agent : "director", recipient: person || anomaly.task.phone, kind: "tache_equipe", phone: anomaly.task.phone, message, link: whatsAppLink(anomaly.task.phone, message), task: anomaly.number, priority: anomaly.severity === "haute" ? "haute" : "normale" };
+      outcome.messages = [...(outcome.messages ?? []).filter((entry) => entry.task !== anomaly.number), draft];
+    }
     await books.team.log({ agent: SPECIALISTS[agent] ? agent : anomaly.owner, kind: "amelioration", text: `Tâche n° ${anomaly.number} confiée à ${person || agent} pour le ${frenchDay(anomaly.task.dueDate)} : ${anomaly.fact}`, ref: `anomalie:${anomaly.number}`, by });
     return {
       ok: true,
       tache: describeAnomaly(anomaly),
-      prevenu: phone ? `un message WhatsApp est demandé pour ${person || "la personne"} ; son envoi se vérifie dans la vue WhatsApp, ne le présente pas comme reçu` : "personne n'est prévenu sur WhatsApp : aucun numéro (relier le métier à une personne avec son numéro, ou donner le numéro)"
+      prevenu: anomaly.task.status === "a_valider"
+        ? `le message pour ${person || "la personne"} attend dans le centre de validation : il ne part que lorsqu'une personne autorisée le valide ; ne le présente pas comme envoyé`
+        : phone ? `un message WhatsApp est demandé pour ${person || "la personne"} ; son envoi se vérifie dans la vue WhatsApp, ne le présente pas comme reçu` : "personne n'est prévenu sur WhatsApp : aucun numéro (relier le métier à une personne avec son numéro, ou donner le numéro)"
     };
   } catch (error) {
     return bookError(error);
   }
 }
 
-export async function updateTask(args, { books }, by) {
+// A proof file is given by the cockpit or the WhatsApp gateway, never by an
+// agent's arguments.
+export async function updateTask(args, { books }, by, { proof = null } = {}) {
   try {
-    const anomaly = await books.improvement.updateTask(text(args.anomalie), text(args.action), { note: text(args.note), by });
+    const anomaly = await books.improvement.updateTask(text(args.anomalie), text(args.action), { note: text(args.note), by, proof });
     await books.team.log({ agent: SPECIALISTS[anomaly.task.agent] ? anomaly.task.agent : anomaly.owner, kind: "amelioration", text: `Tâche n° ${anomaly.number} ${TASK_STATUSES[anomaly.task.status]}${text(args.note) ? ` : ${text(args.note)}` : ""}`, ref: `anomalie:${anomaly.number}`, by });
-    return { ok: true, tache: describeAnomaly(anomaly), ...(anomaly.task.status === "resolue" ? { suite: "La direction confirme la clôture (cockpit, ou « clôture tâche N » sur WhatsApp)." } : {}) };
+    return { ok: true, tache: describeAnomaly(anomaly), ...(anomaly.task.status === "terminee" ? { suite: "La direction vérifie la preuve et clôture (cockpit, ou « clôture tâche N » sur WhatsApp)." } : {}) };
   } catch (error) {
     return bookError(error);
   }
@@ -678,11 +692,11 @@ function describeDay(day) {
 export async function listAnomalies(args, { books }) {
   const { anomalies, rules } = await books.improvement.state();
   const wanted = {
-    ouvertes: (entry) => (entry.task ? entry.task.status !== "cloturee" : entry.status !== "levee"),
+    ouvertes: (entry) => (entry.task ? entry.task.status !== "verifiee" : entry.status !== "levee"),
     a_analyser: (entry) => entry.status === "a_analyser",
     analysee: (entry) => entry.status === "analysee",
     toutes: () => true
-  }[args.statut] ?? ((entry) => (entry.task ? entry.task.status !== "cloturee" : entry.status !== "levee"));
+  }[args.statut] ?? ((entry) => (entry.task ? entry.task.status !== "verifiee" : entry.status !== "levee"));
   return {
     ok: true,
     anomalies: anomalies.filter(wanted).slice(-20).map(describeAnomaly),
@@ -707,9 +721,11 @@ export function describeAnomaly(anomaly) {
         confiee_a: anomaly.task.person || anomaly.task.agent,
         metier: anomaly.task.agent,
         echeance: frenchDay(anomaly.task.dueDate),
-        statut: TASK_STATUSES[anomaly.task.status],
+        statut: TASK_STATUSES[taskStatus(anomaly.task)],
         ...(anomaly.task.instruction ? { consigne: anomaly.task.instruction } : {}),
-        ...(anomaly.task.resolution ? { resolution: anomaly.task.resolution } : {})
+        ...(anomaly.task.blockedReason && anomaly.task.status === "bloquee" ? { blocage: anomaly.task.blockedReason } : {}),
+        ...(anomaly.task.resolution ? { resolution: anomaly.task.resolution } : {}),
+        ...((anomaly.task.proofs ?? []).length > 0 ? { preuves: anomaly.task.proofs.length } : {})
       }
       : "non assignée"
   };

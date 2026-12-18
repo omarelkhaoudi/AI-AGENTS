@@ -4232,12 +4232,13 @@ const IMPROVEMENT_FILTERS = Object.freeze([
   { id: "decide", label: "À valider", hint: "règles proposées par les agents" },
   { id: "analyse", label: "À analyser", hint: "en attente de leur cause" },
   { id: "open", label: "Anomalies ouvertes", hint: "pas encore levées" },
-  { id: "rules", label: "Règles en vigueur", hint: "données aux agents à chaque mission" }
+  { id: "rules", label: "Règles en vigueur", hint: "données aux agents à chaque mission" },
+  { id: "tasks", label: "Tâches", hint: "le registre, statut par statut" }
 ]);
 const improvementStats = document.querySelector("#improvement-stats");
 const improvementList = document.querySelector("#improvement-list");
 const improvementCount = document.querySelector("#improvement-count");
-const improvementView = { data: null, filter: null, busy: new Set() };
+const improvementView = { data: null, filter: null, busy: new Set(), finishing: null, register: { status: "", agent: "", late: false } };
 const pilotTiles = document.querySelector("#pilot-tiles");
 const pilotInsights = document.querySelector("#pilot-insights");
 const pilotPeriodForm = document.querySelector("#pilot-period");
@@ -4454,6 +4455,21 @@ function renderPilot(indicators) {
     <div class="pilot-tile">${tileIcon(label)}<span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong><small>${escapeHtml(hint)}</small></div>
   `).join("") + `<p class="pilot-foot muted">Du ${escapeHtml(formatIsoDay(period.from))} au ${escapeHtml(formatIsoDay(period.to))} (${period.days} jours).</p>`;
 }
+improvementList.addEventListener("click", (event) => {
+  const go = event.target.closest?.("[data-goto]");
+  if (go) {
+    showView(go.dataset.goto);
+  }
+});
+improvementList.addEventListener("change", (event) => {
+  const filters = event.target.closest?.("[data-task-filters]");
+  if (!filters) {
+    return;
+  }
+  const form = new FormData(filters);
+  improvementView.register = { status: String(form.get("status") ?? ""), agent: String(form.get("agent") ?? ""), late: form.get("late") === "on" };
+  renderImprovement(improvementView.data);
+});
 improvementStats.addEventListener("click", (event) => {
   const tile = event.target.closest?.("[data-filter]");
   if (tile) {
@@ -4462,6 +4478,22 @@ improvementStats.addEventListener("click", (event) => {
   }
 });
 improvementList.addEventListener("submit", async (event) => {
+  const finish = event.target.closest?.("[data-task-finish]");
+  if (finish) {
+    event.preventDefault();
+    const number = finish.dataset.taskFinish;
+    const note = String(new FormData(finish).get("note") ?? "").trim();
+    const file = finish.querySelector("input[type='file']")?.files?.[0] ?? null;
+    if (!note && !file) {
+      showToast("Une preuve est demandée : dites ce qui a été fait, ou joignez une photo ou un PDF.", "warn");
+      return;
+    }
+    finish.querySelector("button[type='submit']").disabled = true;
+    const proof = file ? { name: file.name, data: await readAsDataUrl(file) } : undefined;
+    improvementView.finishing = null;
+    await sendImprovementChange(`/api/improvement/anomalies/${number}/task`, { action: "terminee", note, proof }, TASK_MOVE_TOASTS.terminee);
+    return;
+  }
   const formNode = event.target.closest?.("[data-assign-form]");
   if (!formNode) {
     return;
@@ -4481,7 +4513,7 @@ improvementList.addEventListener("submit", async (event) => {
   await refreshImprovement();
 });
 improvementList.addEventListener("click", async (event) => {
-  const target = event.target.closest?.("[data-rule-decision], [data-analyse], [data-lift], [data-task-move], [data-closure], [data-false-alarm]");
+  const target = event.target.closest?.("[data-rule-decision], [data-analyse], [data-lift], [data-task-move], [data-closure], [data-false-alarm], [data-task-proof], [data-task-finish-cancel]");
   if (!target) {
     return;
   }
@@ -4495,11 +4527,28 @@ improvementList.addEventListener("click", async (event) => {
   }
   if (target.dataset.taskMove) {
     const [number, action] = target.dataset.taskMove.split(":");
-    const note = action === "resolue" ? globalThis.prompt?.("Qu'est-ce qui a été fait ?") : "";
-    if (action === "resolue" && !note?.trim()) {
+    // « Terminée » asks its proof in the card: what was done, a photo or a PDF.
+    if (action === "terminee") {
+      improvementView.finishing = improvementView.finishing === number ? null : number;
+      renderImprovement(improvementView.data);
+      improvementList.querySelector(`[data-task-finish="${number}"] textarea`)?.focus();
       return;
     }
-    await sendImprovementChange(`/api/improvement/anomalies/${number}/task`, { action, note }, action === "resolue" ? "Tâche notée résolue : confirmez sa clôture quand c'est vérifié." : "Tâche notée prise en charge.");
+    const note = action === "bloquee" ? globalThis.prompt?.("Qu'est-ce qui bloque la tâche ?") : action === "envoyee" ? globalThis.prompt?.("Comment la tâche a-t-elle été remise ? (ex. : de vive voix à l'atelier)", "de vive voix") : "";
+    if ((action === "bloquee" || action === "envoyee") && !note?.trim()) {
+      return;
+    }
+    await sendImprovementChange(`/api/improvement/anomalies/${number}/task`, { action, note }, TASK_MOVE_TOASTS[action] ?? "Tâche mise à jour.");
+  }
+  if (target.dataset.taskProof) {
+    const [number, id] = target.dataset.taskProof.split("/");
+    await openTaskProof(number, id);
+    return;
+  }
+  if (target.dataset.taskFinishCancel !== undefined) {
+    improvementView.finishing = null;
+    renderImprovement(improvementView.data);
+    return;
   }
   if (target.dataset.closure) {
     const [number, decision] = target.dataset.closure.split(":");
@@ -4507,7 +4556,7 @@ improvementList.addEventListener("click", async (event) => {
     if (decision === "rouvrir" && !note?.trim()) {
       return;
     }
-    await sendImprovementChange(`/api/improvement/anomalies/${number}/closure`, { decision, note }, decision === "confirmer" ? "Clôture confirmée : l'anomalie est levée." : "Tâche rouverte : la personne en charge est prévenue.");
+    await sendImprovementChange(`/api/improvement/anomalies/${number}/closure`, { decision, note }, decision === "confirmer" ? "Tâche vérifiée et clôturée : l'anomalie est levée." : "Tâche rouverte : la personne en charge est prévenue.");
   }
   if (target.dataset.ruleDecision) {
     const [number, decision] = target.dataset.ruleDecision.split(":");
@@ -4584,7 +4633,7 @@ function renderImprovement(data) {
     `;
     return;
   }
-  const counts = { decide: proposed.length, analyse: waiting.length, open: open.length, rules: inForce.length };
+  const counts = { decide: proposed.length, analyse: waiting.length, open: open.length, rules: inForce.length, tasks: anomalies.filter((anomaly) => anomaly.task && anomaly.task.status !== "verifiee").length };
   improvementStats.innerHTML = IMPROVEMENT_FILTERS.map((entry) => `
     <button type="button" class="stat-tile ${entry.id === "decide" && counts.decide > 0 ? "is-alert" : ""}" data-filter="${entry.id}" aria-pressed="${improvementView.filter === entry.id}">
       ${tileIcon(entry.label)}<strong>${counts[entry.id]}</strong><span>${escapeHtml(entry.label)}</span><small>${escapeHtml(entry.hint)}</small>
@@ -4600,6 +4649,9 @@ function renderImprovement(data) {
   const listed = improvementView.filter === "analyse" ? waiting : open;
   if ((show("open") || show("analyse")) && listed.length > 0) {
     sections.push(improvementSection(improvementView.filter === "analyse" ? "À analyser" : "Anomalies ouvertes", "Un retard ou un blocage du carnet d'atelier, une alerte commerciale, de stock, budgétaire ou de planning, ou un problème signalé au Gérant.", listed.map((anomaly) => anomalyCard(anomaly, data.analysis)).join("")));
+  }
+  if (improvementView.filter === "tasks") {
+    sections.push(taskRegister(anomalies));
   }
   if (show("rules") && inForce.length > 0) {
     sections.push(improvementSection("Règles en vigueur", "Données à leur agent, et au Gérant, à chaque mission.", inForce.map((rule) => ruleCard(rule, anomalyOf)).join("")));
@@ -4655,7 +4707,135 @@ function ruleCard(rule, anomalyOf) {
 }
 
 function isOpenAnomaly(anomaly) {
-  return anomaly.task ? anomaly.task.status !== "cloturee" : anomaly.status !== "levee";
+  return anomaly.task ? anomaly.task.status !== "verifiee" : anomaly.status !== "levee";
+}
+
+const TASK_MOVE_TOASTS = Object.freeze({
+  envoyee: "Tâche notée remise à la personne.",
+  acceptee: "Tâche notée acceptée.",
+  en_cours: "Tâche notée en cours.",
+  bloquee: "Tâche notée bloquée : la direction est prévenue.",
+  terminee: "Tâche notée terminée avec sa preuve : vérifiez-la, puis clôturez."
+});
+const TASK_TONES = Object.freeze({ a_valider: "warning", a_envoyer: "warning", envoyee: "info", recue: "info", acceptee: "info", en_cours: "info", bloquee: "danger", en_retard: "danger", terminee: "warning", verifiee: "ok" });
+// What can be done next with a task, from where it stands.
+const TASK_NEXT = Object.freeze({
+  a_envoyer: ["envoyee", "acceptee", "terminee"],
+  envoyee: ["acceptee", "en_cours", "bloquee", "terminee"],
+  recue: ["acceptee", "en_cours", "bloquee", "terminee"],
+  acceptee: ["en_cours", "bloquee", "terminee"],
+  en_cours: ["bloquee", "terminee"],
+  bloquee: ["en_cours", "terminee"]
+});
+const TASK_MOVE_LABELS = Object.freeze({ envoyee: "Remise en main propre", acceptee: "Acceptée", en_cours: "En cours", bloquee: "Bloquée", terminee: "Terminée" });
+
+// A task's status tag: « en retard » once its deadline passed while worked.
+function taskTag(task) {
+  const shown = task.shown ?? task.status;
+  return `<span class="tag ${TASK_TONES[shown] ?? "info"}">${escapeHtml(improvementView.data?.labels?.tasks?.[shown] ?? shown)}</span>`;
+}
+
+// The task's buttons, and its proof form when « Terminée » was chosen.
+function taskActions(anomaly) {
+  const { task } = anomaly;
+  if (!task) {
+    return "";
+  }
+  if (task.status === "a_valider") {
+    return `<button type="button" class="secondary" data-goto="approvals">${icon("shield")}À valider dans Validations</button>`;
+  }
+  const moves = (TASK_NEXT[task.status] ?? []).filter((move) => move !== "envoyee" || !task.phone);
+  return [
+    ...moves.map((move) => `<button type="button" class="${move === "terminee" ? "primary" : "secondary"}" data-task-move="${anomaly.number}:${move}">${move === "terminee" ? icon("check") : ""}${TASK_MOVE_LABELS[move]}</button>`),
+    task.status === "terminee" ? `<button type="button" class="primary" data-closure="${anomaly.number}:confirmer">${icon("check")}Vérifier et clôturer</button>` : "",
+    ["terminee", "verifiee"].includes(task.status) ? `<button type="button" class="link-button" data-closure="${anomaly.number}:rouvrir">Rouvrir</button>` : ""
+  ].join("");
+}
+
+function taskFinishForm(anomaly) {
+  if (improvementView.finishing !== String(anomaly.number)) {
+    return "";
+  }
+  return `
+    <form class="task-finish" data-task-finish="${anomaly.number}">
+      <label>Ce qui a été fait<textarea name="note" rows="2" placeholder="Par exemple : porte réglée, charnière changée, testée avec le client."></textarea></label>
+      <label>Photo ou PDF (facultatif)<input type="file" accept="image/jpeg,image/png,application/pdf"></label>
+      <p class="muted text-[13px]">Une preuve est demandée : la phrase, la pièce, ou les deux. Un message lu n'en est pas une.</p>
+      <div class="flex flex-wrap gap-2"><button type="submit" class="primary">${icon("check")}Noter terminée</button><button type="button" class="secondary" data-task-finish-cancel>Annuler</button></div>
+    </form>`;
+}
+
+// What happened to the task, and its proofs to open.
+function taskHistory(anomaly) {
+  const proofs = (anomaly.task?.proofs ?? []).filter((proof) => proof.file);
+  return `
+    <details class="task-history">
+      <summary>Historique${proofs.length > 0 ? ` et ${proofs.length === 1 ? "preuve" : "preuves"}` : ""}</summary>
+      ${proofs.length > 0 ? `<p class="task-proofs">${proofs.map((proof) => `<button type="button" class="link-button" data-task-proof="${anomaly.number}/${escapeHtml(proof.file.id)}">${icon(proof.file.mimeType === "application/pdf" ? "file-text" : "image")}${escapeHtml(proof.file.name)}</button>`).join("")}</p>` : ""}
+      <ol>${[...(anomaly.journal ?? [])].reverse().map((entry) => `<li><small>${escapeHtml(formatStamp(entry.at))} · ${escapeHtml(entry.by ?? "")}</small> ${escapeHtml(entry.text)}</li>`).join("")}</ol>
+    </details>`;
+}
+
+// A proof needs the session token: fetched, then shown from memory.
+async function openTaskProof(number, id) {
+  try {
+    const response = await fetch(`/api/improvement/anomalies/${encodeURIComponent(number)}/proofs/${encodeURIComponent(id)}`, { headers: await authHeaders() });
+    if (!response.ok) {
+      throw new Error("Preuve introuvable.");
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+}
+
+// The register of the tasks (cahier des charges, section 8): number,
+// description, who carries it, order, deadline, priority, status, its history
+// and proofs; filtered by status, trade, and lateness.
+function taskRegister(anomalies) {
+  const labels = improvementView.data?.labels ?? {};
+  const filters = improvementView.register;
+  const given = anomalies.filter((anomaly) => anomaly.task);
+  const shown = given.filter((anomaly) => (!filters.status || (anomaly.task.shown ?? anomaly.task.status) === filters.status)
+    && (!filters.agent || anomaly.task.agent === filters.agent)
+    && (!filters.late || anomaly.task.shown === "en_retard"));
+  const option = (value, label, selected) => `<option value="${escapeHtml(value)}" ${selected ? "selected" : ""}>${escapeHtml(label)}</option>`;
+  return `
+    <section class="improvement-section task-register">
+      <header><h3>Registre des tâches</h3><p>Chaque tâche confiée, de sa validation à sa vérification. Une tâche n'est terminée qu'avec sa preuve.</p></header>
+      <form class="task-filters" data-task-filters>
+        <label>Statut<select name="status">${option("", "Tous", !filters.status)}${Object.entries(labels.tasks ?? {}).map(([id, label]) => option(id, label, filters.status === id)).join("")}</select></label>
+        <label>Métier<select name="agent">${option("", "Tous", !filters.agent)}${[...new Set(given.map((anomaly) => anomaly.task.agent))].map((id) => option(id, formatAgent(id), filters.agent === id)).join("")}</select></label>
+        <label class="task-late"><input type="checkbox" name="late" ${filters.late ? "checked" : ""}> En retard seulement</label>
+      </form>
+      ${shown.length === 0 ? '<p class="empty-filter">Aucune tâche dans ce filtre.</p>' : `<div class="task-rows">${shown.map((anomaly) => `
+        <article class="task-row${anomaly.task.shown === "en_retard" ? " is-late" : ""}">
+          <header>
+            <strong>n° ${anomaly.number}</strong>
+            <span class="task-what">${escapeHtml(anomaly.fact)}</span>
+            ${taskTag(anomaly.task)}
+          </header>
+          <dl class="task-facts">
+            <div><dt>Responsable</dt><dd>${escapeHtml(anomaly.task.person || formatAgent(anomaly.task.agent))} · ${escapeHtml(formatAgent(anomaly.task.agent))}</dd></div>
+            <div><dt>Commande</dt><dd>${anomaly.orderNumber ? `BC ${escapeHtml(anomaly.orderNumber)}` : "—"}</dd></div>
+            <div><dt>Créée</dt><dd>${escapeHtml(formatIsoDay((anomaly.task.assignedAt ?? anomaly.detectedAt).slice(0, 10)))}</dd></div>
+            <div><dt>Échéance</dt><dd>${escapeHtml(formatIsoDay(anomaly.task.dueDate))}</dd></div>
+            <div><dt>Priorité</dt><dd>${escapeHtml(labels.severities?.[anomaly.severity ?? "moyenne"] ?? anomaly.severity ?? "moyenne")}</dd></div>
+          </dl>
+          ${anomaly.task.status === "bloquee" && anomaly.task.blockedReason ? `<p class="task-blocked">${icon("alert")}Bloquée : ${escapeHtml(anomaly.task.blockedReason)}</p>` : ""}
+          <div class="task-actions">${taskActions(anomaly)}</div>
+          ${taskFinishForm(anomaly)}
+          ${taskHistory(anomaly)}
+        </article>`).join("")}</div>`}
+    </section>`;
 }
 
 function anomalyCard(anomaly, canAnalyse) {
@@ -4674,11 +4854,7 @@ function anomalyCard(anomaly, canAnalyse) {
       </div>
       <div class="anomaly-actions">
         ${anomaly.status === "a_analyser" && canAnalyse ? `<button type="button" class="secondary ${busy ? "is-loading" : ""}" data-analyse="${anomaly.number}" ${busy ? "disabled" : ""}>${icon("sparkles")}${busy ? "Analyse…" : "Analyser maintenant"}</button>` : ""}
-        ${anomaly.task?.status === "ouverte" ? `<button type="button" class="secondary" data-task-move="${anomaly.number}:prise_en_charge">Prise en charge</button>` : ""}
-        ${["ouverte", "prise_en_charge"].includes(anomaly.task?.status) ? `<button type="button" class="secondary" data-task-move="${anomaly.number}:resolue">${icon("check")}Marquer résolue</button>` : ""}
-        ${anomaly.task?.status === "resolue" ? `
-          <button type="button" class="primary" data-closure="${anomaly.number}:confirmer">${icon("check")}Confirmer la clôture</button>
-          <button type="button" class="link-button" data-closure="${anomaly.number}:rouvrir">Rouvrir</button>` : ""}
+        ${taskActions(anomaly)}
         ${["signalee", "commercial", "stock", "budget", "planning", "rh", "administratif"].includes(anomaly.source) && !anomaly.task ? `<button type="button" class="link-button" data-lift="${anomaly.number}">Marquer réglée</button>` : ""}
         ${isOpenAnomaly(anomaly) && !anomaly.falseAlarm ? `<button type="button" class="link-button" data-false-alarm="${anomaly.number}">Fausse alerte</button>` : ""}
       </div>
@@ -4691,15 +4867,15 @@ function anomalyCard(anomaly, canAnalyse) {
 function taskBlock(anomaly) {
   const { task } = anomaly;
   const labels = improvementView.data.labels;
-  const late = task && ["ouverte", "prise_en_charge"].includes(task.status) && task.dueDate < new Date().toISOString().slice(0, 10);
+  const late = task?.shown === "en_retard";
   const line = task ? `
     <p class="anomaly-task ${late ? "is-late" : ""}">
-      <b>Tâche</b> confiée à ${escapeHtml(task.person || formatAgent(task.agent))} (${escapeHtml(formatAgent(task.agent))}) · avant le ${escapeHtml(formatIsoDay(task.dueDate))}${late ? " · en retard" : ""} · <em>${escapeHtml(labels.tasks?.[task.status] ?? task.status)}</em>
+      <b>Tâche</b> confiée à ${escapeHtml(task.person || formatAgent(task.agent))} (${escapeHtml(formatAgent(task.agent))}) · avant le ${escapeHtml(formatIsoDay(task.dueDate))} · ${taskTag(task)}${task.status === "bloquee" && task.blockedReason ? ` · bloquée : ${escapeHtml(task.blockedReason)}` : ""}
       ${task.instruction ? `<br>${escapeHtml(task.instruction)}` : ""}
       ${task.resolution ? `<br>Fait : ${escapeHtml(task.resolution)}` : ""}
     </p>` : '<p class="anomaly-task muted">Sans responsable : confiez-la à un métier.</p>';
-  if (task && !["ouverte", "prise_en_charge"].includes(task.status)) {
-    return line;
+  if (task && !["a_envoyer", "envoyee", "recue"].includes(task.status)) {
+    return `${line}${taskFinishForm(anomaly)}${taskHistory(anomaly)}`;
   }
   const option = (value, label, selected) => `<option value="${escapeHtml(value)}" ${selected ? "selected" : ""}>${escapeHtml(label)}</option>`;
   return `${line}
@@ -4714,7 +4890,7 @@ function taskBlock(anomaly) {
         <label class="wide">Consigne<input name="instruction" placeholder="ce qu'il faut faire (facultatif)" value="${escapeHtml(task?.instruction ?? "")}"></label>
         <button type="submit" class="primary">${icon("check")}Confier</button>
       </form>
-    </details>`;
+    </details>${task ? `${taskFinishForm(anomaly)}${taskHistory(anomaly)}` : ""}`;
 }
 
 // --- Team view ------------------------------------------------------------------

@@ -18,20 +18,105 @@ import { DATA_DIR, createFileJsonBook, createMemoryJsonBook } from "./json-book.
 // it has a severity, the direction assigns it to a trade and a person with a
 // deadline, the person takes it and says when it is resolved, and only the
 // direction confirms the closure. The task carries the anomaly's number.
+//
+// Its ten statuses (cahier des charges WhatsApp of 17/12/2026, section 8):
+// prepared by an agent, it waits for a person's validation (à valider); then
+// it is to send, sent, received on the phone (Meta's receipt), accepted, in
+// progress, blocked (with the reason), late (its deadline passed while it is
+// worked: worked out, never stored), finished with its proof (what was done,
+// a photo or a document), and verified by the direction. Reading a message is
+// no proof: Meta's « read » only notes the reading.
 
 export const DEFAULT_IMPROVEMENT_PATH = join(DATA_DIR, "amelioration.json");
 
 export const ANOMALY_STATUSES = Object.freeze({ a_analyser: "à analyser", analysee: "analysée", levee: "levée" });
 export const RULE_STATUSES = Object.freeze({ proposee: "à valider", active: "active", refusee: "refusée", retiree: "retirée" });
 export const SEVERITIES = Object.freeze({ faible: "faible", moyenne: "moyenne", haute: "haute" });
-export const TASK_STATUSES = Object.freeze({ ouverte: "ouverte", prise_en_charge: "prise en charge", resolue: "résolue, à confirmer", cloturee: "clôturée" });
-// What a task may become, from where.
-const TASK_MOVES = Object.freeze({
-  prise_en_charge: ["ouverte"],
-  resolue: ["ouverte", "prise_en_charge"],
-  cloturer: ["resolue"],
-  rouvrir: ["resolue", "cloturee"]
+export const TASK_STATUSES = Object.freeze({
+  a_valider: "à valider",
+  a_envoyer: "à envoyer",
+  envoyee: "envoyée",
+  recue: "reçue",
+  acceptee: "acceptée",
+  en_cours: "en cours",
+  bloquee: "bloquée",
+  en_retard: "en retard",
+  terminee: "terminée, à vérifier",
+  verifiee: "vérifiée"
 });
+// The statuses of a task being worked: past its deadline, it is late.
+export const TASK_WORKING = Object.freeze(["a_envoyer", "envoyee", "recue", "acceptee", "en_cours", "bloquee"]);
+// What a task may become, from where. « rouvrir » takes it back in progress.
+const TASK_MOVES = Object.freeze({
+  valider: ["a_valider"],
+  envoyee: ["a_envoyer"],
+  recue: ["envoyee"],
+  acceptee: ["a_envoyer", "envoyee", "recue"],
+  en_cours: ["a_envoyer", "envoyee", "recue", "acceptee", "bloquee"],
+  bloquee: ["a_envoyer", "envoyee", "recue", "acceptee", "en_cours"],
+  terminee: ["a_envoyer", "envoyee", "recue", "acceptee", "en_cours", "bloquee"],
+  verifiee: ["terminee"],
+  rouvrir: ["terminee", "verifiee"]
+});
+// The words of the four statuses before (and of the WhatsApp answers).
+const TASK_ACTION_ALIASES = Object.freeze({ prise_en_charge: "acceptee", resolue: "terminee", cloturer: "verifiee" });
+const LEGACY_TASK_STATUSES = Object.freeze({ prise_en_charge: "acceptee", resolue: "terminee", cloturee: "verifiee" });
+// What a move writes in the task's history.
+const TASK_MOVE_TEXTS = Object.freeze({
+  valider: "Attribution validée",
+  envoyee: "Tâche remise à la personne",
+  acceptee: "Tâche acceptée",
+  en_cours: "Tâche en cours",
+  bloquee: "Tâche bloquée",
+  terminee: "Tâche terminée",
+  verifiee: "Vérifiée et clôturée par la direction",
+  rouvrir: "Tâche rouverte"
+});
+
+// The status a person reads: « en retard » once the deadline passed while the
+// task is still worked.
+export function taskStatus(task, today = new Date()) {
+  if (!task) {
+    return null;
+  }
+  const status = storedStatus(task);
+  return TASK_WORKING.includes(status) && task.dueDate && task.dueDate < isoDay(today) ? "en_retard" : status;
+}
+
+// A task of before the ten statuses reads as it would have been written now:
+// open is sent when it had a number, to send otherwise.
+function storedStatus(task) {
+  if (task?.status === "ouverte") {
+    return task.phone ? "envoyee" : "a_envoyer";
+  }
+  return LEGACY_TASK_STATUSES[task?.status] ?? task?.status;
+}
+
+function upgradeTask(task) {
+  if (task) {
+    task.status = storedStatus(task);
+  }
+  return task;
+}
+
+function upgraded(book) {
+  const upgrade = (state) => {
+    for (const anomaly of state.anomalies ?? []) {
+      upgradeTask(anomaly.task);
+    }
+    return state;
+  };
+  return Object.freeze({
+    load: async () => upgrade(await book.load()),
+    change: (fn) => book.change((state) => fn(upgrade(state)))
+  });
+}
+
+// The message that gives the task to its person on WhatsApp.
+export function taskMessageText(anomaly) {
+  const { task } = anomaly;
+  return `Bonjour${task.person ? ` ${task.person}` : ""}, la direction vous confie la tâche n° ${anomaly.number} (gravité ${anomaly.severity ?? "moyenne"}) : ${anomaly.fact}${task.instruction ? ` — ${task.instruction}` : ""}. À régler avant le ${frenchDay(task.dueDate)}.\n\nRépondez « tâche ${anomaly.number} acceptée » quand vous la prenez, « tâche ${anomaly.number} bloquée : … » si quelque chose vous en empêche, et « tâche ${anomaly.number} terminée : ce qui a été fait » une fois finie, avec une photo si possible.`;
+}
 
 // The sources whose facts sync reads, beside the workshop book: what their
 // journal says when an alert is found and when its fact is gone.
@@ -63,7 +148,8 @@ export function createFileImprovementBook({ path = DEFAULT_IMPROVEMENT_PATH, clo
   return createImprovementBook({ book: createFileJsonBook(path, EMPTY), clock });
 }
 
-function createImprovementBook({ book, clock }) {
+function createImprovementBook({ book: stored, clock }) {
+  const book = upgraded(stored);
   const now = () => clock().toISOString();
   const find = (list, reference, label, code) => {
     const found = list.find((entry) => entry.id === reference || String(entry.number) === String(reference));
@@ -258,8 +344,8 @@ function createImprovementBook({ book, clock }) {
         if (["commercial", "stock", "budget", "planning", "rh", "administratif"].includes(anomaly.source)) {
           anomaly.heldUntilGone = true;
         }
-        if (anomaly.task && anomaly.task.status !== "cloturee") {
-          Object.assign(anomaly.task, { status: "cloturee", closedAt: at, closedBy: by });
+        if (anomaly.task && anomaly.task.status !== "verifiee") {
+          Object.assign(anomaly.task, { status: "verifiee", closedAt: at, closedBy: by });
         }
         return Object.freeze({ ...anomaly });
       });
@@ -283,8 +369,8 @@ function createImprovementBook({ book, clock }) {
           anomaly.status = "levee";
           anomaly.liftedAt = at;
         }
-        if (anomaly.task && anomaly.task.status !== "cloturee") {
-          Object.assign(anomaly.task, { status: "cloturee", closedAt: at, closedBy: by });
+        if (anomaly.task && anomaly.task.status !== "verifiee") {
+          Object.assign(anomaly.task, { status: "verifiee", closedAt: at, closedBy: by });
         }
         anomaly.journal.push({ at, by, text: `Fausse alerte : ${text(note)}.` });
         return Object.freeze({ ...anomaly });
@@ -293,7 +379,9 @@ function createImprovementBook({ book, clock }) {
 
     // The direction gives the anomaly to a trade (agent) and a person, with a
     // deadline. Given again, it goes to the new person, open again.
-    async assign(reference, { agent, person = "", phone = "", dueDate, severity = "", instruction = "", by = "direction" }) {
+    // Given by a person in the cockpit, it is to send; prepared by an agent
+    // with a number to write to, it waits for a person's validation first.
+    async assign(reference, { agent, person = "", phone = "", dueDate, severity = "", instruction = "", by = "direction", validated = true }) {
       const due = isoDay(dueDate);
       if (!due) {
         throw new ImprovementError("Donner une échéance lisible (JJ/MM/AAAA).", "IMPROVEMENT_DUE_DATE_INVALID");
@@ -306,27 +394,36 @@ function createImprovementBook({ book, clock }) {
       }
       return book.change((state) => {
         const anomaly = find(state.anomalies, reference, "Anomalie", "IMPROVEMENT_ANOMALY_NOT_FOUND");
-        if (anomaly.task?.status === "cloturee") {
-          throw new ImprovementError(`La tâche n° ${anomaly.number} est clôturée : rouvrez-la d'abord.`, "IMPROVEMENT_TASK_CLOSED");
+        if (anomaly.task?.status === "verifiee") {
+          throw new ImprovementError(`La tâche n° ${anomaly.number} est vérifiée et clôturée : rouvrez-la d'abord.`, "IMPROVEMENT_TASK_CLOSED");
         }
         const at = now();
         if (severity) {
           anomaly.severity = severity;
         }
-        anomaly.task = { agent: text(agent), person: text(person), phone: text(phone), dueDate: due, instruction: text(instruction), status: "ouverte", assignedBy: by, assignedAt: at };
-        anomaly.journal.push({ at, by, text: `Tâche confiée à ${text(person) || text(agent)} pour le ${frenchDay(due)}${text(instruction) ? ` : ${text(instruction)}` : ""}.` });
+        const status = !validated && text(phone) ? "a_valider" : "a_envoyer";
+        anomaly.task = { agent: text(agent), person: text(person), phone: text(phone), dueDate: due, instruction: text(instruction), status, assignedBy: by, assignedAt: at, proofs: [] };
+        anomaly.journal.push({ at, by, text: `Tâche confiée à ${text(person) || text(agent)} pour le ${frenchDay(due)}${text(instruction) ? ` : ${text(instruction)}` : ""}${status === "a_valider" ? " (à valider avant l'envoi)" : ""}.` });
         return Object.freeze({ ...anomaly, task: Object.freeze({ ...anomaly.task }) });
       });
     },
 
-    // The task moves: taken, resolved (saying how), closed by the direction
-    // (cloturer), or opened again (rouvrir, saying why).
-    async updateTask(reference, action, { note = "", by = "direction" } = {}) {
-      if (!TASK_MOVES[action]) {
-        throw new ImprovementError(`Action attendue : ${Object.keys(TASK_MOVES).join(", ")}.`, "IMPROVEMENT_TASK_ACTION_UNKNOWN");
+    // The task moves (TASK_MOVES): validated, handed over, accepted, in
+    // progress, blocked (saying why), finished with its proof (what was done,
+    // or a photo or document), verified by the direction, or opened again
+    // (saying why). A file given with any move is kept among its proofs.
+    async updateTask(reference, asked, { note = "", by = "direction", proof = null } = {}) {
+      const action = TASK_ACTION_ALIASES[asked] ?? asked;
+      if (!TASK_MOVES[action] || action === "recue") {
+        throw new ImprovementError(`Action attendue : ${Object.keys(TASK_MOVES).filter((move) => move !== "recue").join(", ")}.`, "IMPROVEMENT_TASK_ACTION_UNKNOWN");
       }
-      if (["resolue", "rouvrir"].includes(action) && !text(note)) {
-        throw new ImprovementError(action === "resolue" ? "Dire comment la tâche a été résolue." : "Dire pourquoi la tâche est rouverte.", "IMPROVEMENT_TASK_NOTE_MISSING");
+      if (["bloquee", "rouvrir"].includes(action) && !text(note)) {
+        throw new ImprovementError(action === "bloquee" ? "Dire ce qui bloque la tâche." : "Dire pourquoi la tâche est rouverte.", "IMPROVEMENT_TASK_NOTE_MISSING");
+      }
+      // Reading a message, or a bare « c'est fait », proves nothing: what was
+      // done is said, or shown by a photo or a document.
+      if (action === "terminee" && !text(note) && !proof) {
+        throw new ImprovementError("Une preuve est demandée : dire ce qui a été fait, ou joindre une photo ou un document.", "IMPROVEMENT_TASK_PROOF_MISSING");
       }
       return book.change((state) => {
         const anomaly = find(state.anomalies, reference, "Anomalie", "IMPROVEMENT_ANOMALY_NOT_FOUND");
@@ -338,27 +435,114 @@ function createImprovementBook({ book, clock }) {
           throw new ImprovementError(`La tâche n° ${anomaly.number} est ${TASK_STATUSES[task.status]}.`, "IMPROVEMENT_TASK_MOVE_INVALID");
         }
         const at = now();
-        if (action === "prise_en_charge") {
-          Object.assign(task, { status: "prise_en_charge", takenAt: at, takenBy: by });
-          anomaly.journal.push({ at, by, text: "Tâche prise en charge." });
-        } else if (action === "resolue") {
-          Object.assign(task, { status: "resolue", resolvedAt: at, resolvedBy: by, resolution: text(note) });
-          anomaly.journal.push({ at, by, text: `Tâche résolue : ${text(note)}. À confirmer par la direction.` });
-        } else if (action === "cloturer") {
-          Object.assign(task, { status: "cloturee", closedAt: at, closedBy: by });
+        const said = text(note);
+        task.proofs ??= [];
+        if (proof || (action === "terminee" && said)) {
+          task.proofs.push({ at, by, text: action === "terminee" ? said : "", ...(proof ? { file: { id: String(proof.id), name: text(proof.name) || "preuve", mimeType: text(proof.mimeType) } } : {}) });
+        }
+        if (action === "valider") {
+          Object.assign(task, { status: "a_envoyer", validatedAt: at, validatedBy: by });
+        } else if (action === "envoyee") {
+          Object.assign(task, { status: "envoyee", sentAt: at, sentBy: by, sentVia: said || "remise en main propre" });
+        } else if (action === "acceptee") {
+          Object.assign(task, { status: "acceptee", takenAt: at, takenBy: by });
+        } else if (action === "en_cours") {
+          Object.assign(task, { status: "en_cours", startedAt: task.startedAt ?? at, blockedReason: undefined });
+        } else if (action === "bloquee") {
+          Object.assign(task, { status: "bloquee", blockedAt: at, blockedBy: by, blockedReason: said });
+        } else if (action === "terminee") {
+          Object.assign(task, { status: "terminee", resolvedAt: at, resolvedBy: by, resolution: said || `${proof?.name ?? "pièce"} jointe` });
+        } else if (action === "verifiee") {
+          Object.assign(task, { status: "verifiee", closedAt: at, closedBy: by });
           if (anomaly.status !== "levee") {
             anomaly.status = "levee";
             anomaly.liftedAt = at;
           }
-          anomaly.journal.push({ at, by, text: `Clôture confirmée par la direction${text(note) ? ` : ${text(note)}` : ""}.` });
         } else {
-          Object.assign(task, { status: "prise_en_charge", reopenedAt: at, reopenedBy: by, reopenReason: text(note) });
+          Object.assign(task, { status: "en_cours", reopenedAt: at, reopenedBy: by, reopenReason: said });
           if (anomaly.status === "levee" && anomaly.source === "signalee") {
             anomaly.status = anomaly.cause ? "analysee" : "a_analyser";
           }
-          anomaly.journal.push({ at, by, text: `Tâche rouverte : ${text(note)}.` });
+        }
+        const file = proof ? ` (pièce jointe : ${text(proof.name) || "preuve"})` : "";
+        const detail = !said ? "" : action === "envoyee" ? ` (${said})` : ["bloquee", "terminee", "verifiee", "rouvrir"].includes(action) ? ` : ${said}` : "";
+        anomaly.journal.push({ at, by, text: `${TASK_MOVE_TEXTS[action]}${detail}${file}.${action === "terminee" ? " À vérifier par la direction." : ""}` });
+        return Object.freeze({ ...anomaly, task: Object.freeze({ ...task }) });
+      });
+    },
+
+    // The task's message left on WhatsApp (Meta took it): sent, with the
+    // message's id for Meta's receipts. A message held behind the template
+    // is found by its inbox line when it leaves.
+    async taskSent(reference, { messageId = null, by = "direction", lineId = null } = {}) {
+      return book.change((state) => {
+        const anomaly = lineId ? state.anomalies.find((entry) => entry.task?.heldLine === lineId) : find(state.anomalies, reference, "Anomalie", "IMPROVEMENT_ANOMALY_NOT_FOUND");
+        if (!anomaly) {
+          return null;
+        }
+        const task = anomaly.task;
+        if (!task || !["a_valider", "a_envoyer"].includes(task.status)) {
+          return task ? Object.freeze({ ...anomaly, task: Object.freeze({ ...task }) }) : null;
+        }
+        const at = now();
+        Object.assign(task, { status: "envoyee", sentAt: at, sentBy: by, sentVia: "WhatsApp", messageId });
+        anomaly.journal.push({ at, by, text: `Tâche envoyée sur WhatsApp à ${task.person || task.phone}.` });
+        return Object.freeze({ ...anomaly, task: Object.freeze({ ...task }) });
+      });
+    },
+
+    // Outside the person's 24-hour window, the approved template went first:
+    // the task stays to send, and leaves when the person answers.
+    async taskHeld(reference, lineId) {
+      return book.change((state) => {
+        const anomaly = find(state.anomalies, reference, "Anomalie", "IMPROVEMENT_ANOMALY_NOT_FOUND");
+        if (!anomaly.task || !["a_valider", "a_envoyer"].includes(anomaly.task.status)) {
+          return Object.freeze({ ...anomaly });
+        }
+        Object.assign(anomaly.task, { status: "a_envoyer", heldLine: lineId });
+        anomaly.journal.push({ at: now(), by: "WhatsApp", text: `Modèle WhatsApp envoyé : la tâche part dès que ${anomaly.task.person || anomaly.task.phone} répond.` });
+        return Object.freeze({ ...anomaly, task: Object.freeze({ ...anomaly.task }) });
+      });
+    },
+
+    // Meta's receipt for a task's message: delivered makes it received;
+    // read is only noted, never taken for a proof.
+    async taskReceipt(messageId, { status, at = now() } = {}) {
+      if (!messageId || !["delivered", "read"].includes(status)) {
+        return null;
+      }
+      return book.change((state) => {
+        const anomaly = state.anomalies.find((entry) => entry.task?.messageId === messageId);
+        if (!anomaly) {
+          return null;
+        }
+        const task = anomaly.task;
+        if (!task.deliveredAt) {
+          task.deliveredAt = at;
+          anomaly.journal.push({ at, by: "WhatsApp", text: `Message reçu sur le téléphone de ${task.person || task.phone}.` });
+        }
+        if (status === "read" && !task.readAt) {
+          task.readAt = at;
+          anomaly.journal.push({ at, by: "WhatsApp", text: "Message lu (la lecture n'est pas une preuve d'exécution)." });
+        }
+        if (task.status === "envoyee") {
+          task.status = "recue";
         }
         return Object.freeze({ ...anomaly, task: Object.freeze({ ...task }) });
+      });
+    },
+
+    // An attribution an agent prepared, refused by the direction: the
+    // anomaly is given to nobody again.
+    async refuseTask(reference, { reason = "", by = "direction" } = {}) {
+      return book.change((state) => {
+        const anomaly = find(state.anomalies, reference, "Anomalie", "IMPROVEMENT_ANOMALY_NOT_FOUND");
+        if (anomaly.task?.status !== "a_valider") {
+          return Object.freeze({ ...anomaly });
+        }
+        delete anomaly.task;
+        anomaly.journal.push({ at: now(), by, text: `Attribution refusée${text(reason) ? ` : ${text(reason)}` : ""}.` });
+        return Object.freeze({ ...anomaly });
       });
     },
 
@@ -416,14 +600,17 @@ function workshopFacts(orders) {
 // late, and resolved but waiting for its closure to be confirmed.
 export function taskBoard(anomalies, today = new Date()) {
   const day = isoDay(today);
-  const live = anomalies.filter((anomaly) => anomaly.task ? anomaly.task.status !== "cloturee" : anomaly.status !== "levee");
-  const working = live.filter((anomaly) => anomaly.task && ["ouverte", "prise_en_charge"].includes(anomaly.task.status));
+  const status = (anomaly) => storedStatus(anomaly.task);
+  const live = anomalies.filter((anomaly) => anomaly.task ? status(anomaly) !== "verifiee" : anomaly.status !== "levee");
+  const working = live.filter((anomaly) => anomaly.task && TASK_WORKING.includes(status(anomaly)));
   return Object.freeze({
     open: live,
     severe: live.filter((anomaly) => anomaly.severity === "haute"),
     unassigned: live.filter((anomaly) => !anomaly.task),
     late: working.filter((anomaly) => anomaly.task.dueDate < day),
-    toConfirm: live.filter((anomaly) => anomaly.task?.status === "resolue")
+    blocked: live.filter((anomaly) => anomaly.task && status(anomaly) === "bloquee"),
+    toValidate: live.filter((anomaly) => anomaly.task && status(anomaly) === "a_valider"),
+    toConfirm: live.filter((anomaly) => anomaly.task && status(anomaly) === "terminee")
   });
 }
 

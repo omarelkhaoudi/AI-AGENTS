@@ -254,8 +254,30 @@ export function verifyWebhookSignature(rawBody, header, appSecret) {
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
-// The messages in a webhook call, flattened. Delivery statuses and other
-// changes are left out. A message that is not text (photo, voice note…) is
+// Meta's receipts in a webhook call: each message the company sent that was
+// sent, delivered to the phone, read, or failed. A task follows its message
+// by them (improvement-book.js).
+export function parseWebhookStatuses(body) {
+  const found = [];
+  for (const entry of Array.isArray(body?.entry) ? body.entry : []) {
+    for (const change of Array.isArray(entry?.changes) ? entry.changes : []) {
+      for (const status of Array.isArray(change?.value?.statuses) ? change.value.statuses : []) {
+        if (typeof status?.id !== "string" || !["sent", "delivered", "read", "failed"].includes(status.status)) {
+          continue;
+        }
+        found.push(Object.freeze({
+          metaId: status.id,
+          status: status.status,
+          at: Number.isFinite(Number(status.timestamp)) ? new Date(Number(status.timestamp) * 1000).toISOString() : null
+        }));
+      }
+    }
+  }
+  return found;
+}
+
+// The messages in a webhook call, flattened. Delivery statuses (above) and
+// other changes are left out. A message that is not text (photo, voice note…) is
 // kept with its type and no text, so it is still seen in the cockpit.
 export function parseWebhookMessages(body) {
   const found = [];

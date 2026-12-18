@@ -55,7 +55,8 @@ import { SubscriptionError, createMemorySubscriptionBook } from "../agent/subscr
 import { CASH_CATEGORIES, CASH_METHODS, CONFIDENTIAL_CATEGORIES, CashBookError, EXPENSE_STATUSES, OPENING_CATEGORY, createMemoryCashBook, describeEntry } from "../agent/cash-book.js";
 
 export const DEFAULT_COMPANY_ID = "hkids";
-import { ANOMALY_STATUSES, ImprovementError, RULE_STATUSES, SEVERITIES, TASK_STATUSES, createMemoryImprovementBook, taskBoard } from "../agent/improvement-book.js";
+import { ANOMALY_STATUSES, ImprovementError, RULE_STATUSES, SEVERITIES, TASK_STATUSES, createMemoryImprovementBook, taskBoard, taskStatus } from "../agent/improvement-book.js";
+import { createMemoryReceiptStore } from "../agent/receipt-store.js";
 import { TeamBookError, createMemoryTeamBook } from "../agent/team-book.js";
 import { minutesPerMissionFromEnv, pilotIndicators, pilotPeriod } from "../agent/pilot-indicators.js";
 import { COMMERCIAL_RULE_LIMITS, commercialFacts, readCommercialRules } from "../agent/commercial-alerts.js";
@@ -91,7 +92,7 @@ import { assignTask, recordFollowUp, updateTask } from "../agent/company-tools.j
 import { createOpenAiTranscriberFromEnv } from "../agent/transcriber.js";
 import { createOpenAiEmbedderFromEnv } from "../agent/semantic-search.js";
 import { WhatsAppCloudError, createWhatsAppCloudClient, loadWhatsAppCloudConfig, verifyWebhookSignature } from "../integrations/whatsapp-cloud.js";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { AuthenticationError, authenticatePrincipal, createPrincipal, extractBearerToken } from "../security/authentication.js";
 import { assertCapability, roleSatisfiesCapability } from "../security/authorization.js";
 import { DEFAULT_RATE_LIMITS, createSecurityConfig } from "../security/security-config.js";
@@ -267,6 +268,8 @@ export function buildApi({
   // The messages the agents prepared, waiting for a person's decision
   // (data/messages-a-valider.json for the server process).
   messageDraftBook = null,
+  // The tasks' proofs: photos and documents (data/preuves for the server).
+  taskProofStore = null,
   // The day each validation of the repository put off comes back
   // (data/validations-reportees.json for the server process).
   validationLaterBook = null,
@@ -844,21 +847,73 @@ export function buildApi({
       await whatsApp.alertSevere([anomaly]);
       return anomaly;
     },
+    // Given by a person, the task's message leaves now; prepared by an agent,
+    // it waits in the validation centre (company-tools.js assignTask).
     async assign(reference, input) {
       const anomaly = await improvementRecords.assign(reference, input);
-      await whatsApp.taskAssigned(anomaly);
-      return anomaly;
+      return anomaly.task.status === "a_envoyer" ? sendTask(anomaly) : anomaly;
     },
     async updateTask(reference, action, input) {
       const anomaly = await improvementRecords.updateTask(reference, action, input);
-      if (action === "resolue") {
+      if (anomaly.task.status === "terminee") {
         await whatsApp.taskResolved(anomaly);
       } else if (action === "rouvrir") {
         await whatsApp.taskReopened(anomaly);
+      } else if (anomaly.task.status === "bloquee") {
+        await whatsApp.taskBlocked(anomaly);
       }
       return anomaly;
     }
   });
+  // The task's message from the company's number: sent (Meta's id kept for
+  // its receipts), or waiting behind the template for the person's answer.
+  async function sendTask(anomaly) {
+    const line = await whatsApp.taskAssigned(anomaly);
+    if (line?.metaId) {
+      return improvementRecords.taskSent(anomaly.number, { messageId: line.metaId, by: anomaly.task.assignedBy });
+    }
+    if (line?.status === "waiting") {
+      return improvementRecords.taskHeld(anomaly.number, line.id);
+    }
+    return anomaly;
+  }
+  // A task given by a message of the validation centre follows it: refused,
+  // the attribution is refused; validated, the task is to send, then sent.
+  async function taskOfDraft(draft, { line } = {}) {
+    if (!draft.task) {
+      return;
+    }
+    const by = draft.settledBy ?? "direction";
+    if (draft.status === "refuse") {
+      await improvementRecords.refuseTask(draft.task, { reason: draft.reason, by });
+      return;
+    }
+    const current = (await improvementRecords.state()).anomalies.find((entry) => entry.number === draft.task)?.task;
+    if (current?.status === "a_valider") {
+      await improvementRecords.updateTask(draft.task, "valider", { by });
+    }
+    if (draft.status === "ouvert") {
+      await improvementRecords.updateTask(draft.task, "envoyee", { note: "WhatsApp du téléphone", by });
+    } else if (line?.metaId) {
+      await improvementRecords.taskSent(draft.task, { messageId: line.metaId, by });
+    } else if (line?.status === "waiting") {
+      await improvementRecords.taskHeld(draft.task, line.id);
+    }
+  }
+  // A photo or a PDF kept as a task's proof.
+  const taskProofs = taskProofStore ?? createMemoryReceiptStore();
+  async function keepTaskProof({ bytes, mimeType, name }) {
+    const extension = TASK_PROOF_TYPES[String(mimeType ?? "").split(";")[0].trim().toLowerCase()];
+    if (!extension) {
+      throw Object.assign(new Error("Seules les photos JPEG ou PNG et les PDF sont gardés comme preuve."), { code: "TASK_PROOF_TYPE" });
+    }
+    if (!bytes?.length || bytes.length > TASK_PROOF_MAX_BYTES) {
+      throw Object.assign(new Error("La pièce est vide ou dépasse 5 Mo."), { code: "TASK_PROOF_TYPE" });
+    }
+    const id = `${randomUUID()}.${extension}`;
+    await taskProofs.put(id, bytes);
+    return { id, name: String(name || "preuve").slice(0, 120), mimeType: Object.keys(TASK_PROOF_TYPES).find((type) => TASK_PROOF_TYPES[type] === extension) };
+  }
   const taskContext = () => ({ books: { improvement, team: teamFeed } });
 
   // Salaries and confidential expenses: the direction only.
@@ -997,7 +1052,7 @@ export function buildApi({
   // the rights are read again: its number, and its agent, still in the team
   // and still allowed to prepare messages. The person's own right to send is
   // the route's, read at that moment too.
-  const messageDrafts = createMessageDrafts({ book: messageDraftBook ?? createMemoryMessageDraftBook(), clock });
+  const messageDrafts = createMessageDrafts({ book: messageDraftBook ?? createMemoryMessageDraftBook(), clock, onDecided: taskOfDraft });
   const validationLater = createValidationLater({ book: validationLaterBook ?? createMemoryValidationLaterBook(), clock });
   const draftRefused = async (draft) => {
     if (!draft.phone) {
@@ -1030,11 +1085,21 @@ export function buildApi({
     // A follow-up a team member reports (« relance du devis 170 faite »).
     // A task's person and the direction move tasks from WhatsApp.
     tasks: {
-      update: (number, action, { note, by }) => updateTask({ anomalie: number, action, note }, taskContext(), by),
+      // Only the person the task was given to moves it from WhatsApp.
+      async update(number, action, { note, by, proof = null, from = null }) {
+        const task = from ? (await improvementRecords.state()).anomalies.find((anomaly) => String(anomaly.number) === String(number))?.task : null;
+        if (task?.phone && task.phone !== from) {
+          return { ok: false, erreur: `La tâche n° ${number} est confiée à ${task.person || "une autre personne"} : elle seule peut la mettre à jour.` };
+        }
+        return updateTask({ anomalie: number, action, note }, taskContext(), by, { proof });
+      },
       async personOf(number) {
-        const found = (await improvementRecords.state()).anomalies.find((anomaly) => anomaly.task?.phone === number && anomaly.task.status !== "cloturee");
+        const found = (await improvementRecords.state()).anomalies.find((anomaly) => anomaly.task?.phone === number && !["a_valider", "verifiee"].includes(anomaly.task.status));
         return found ? { name: found.task.person || "Équipe", agent: SPECIALIST_IDS.includes(found.task.agent) ? found.task.agent : found.owner } : null;
-      }
+      },
+      released: (lineId, messageId) => improvementRecords.taskSent(null, { lineId, messageId, by: "WhatsApp" }),
+      receipt: ({ metaId, status, at }) => improvementRecords.taskReceipt(metaId, { status, ...(at ? { at } : {}) }),
+      keepProof: keepTaskProof
     },
     recordFollowUp: (number, { note, by }) => recordFollowUp({ devis: number, canal: "autre", date: "", note, perdu: false, motif: "" }, { books: { followUps, team: teamFeed }, documentService: hkidsDocuments, clock }, by),
     transcriber: voiceTranscriber,
@@ -2708,13 +2773,41 @@ export function buildApi({
       return result.ok ? reply.code(200).send({ task: result.tache, notified: result.prevenu }) : reply.code(/introuvable/.test(result.erreur) ? 404 : 400).send({ error: result.erreur });
     });
 
-    app.post("/api/improvement/anomalies/:number/task", writeRouteOptions(), async (request, reply) => {
+    // The task's moves from the cockpit, with a photo or a PDF as proof if
+    // given. Verifying and opening again stay the direction's (closure).
+    app.post("/api/improvement/anomalies/:number/task", { ...writeRouteOptions(), bodyLimit: Math.max(securityConfig.bodyLimitBytes, RECEIPT_BODY_LIMIT_BYTES) }, async (request, reply) => {
       const action = request.body?.action;
-      if (!["prise_en_charge", "resolue"].includes(action)) {
-        return reply.code(400).send({ error: "action must be prise_en_charge or resolue." });
+      if (!["envoyee", "acceptee", "en_cours", "bloquee", "terminee", "prise_en_charge", "resolue"].includes(action)) {
+        return reply.code(400).send({ error: "Action : envoyee, acceptee, en_cours, bloquee ou terminee." });
       }
-      const result = await updateTask({ anomalie: request.params.number, action, note: typeof request.body?.note === "string" ? request.body.note : "" }, taskContext(), request.principal.userId ?? "direction");
+      let proof = null;
+      if (request.body?.proof) {
+        const match = /^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/.exec(typeof request.body.proof.data === "string" ? request.body.proof.data.trim() : "");
+        try {
+          proof = await keepTaskProof({ bytes: match ? Buffer.from(match[2], "base64") : Buffer.alloc(0), mimeType: match?.[1] ?? "", name: typeof request.body.proof.name === "string" ? request.body.proof.name : "" });
+        } catch (error) {
+          return reply.code(400).send({ error: error.message, details: { code: "TASK_PROOF_TYPE" } });
+        }
+      }
+      const result = await updateTask({ anomalie: request.params.number, action, note: typeof request.body?.note === "string" ? request.body.note : "" }, taskContext(), request.principal.name ?? request.principal.userId ?? "direction", { proof });
       return result.ok ? reply.code(200).send({ task: result.tache }) : reply.code(/introuvable/.test(result.erreur) ? 404 : 400).send({ error: result.erreur });
+    });
+
+    // A task's proof, for whoever reads the anomaly.
+    app.get("/api/improvement/anomalies/:number/proofs/:id", readRouteOptions(), async (request, reply) => {
+      const anomaly = (await improvement.state()).anomalies.find((entry) => String(entry.number) === String(request.params.number));
+      const proof = anomaly && (await readableAnomaly(request.principal))(anomaly) ? (anomaly.task?.proofs ?? []).find((entry) => entry.file?.id === request.params.id) : null;
+      const bytes = proof ? await taskProofs.get(proof.file.id) : null;
+      if (!bytes) {
+        return reply.code(404).send({ error: "Preuve introuvable." });
+      }
+      return reply
+        .code(200)
+        .header("content-type", proof.file.mimeType || "application/octet-stream")
+        .header("content-disposition", `inline; filename="${proof.file.name.replace(/[^\w.\- ]/g, "_")}"`)
+        .header("x-content-type-options", "nosniff")
+        .header("cache-control", "private, no-store")
+        .send(bytes);
     });
 
     // Confirming a closure, or opening a task again, is the direction's decision.
@@ -2747,7 +2840,7 @@ export function buildApi({
           report: salesReport(issued, state, { from, to, today, days: followUps.days, workshopOrders: orders }),
           quotes: await quoteStages(issued, state),
           // The commercial alerts still open; they are followed in Amélioration.
-          alerts: own ? [] : records.anomalies.filter((anomaly) => anomaly.source === "commercial" && (anomaly.task ? anomaly.task.status !== "cloturee" : anomaly.status !== "levee")).reverse(),
+          alerts: own ? [] : records.anomalies.filter((anomaly) => anomaly.source === "commercial" && (anomaly.task ? anomaly.task.status !== "verifiee" : anomaly.status !== "levee")).reverse(),
           rules,
           ruleLimits: COMMERCIAL_RULE_LIMITS
         };
@@ -2861,8 +2954,11 @@ export function buildApi({
       try {
         await syncAnomalies(await workshop.book());
         const { anomalies, rules } = await improvement.state();
+        const today = clock();
         return {
-          anomalies: anomalies.filter(await readableAnomaly(request.principal)).reverse(),
+          // Each task with the status a person reads (« en retard » once its
+          // deadline passed while it is worked).
+          anomalies: anomalies.filter(await readableAnomaly(request.principal)).reverse().map((anomaly) => (anomaly.task ? { ...anomaly, task: { ...anomaly.task, shown: taskStatus(anomaly.task, today) } } : anomaly)),
           rules: [...rules].reverse(),
           labels: { anomalies: ANOMALY_STATUSES, rules: RULE_STATUSES, tasks: TASK_STATUSES, severities: SEVERITIES, owners: [...SPECIALIST_IDS, "director"] },
           analysis: agent.isConfigured()
@@ -4522,7 +4618,7 @@ export function buildApi({
       try {
         const sent = await whatsApp.send({ to: claimed.phone, text: claimed.message, name: claimed.recipient, kind: claimed.kind, by });
         const waiting = sent?.status === "waiting";
-        const settled = await messageDrafts.settle(number, { status: "envoye", by, via: waiting ? "part à sa réponse (fenêtre de 24 h)" : "numéro de l'entreprise" });
+        const settled = await messageDrafts.settle(number, { status: "envoye", by, via: waiting ? "part à sa réponse (fenêtre de 24 h)" : "numéro de l'entreprise", line: sent });
         await teamFeed.log({ agent: claimed.agent, kind: "validation", text: `Message n° ${claimed.number} pour ${claimed.recipient} validé et ${waiting ? "gardé jusqu'à sa réponse" : "envoyé"}.`, by });
         return { ok: true, draft: settled, waiting };
       } catch (error) {
@@ -5504,6 +5600,8 @@ function clientPageHeaders(reply) {
 // that does not exist. A line already in the book is a conflict to confirm.
 // A receipt of 5 MB, base64 included.
 const RECEIPT_BODY_LIMIT_BYTES = 8 * 1024 * 1024;
+const TASK_PROOF_TYPES = Object.freeze({ "image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf" });
+const TASK_PROOF_MAX_BYTES = 5 * 1024 * 1024;
 const BOOK_NOT_FOUND = new Set(["CASH_ENTRY_NOT_FOUND", "CASH_RECEIPT_NOT_FOUND", "IMPROVEMENT_ANOMALY_NOT_FOUND", "IMPROVEMENT_RULE_NOT_FOUND", "TEAM_AGENT_UNKNOWN"]);
 const WHATSAPP_STATUS = Object.freeze({
   WHATSAPP_NOT_CONFIGURED: 503,

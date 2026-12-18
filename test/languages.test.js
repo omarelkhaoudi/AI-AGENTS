@@ -31,13 +31,19 @@ test("Darija amounts are read in dirhams: a « mlyoun » is 10 000 DH, never a m
 });
 
 test("a task is taken or resolved in French or in Darija, in either script", () => {
-  assert.deepEqual(taskWords("Tâche 4 prise en charge"), { number: "4", action: "prise_en_charge" });
-  assert.deepEqual(taskWords("tâche 4 résolue : chevet remplacé"), { number: "4", action: "resolue" });
-  assert.deepEqual(taskWords("mohima 4 salat"), { number: "4", action: "resolue" });
-  assert.deepEqual(taskWords("tache 7 kmmelt, bdlt charnières"), { number: "7", action: "resolue" });
-  assert.deepEqual(taskWords("ana 3liha, tache 7"), { number: "7", action: "prise_en_charge" });
-  assert.deepEqual(taskWords("المهمة ٤ تقضات"), { number: "4", action: "resolue" });
-  assert.deepEqual(taskWords("المهمة 4 أنا عليها"), { number: "4", action: "prise_en_charge" });
+  assert.deepEqual(taskWords("Tâche 4 prise en charge"), { number: "4", action: "acceptee", note: "" });
+  assert.deepEqual(taskWords("tâche 4 résolue : chevet remplacé"), { number: "4", action: "terminee", note: "chevet remplacé" });
+  assert.deepEqual(taskWords("mohima 4 salat"), { number: "4", action: "terminee", note: "" });
+  assert.deepEqual(taskWords("tache 7 kmmelt, bdlt charnières"), { number: "7", action: "terminee", note: "bdlt charnières" });
+  assert.deepEqual(taskWords("ana 3liha, tache 7"), { number: "7", action: "acceptee", note: "" });
+  assert.deepEqual(taskWords("المهمة ٤ تقضات"), { number: "4", action: "terminee", note: "" });
+  assert.deepEqual(taskWords("المهمة 4 أنا عليها"), { number: "4", action: "acceptee", note: "" });
+  // The ten statuses: in progress, blocked with its reason; the first word
+  // said is the status, what follows it the note.
+  assert.deepEqual(taskWords("tâche 5 en cours"), { number: "5", action: "en_cours", note: "" });
+  assert.deepEqual(taskWords("tâche 5 bloquée : pas de charnières, problème fournisseur"), { number: "5", action: "bloquee", note: "pas de charnières, problème fournisseur" });
+  assert.deepEqual(taskWords("tâche 5 terminée : problème de porte réglé"), { number: "5", action: "terminee", note: "problème de porte réglé" });
+  assert.deepEqual(taskWords("tâche 5 terminée"), { number: "5", action: "terminee", note: "" });
   assert.equal(taskWords("tache 3 ok"), null, "neither word: the message is a report");
   assert.equal(taskWords("salit lyoum"), null, "no task number");
 });

@@ -106,12 +106,13 @@ test("the task board tells open, grave, unassigned, late and to-confirm apart", 
   assert.deepEqual(board.toConfirm.map((anomaly) => anomaly.number), [done.number]);
 
   // Only the direction closes; a closed task leaves the board, its anomaly lifted.
-  await assert.rejects(book.updateTask(late.number, "cloturer", { by: "direction" }), /prise en charge|ouverte/);
+  await assert.rejects(book.updateTask(late.number, "cloturer", { by: "direction" }), /est à envoyer/);
   const closed = await book.updateTask(done.number, "cloturer", { by: "direction" });
-  assert.equal(closed.task.status, "cloturee");
+  assert.equal(closed.task.status, "verifiee");
   assert.equal(closed.status, "levee");
   assert.equal(taskBoard((await book.state()).anomalies, clock()).open.length, 2);
-  await assert.rejects(book.updateTask(late.number, "resolue", { note: "", by: "Nadia" }), /Dire comment/);
+  // Finished needs a proof: what was done, or a photo or a document.
+  await assert.rejects(book.updateTask(late.number, "resolue", { note: "", by: "Nadia" }), /Une preuve est demandée/);
 });
 
 test("a task given to a trade goes to the person linked to it, and the Director reads the board", async () => {
@@ -150,29 +151,29 @@ test("scenario 5: a grave anomaly is told, assigned, taken, resolved, then close
   assert.equal(assigned.statusCode, 200, assigned.body);
   assert.match(assigned.json().notified, /un message WhatsApp est demandé pour Samir/);
   assert.equal(meta.sent.at(-1).to, SAMIR);
-  assert.equal(meta.sent.at(-1).text, "Bonjour Samir, la direction vous confie la tâche n° 1 (gravité haute) : BC 171 (Client Exemple) : Assemblage bloquée : Charnières en rupture — Trouver des charnières chez un autre fournisseur. À régler avant le 12/11/2026. Répondez « tâche 1 prise en charge », puis « tâche 1 résolue : ce qui a été fait ».");
+  assert.equal(meta.sent.at(-1).text, "Bonjour Samir, la direction vous confie la tâche n° 1 (gravité haute) : BC 171 (Client Exemple) : Assemblage bloquée : Charnières en rupture — Trouver des charnières chez un autre fournisseur. À régler avant le 12/11/2026.\n\nRépondez « tâche 1 acceptée » quand vous la prenez, « tâche 1 bloquée : … » si quelque chose vous en empêche, et « tâche 1 terminée : ce qui a été fait » une fois finie, avec une photo si possible.");
 
   // Samir answers on WhatsApp, as a member of the team.
   await whatsAppFrom(app, SAMIR, "Tâche 1 prise en charge", "wamid.s1");
   let anomaly = (await inject({ method: "GET", url: "/api/improvement" })).json().anomalies.find((entry) => entry.number === 1);
-  assert.equal(anomaly.task.status, "prise_en_charge");
-  assert.match(meta.sent.at(-1).text, /Tâche n° 1 notée prise en charge\./);
+  assert.equal(anomaly.task.status, "acceptee");
+  assert.match(meta.sent.at(-1).text, /Tâche n° 1 acceptée\./);
 
   await whatsAppFrom(app, SAMIR, "tâche 1 résolue : charnières achetées chez Bricoma, assemblage repris", "wamid.s2");
   anomaly = (await inject({ method: "GET", url: "/api/improvement" })).json().anomalies.find((entry) => entry.number === 1);
-  assert.equal(anomaly.task.status, "resolue");
+  assert.equal(anomaly.task.status, "terminee");
   assert.equal(anomaly.task.resolution, "charnières achetées chez Bricoma, assemblage repris");
   const toOwner = meta.sent.filter((message) => message.to === OWNER).at(-1);
-  assert.match(toOwner.text, /^Tâche n° 1 résolue par Samir : charnières achetées chez Bricoma, assemblage repris .*répondez « clôture tâche 1 »/);
-  assert.ok((await teamBook.activity({ agent: "production" })).some((entry) => entry.text.startsWith("Tâche n° 1 résolue, à confirmer")));
+  assert.match(toOwner.text, /^Tâche n° 1 terminée par Samir : charnières achetées chez Bricoma, assemblage repris .*répondez « clôture tâche 1 »/);
+  assert.ok((await teamBook.activity({ agent: "production" })).some((entry) => entry.text.startsWith("Tâche n° 1 terminée, à vérifier")));
 
   // The step goes on in the carnet; the direction confirms on WhatsApp,
   // without going through the Director.
   await workshop.advance("171", "assemblage", { status: "en_cours" });
   await whatsAppFrom(app, OWNER, "Clôture tâche 1", "wamid.o1");
   anomaly = (await inject({ method: "GET", url: "/api/improvement" })).json().anomalies.find((entry) => entry.number === 1);
-  assert.equal(anomaly.task.status, "cloturee");
-  assert.equal(meta.sent.at(-1).text, "Clôture de la tâche n° 1 confirmée.");
+  assert.equal(anomaly.task.status, "verifiee");
+  assert.equal(meta.sent.at(-1).text, "Tâche n° 1 vérifiée et clôturée.");
 });
 
 test("a team member takes and resolves a task in Darija on WhatsApp", async (t) => {
@@ -183,12 +184,12 @@ test("a team member takes and resolves a task in Darija on WhatsApp", async (t) 
 
   await whatsAppFrom(app, SAMIR, "ana 3liha, tache 1", "wamid.d1");
   let anomaly = (await inject({ method: "GET", url: "/api/improvement" })).json().anomalies.find((entry) => entry.number === 1);
-  assert.equal(anomaly.task.status, "prise_en_charge");
-  assert.match(meta.sent.at(-1).text, /Tâche n° 1 notée prise en charge\./);
+  assert.equal(anomaly.task.status, "acceptee");
+  assert.match(meta.sent.at(-1).text, /Tâche n° 1 acceptée\./);
 
   await whatsAppFrom(app, SAMIR, "المهمة 1 تقضات : شريت الشارنيير من بريكوما", "wamid.d2");
   anomaly = (await inject({ method: "GET", url: "/api/improvement" })).json().anomalies.find((entry) => entry.number === 1);
-  assert.equal(anomaly.task.status, "resolue");
+  assert.equal(anomaly.task.status, "terminee");
   assert.equal(anomaly.task.resolution, "شريت الشارنيير من بريكوما");
 });
 

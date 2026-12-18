@@ -95,11 +95,17 @@ export function darijaAmountNote(text) {
   return `Note du cockpit, montants en darija repérés dans ce message : ${lines.join(" ; ")}. Fais confirmer le montant en DH avant de l'enregistrer, de le mettre dans un document ou de le transmettre.`;
 }
 
-// A team member's word on their task, in French or Darija: « tâche 4 résolue »,
-// « mohima 4 salat », « المهمة 4 تقضات », « ana 3la tâche 4 ».
+// A team member's word on their task, in French or Darija: « tâche 4 acceptée »,
+// « tâche 4 en cours », « tâche 4 bloquée : … », « tâche 4 terminée : … »,
+// « mohima 4 salat », « المهمة 4 تقضات », « ana 3la tâche 4 ». The status is
+// the first word said (before a colon, if any); what follows it is the note:
+// what blocks it, or what was done.
 const TASK_NUMBER = /(?:t[âa]che|mo?u?hi?mm?a|مهمة|المهمة|مهمه)\s*(?:n\s*[°o.]?\s*|رقم\s*)?(\d+|[٠-٩]+)/i;
-const RESOLVED = /r[ée]solu|r[ée]gl[ée]|termin[ée]|\bfini|\bsal(?:a|at|it|et)\b|\btsal(?:a|at)\b|\bkmmel(?:t|at)?\b|\bkmel(?:t|at)?\b|\bt9ad(?:a|at)\b|\btqad(?:a|at)\b|\bsafi\b|تسالات|سالات|ساليت|كملت|كملات|تقضات|تقادات|صافي/i;
-const TAKEN = /prise? en charge|m'en occupe|en cours|ana\s*3l(?:i|ih)ha|ana\s*3liha|ghadi\s*n?dir(?:ha)?|kan(?:dir|khdem)\s*(?:fiha|3liha)|انا\s*عليها|أنا\s*عليها|غادي\s*ندير|كنخدم\s*عليها/i;
+const RESOLVED = /r[ée]solue?s?|r[ée]gl[ée]e?s?|termin[ée]e?s?|\bfinie?s?|\bsal(?:a|at|it|et)\b|\btsal(?:a|at)\b|\bkmmel(?:t|at)?\b|\bkmel(?:t|at)?\b|\bt9ad(?:a|at)\b|\btqad(?:a|at)\b|\bsafi\b|تسالات|سالات|ساليت|كملت|كملات|تقضات|تقادات|صافي/i;
+const TAKEN = /prise? en charge|m'en occupe|accept[ée]e?|ana\s*3l(?:i|ih)ha|ana\s*3liha|ghadi\s*n?dir(?:ha)?|انا\s*عليها|أنا\s*عليها|غادي\s*ندير/i;
+const STARTED = /en cours|commenc[ée]e?|d[ée]marr[ée]e?|\bbdit\b|\bbdina\b|kan(?:dir|khdem)\s*(?:fiha|3liha)|بديت|كنخدم\s*عليها/i;
+const BLOCKED = /bloqu[ée]e?|emp[êe]ch|\bwa9fa\b|\bw9eft\b|\bm7bous(?:a|sa)\b|محبوسة|واقفة|بلوكي/i;
+const TASK_WORDS = Object.freeze([["terminee", RESOLVED], ["bloquee", BLOCKED], ["en_cours", STARTED], ["acceptee", TAKEN]]);
 
 export function taskWords(said) {
   const text = String(said ?? "").replace(/[٠-٩]/g, (digit) => DIGITS[digit]);
@@ -107,6 +113,13 @@ export function taskWords(said) {
   if (!number) {
     return null;
   }
-  const action = RESOLVED.test(text) ? "resolue" : TAKEN.test(text) ? "prise_en_charge" : null;
-  return action ? { number, action } : null;
+  const colon = text.indexOf(":");
+  const head = colon >= 0 ? text.slice(0, colon) : text;
+  const found = TASK_WORDS.map(([action, words]) => ({ action, match: words.exec(head) })).filter((entry) => entry.match).sort((a, b) => a.match.index - b.match.index)[0];
+  if (!found) {
+    return null;
+  }
+  const after = colon >= 0 ? text.slice(colon + 1) : head.slice(found.match.index + found.match[0].length);
+  const note = after.replace(new RegExp(TASK_NUMBER.source, "gi"), "").replace(/^[\s,;.!:\-–—]+|[\s,;]+$/g, "").trim();
+  return { number, action: found.action, note };
 }

@@ -52,7 +52,16 @@ export function createFileMessageDraftBook({ path = DEFAULT_MESSAGE_DRAFTS_PATH 
   return createFileJsonBook(path, EMPTY);
 }
 
-export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clock = () => new Date() } = {}) {
+// onDecided(draft, { line }) is told each message decided — sent (with the
+// inbox line WhatsApp gave), opened, or refused — so a task given by the
+// message follows it.
+export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clock = () => new Date(), onDecided = null } = {}) {
+  const decided = async (draft, details = {}) => {
+    if (onDecided) {
+      await Promise.resolve(onDecided(draft, details)).catch(() => {});
+    }
+    return draft;
+  };
   const now = () => clock().getTime();
   // A message put off to a day that came is waiting again.
   const shown = (draft) => (draft.status === "reporte" && Date.parse(draft.until) <= now() ? { ...draft, status: "a_valider", postponedUntil: draft.until } : { ...draft });
@@ -105,11 +114,13 @@ export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clo
             kind,
             message: String(draft.message).trim().slice(0, MAX_TEXT),
             objective: String(objective ?? "").trim().slice(0, 400),
-            priority: PRIORITY_OF_KIND[kind] ?? "normale",
+            priority: draft.priority === "haute" ? "haute" : PRIORITY_OF_KIND[kind] ?? "normale",
             origin,
-            conversationId
+            conversationId,
+            // The task this message gives (improvement-book.js), if any.
+            task: Number.isInteger(Number(draft.task)) && Number(draft.task) > 0 ? Number(draft.task) : null
           };
-          const same = state.drafts.find((entry) => WAITING.has(entry.status) && entry.recipient.toLowerCase() === recipient.toLowerCase() && entry.kind === kind);
+          const same = state.drafts.find((entry) => WAITING.has(entry.status) && entry.recipient.toLowerCase() === recipient.toLowerCase() && entry.kind === kind && (entry.task ?? null) === fields.task);
           if (same) {
             Object.assign(same, fields, { status: "a_valider", until: null });
             trace(same, "remplace", by);
@@ -175,7 +186,7 @@ export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clo
 
     // « Refuser »: it never leaves.
     async refuse(number, { reason = "", by = "direction" } = {}) {
-      return book.change((state) => {
+      return decided(await book.change((state) => {
         const draft = find(state, number);
         waiting(draft);
         draft.status = "refuse";
@@ -184,7 +195,7 @@ export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clo
         draft.settledBy = by;
         trace(draft, "refuse", by, draft.reason);
         return shown(draft);
-      });
+      }));
     },
 
     // « Reporter »: out of the list until the day given, then back in it.
@@ -222,14 +233,17 @@ export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clo
 
     // After the send: « envoye » (the company's number), « ouvert » (opened in
     // WhatsApp on the person's phone), or back to wait when it failed.
-    async settle(number, { status, by = "direction", via = "", error = "" } = {}) {
-      return book.change((state) => {
+    async settle(number, { status, by = "direction", via = "", error = "", line = null } = {}) {
+      const settled = await book.change((state) => {
         const draft = find(state, number);
         if (status === "echec") {
           draft.status = "a_valider";
           draft.lastError = String(error ?? "").slice(0, 300);
           trace(draft, "echec", by, draft.lastError);
           return shown(draft);
+        }
+        if (line?.metaId) {
+          draft.messageId = line.metaId;
         }
         draft.status = status === "ouvert" ? "ouvert" : "envoye";
         draft.settledAt = clock().toISOString();
@@ -239,6 +253,7 @@ export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clo
         trace(draft, draft.status === "ouvert" ? "ouvert" : "envoye", by, via);
         return shown(draft);
       });
+      return status === "echec" ? settled : decided(settled, { line });
     }
   });
 }

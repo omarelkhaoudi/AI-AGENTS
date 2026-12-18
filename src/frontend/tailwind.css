@@ -4338,6 +4338,87 @@
     @apply bg-warn-soft text-warn;
   }
 
+  /* The task register (ten statuses, proofs, history). */
+  .task-filters {
+    @apply mb-3 flex flex-wrap items-end gap-3 text-[13px];
+  }
+
+  .task-filters label {
+    @apply flex flex-col gap-1 font-medium;
+  }
+
+  .task-filters .task-late {
+    @apply flex-row items-center gap-2 pb-2;
+  }
+
+  .task-rows {
+    @apply flex flex-col gap-3;
+  }
+
+  .task-row {
+    @apply min-w-0 rounded-2xl border border-line bg-surface p-4 shadow-sm;
+  }
+
+  .task-row.is-late {
+    @apply border-warn/50;
+  }
+
+  .task-row > header {
+    @apply flex flex-wrap items-baseline gap-x-2 gap-y-1;
+  }
+
+  .task-row .task-what {
+    @apply min-w-0 flex-1 text-[14px] break-words text-ink;
+  }
+
+  .task-facts {
+    @apply mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[13px] sm:grid-cols-5;
+  }
+
+  .task-facts dt {
+    @apply text-[11.5px] font-semibold tracking-wide text-muted uppercase;
+  }
+
+  .task-facts dd {
+    @apply break-words text-ink-2;
+  }
+
+  .task-blocked {
+    @apply mt-2 flex items-center gap-1.5 text-[13px] text-danger;
+  }
+
+  .task-actions {
+    @apply mt-3 flex flex-wrap items-center gap-2;
+  }
+
+  .task-finish {
+    @apply mt-3 flex flex-col gap-2.5 rounded-2xl bg-surface-2 p-3;
+  }
+
+  .task-finish label {
+    @apply flex flex-col gap-1 text-[13px] font-medium;
+  }
+
+  .task-history {
+    @apply mt-2 text-[13px];
+  }
+
+  .task-history > summary {
+    @apply cursor-pointer text-muted;
+  }
+
+  .task-history ol {
+    @apply mt-2 flex flex-col gap-1 border-l border-line pl-3 text-ink-2;
+  }
+
+  .task-history small {
+    @apply text-muted;
+  }
+
+  .task-proofs {
+    @apply mt-2 flex flex-wrap gap-2;
+  }
+
   .task-assign {
     @apply mt-2;
   }

@@ -114,10 +114,70 @@ voicePlaceholder.dataset.voiceStatus = VOICE_INTERFACE.status;
 voicePlaceholder.dataset.externalConnectionsEnabled = String(VOICE_INTERFACE.externalConnectionsEnabled);
 
 // --- The voice: speak instead of typing --------------------------------------
-// A first touch starts recording, a second stops it (or three minutes). What
-// was said is sent at once, as a voice note on WhatsApp, after anything
-// already typed. The recording itself is not kept anywhere.
-const voice = { available: false, recorder: null, chunks: [], timer: null, started: 0 };
+// A first touch starts recording, a second stops it (or three minutes); while
+// it records, « Annuler » drops it. What was heard is then shown to be read
+// again, as on a phone: corrected in place, deleted, or sent — never sent on
+// its own. The recording itself is not kept anywhere.
+const voice = { available: false, recorder: null, chunks: [], timer: null, started: 0, cancelled: false };
+const voiceReview = document.querySelector("#voice-review");
+
+function showVoiceRecording(seconds) {
+  voiceReview.hidden = false;
+  voiceReview.innerHTML = `
+    <p class="voice-live"><span class="voice-dot" aria-hidden="true"></span>Enregistrement ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}</p>
+    <div class="voice-buttons">
+      <button type="button" class="secondary" data-voice="cancel">${icon("trash")}Annuler</button>
+      <button type="button" class="primary" data-voice="stop">${icon("check")}Terminer</button>
+    </div>`;
+}
+
+// What was heard, to read before it leaves.
+function showVoiceText(said) {
+  voiceReview.hidden = false;
+  voiceReview.innerHTML = `
+    <label class="voice-heard">Votre vocal : vérifiez, corrigez si besoin, puis envoyez
+      <textarea rows="3" data-voice-text></textarea>
+    </label>
+    <div class="voice-buttons">
+      <button type="button" class="secondary" data-voice="delete">${icon("trash")}Supprimer</button>
+      <button type="button" class="primary" data-voice="send">${icon("send")}Envoyer le vocal</button>
+    </div>`;
+  voiceReview.querySelector("[data-voice-text]").value = said;
+  voiceReview.querySelector("[data-voice-text]").focus?.();
+}
+
+function closeVoiceReview() {
+  voiceReview.hidden = true;
+  voiceReview.innerHTML = "";
+}
+
+voiceReview?.addEventListener?.("click", async (event) => {
+  const action = event.target.closest?.("[data-voice]")?.dataset.voice;
+  if (action === "cancel") {
+    voice.cancelled = true;
+    stopVoice();
+    closeVoiceReview();
+    uiState.textContent = "Vocal annulé.";
+  } else if (action === "stop") {
+    stopVoice();
+  } else if (action === "delete") {
+    closeVoiceReview();
+    uiState.textContent = "Vocal supprimé : rien n'a été envoyé.";
+  } else if (action === "send") {
+    const said = voiceReview.querySelector("[data-voice-text]")?.value.trim() ?? "";
+    if (!said) {
+      uiState.textContent = "Le vocal est vide : rien à envoyer.";
+      return;
+    }
+    if (agentState.busy) {
+      uiState.textContent = "Une réponse est en cours : envoyez le vocal quand elle sera arrivée.";
+      return;
+    }
+    closeVoiceReview();
+    const typed = messageInput.value.trim();
+    await askDirector(typed ? `${typed} ${said}` : said);
+  }
+});
 
 voicePlaceholder.addEventListener("click", () => (voice.recorder ? stopVoice() : startVoice()));
 
@@ -135,6 +195,7 @@ async function startVoice() {
   const mimeType = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"].find((type) => MediaRecorder.isTypeSupported?.(type)) ?? "";
   const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : {});
   voice.recorder = recorder;
+  voice.cancelled = false;
   voice.chunks = [];
   voice.started = Date.now();
   recorder.addEventListener("dataavailable", (event) => {
@@ -144,6 +205,11 @@ async function startVoice() {
   });
   recorder.addEventListener("stop", () => {
     stream.getTracks().forEach((track) => track.stop());
+    if (voice.cancelled) {
+      voice.cancelled = false;
+      voicePlaceholder.className = "icon-button";
+      return;
+    }
     transcribeVoice(new Blob(voice.chunks, { type: recorder.mimeType || mimeType || "audio/webm" }));
   });
   recorder.start();
@@ -152,7 +218,8 @@ async function startVoice() {
   document.querySelector("#voice-label").textContent = "Arrêter l'enregistrement";
   const tick = () => {
     const seconds = Math.floor((Date.now() - voice.started) / 1000);
-    uiState.textContent = `Je vous écoute… ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} — touchez le micro pour terminer.`;
+    uiState.textContent = `Je vous écoute… ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} — touchez le micro ou « Terminer » pour finir.`;
+    showVoiceRecording(seconds);
     if (seconds >= VOICE_INTERFACE.maxSeconds) {
       stopVoice();
     }
@@ -170,6 +237,10 @@ function stopVoice() {
   if (recorder && recorder.state !== "inactive") {
     voicePlaceholder.className = "icon-button is-transcribing";
     uiState.textContent = "Transcription…";
+    if (!voice.cancelled) {
+      voiceReview.hidden = false;
+      voiceReview.innerHTML = '<p class="voice-live">Transcription du vocal…</p>';
+    }
     recorder.stop();
   } else {
     voicePlaceholder.className = "icon-button";
@@ -179,6 +250,7 @@ function stopVoice() {
 async function transcribeVoice(blob) {
   try {
     if (blob.size < 200) {
+      closeVoiceReview();
       uiState.textContent = "Enregistrement trop court : touchez le micro, parlez, puis touchez-le encore.";
       return;
     }
@@ -195,22 +267,15 @@ async function transcribeVoice(blob) {
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
+      closeVoiceReview();
       uiState.textContent = payload.error ?? "La voix n'a pas pu être transcrite.";
       return;
     }
-    // Sent at once, as a voice note on WhatsApp: what was heard shows in the
-    // conversation as the message, after anything already typed.
-    const typed = messageInput.value.trim();
-    const said = typed ? `${typed} ${payload.text}` : payload.text;
-    voicePlaceholder.className = "icon-button";
-    if (agentState.busy) {
-      // An answer is still on its way: the words wait in the box, not lost.
-      messageInput.value = said;
-      uiState.textContent = "Vocal transcrit : il partira quand la réponse en cours sera arrivée (bouton Envoyer).";
-      return;
-    }
-    await askDirector(said);
+    // Shown to be read again; it leaves only with « Envoyer au Gérant ».
+    showVoiceText(payload.text);
+    uiState.textContent = "Vocal transcrit : vérifiez-le avant de l'envoyer.";
   } catch {
+    closeVoiceReview();
     uiState.textContent = "Le serveur ne répond pas. Vérifiez la connexion internet.";
   } finally {
     voicePlaceholder.className = "icon-button";

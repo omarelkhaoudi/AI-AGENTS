@@ -4063,6 +4063,7 @@ async function openClient(reference) {
       throw new Error(payload.error ?? "Fiche introuvable.");
     }
     renderClientDetail(payload.client);
+    loadExchanges(clientsDetail.querySelector("[data-client-exchanges]"), `client=${encodeURIComponent(payload.client.reference)}`, "Aucun échange WhatsApp avec ce numéro.");
     clientsDetail.scrollIntoView?.({ behavior: "smooth", block: "start" });
   } catch (error) {
     showToast(error.message, "warn");
@@ -4082,6 +4083,7 @@ function renderClientDetail(client) {
     <p><b>Prospection (loi 09-08) :</b> <span class="tag ${client.marketingConsent?.value === "refuse" ? "warning" : ""}">${escapeHtml(client.consentLabel)}</span>${client.marketingConsent ? ` <small class="muted">${escapeHtml(client.marketingConsent.source)}, noté le ${escapeHtml(day(client.marketingConsent.at))}</small>` : ""}</p>
     <form data-client-consent="${escapeHtml(client.reference)}" class="register-form"><label>Ce que la personne a dit<select name="consent"><option value="accepte">Accepte de recevoir les offres</option><option value="refuse">Refuse toute prospection</option></select></label><label>Comment elle l'a dit<input name="source" required maxlength="200" placeholder="par WhatsApp le 10/12, au showroom…"></label><button type="submit" class="secondary">Noter</button></form>
     <p><button type="button" class="secondary" data-client-personal-data="${escapeHtml(client.reference)}">${icon("file")}Extraire ses données</button> <small class="muted">Direction : le fichier à remettre à la personne qui demande à lire ses données.</small></p>
+    ${seesWhatsApp() && client.phone ? `<details class="mail-send" data-client-exchanges-panel><summary>${icon("chat")}Échanges WhatsApp</summary><div data-client-exchanges="${escapeHtml(client.reference)}"><p class="muted">Chargement…</p></div></details>` : ""}
     <details class="mail-send"><summary>${icon("history")}Historique (${client.history.length})</summary><ul class="summary-list">${[...client.history].reverse().map((entry) => `<li><small class="muted">${escapeHtml(day(entry.at))} · ${escapeHtml(entry.by)}</small> ${escapeHtml(entry.text)}</li>`).join("")}</ul></details>
     <form data-client-note="${escapeHtml(client.reference)}" class="register-form"><label>Noter ce qui a été dit<input name="note" required maxlength="2000" placeholder="Rappeler lundi, veut le lit en blanc…"></label><button type="submit" class="secondary">Noter</button></form>
     <details class="mail-send"><summary>${icon("wrench")}Modifier la fiche</summary>
@@ -6382,6 +6384,26 @@ const whatsAppThreads = document.querySelector("#whatsapp-threads");
 const whatsAppCount = document.querySelector("#whatsapp-count");
 const whatsAppView = { configured: false, data: null };
 document.querySelector("#refresh-whatsapp").addEventListener("click", () => refreshWhatsApp());
+whatsAppThreads.addEventListener("click", (event) => {
+  const sheet = event.target.closest?.("[data-wa-open-client]");
+  if (sheet) {
+    showView("clients");
+    openClient(sheet.dataset.waOpenClient);
+    return;
+  }
+  const action = event.target.closest?.("[data-wa-link-action]");
+  if (action) {
+    action.disabled = true;
+    decideExchange(action.closest("[data-wa-link]").dataset.waLink, { action: action.dataset.waLinkAction });
+  }
+});
+whatsAppThreads.addEventListener("submit", (event) => {
+  const change = event.target.closest?.("[data-wa-link-change]");
+  if (change) {
+    event.preventDefault();
+    decideExchange(change.closest("[data-wa-link]").dataset.waLink, { action: "changer", dossier: change.elements.dossier.value });
+  }
+});
 whatsAppThreads.addEventListener("submit", async (event) => {
   const formNode = event.target.closest?.("[data-wa-reply]");
   if (!formNode) {
@@ -6670,6 +6692,69 @@ function renderWhatsApp() {
     : `<p class="empty-state">Aucun message pour l'instant.${data.configured ? " Les messages écrits au numéro H-KIDS apparaîtront ici." : ""}</p>`;
 }
 
+// Which file an exchange is about (whatsapp-dossiers.js): the document's
+// tag, sure or to confirm, and for a link to confirm the way to decide it.
+const seesWhatsApp = () => !sessionRights || (sessionRights.modules?.whatsapp ?? []).includes("consulter");
+
+function exchangeTag(link) {
+  if (!link?.dossier || link.status === "detache") {
+    return "";
+  }
+  const sure = link.status !== "a_confirmer";
+  return ` <span class="tag ${sure ? "ok" : "warning"}" title="${escapeHtml(link.reason ?? "")}">${escapeHtml(link.dossier.label)}${sure ? "" : " · à confirmer"}</span>`;
+}
+
+function exchangeDecision(link) {
+  return `
+    <div class="wa-link" data-wa-link="${escapeHtml(link.id)}">
+      <p>${icon("link")}<span>${escapeHtml(link.reason.charAt(0).toUpperCase() + link.reason.slice(1))}. Ce message est-il bien à rattacher à ${escapeHtml(link.dossier.label)} ?</span></p>
+      <div class="wa-link-actions">
+        <button type="button" class="secondary" data-wa-link-action="confirmer">${icon("check")}Rattacher à ${escapeHtml(link.dossier.label)}</button>
+        <form class="wa-link-change" data-wa-link-change>
+          <input name="dossier" placeholder="devis 172, BC 165…" aria-label="Un autre document" required maxlength="40">
+          <button type="submit" class="link-button">Changer</button>
+        </form>
+        <button type="button" class="link-button" data-wa-link-action="detacher">Détacher</button>
+      </div>
+    </div>`;
+}
+
+function exchangeItem(link) {
+  return `<li><small class="muted">${escapeHtml(formatStamp(link.at))} · ${link.direction === "in" ? "reçu" : "envoyé"}</small> ${link.excerpt ? escapeHtml(link.excerpt) : `<em>(${escapeHtml(WHATSAPP_TYPES[link.type] ?? "message")} sans texte)</em>`}${exchangeTag(link)}</li>`;
+}
+
+// The exchanges of a client's sheet or of an order, read by those who open
+// the company's WhatsApp.
+async function loadExchanges(node, query, empty = "") {
+  if (!node) {
+    return;
+  }
+  try {
+    const response = await fetch(`/api/whatsapp/links?${query}&limit=30`, { headers: await authHeaders() });
+    if (!response.ok) {
+      node.innerHTML = "";
+      return;
+    }
+    const { links } = await response.json();
+    node.innerHTML = links.length > 0
+      ? `<ul class="summary-list wa-exchanges">${links.map(exchangeItem).join("")}</ul>${links.length === 30 ? '<p class="muted">Les 30 derniers ; les autres dans la vue WhatsApp.</p>' : ""}`
+      : empty ? `<p class="muted">${escapeHtml(empty)}</p>` : "";
+  } catch {
+    node.innerHTML = "";
+  }
+}
+
+async function decideExchange(id, body) {
+  try {
+    const payload = await companyRequest("POST", `/api/whatsapp/links/${encodeURIComponent(id)}`, body);
+    const many = payload.changed > 1 ? ` (${payload.changed} messages)` : "";
+    showToast(body.action === "detacher" ? `Message détaché${many}.` : `Rattaché à ${payload.link.dossier.label}${many}.`);
+    await refreshWhatsApp();
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+}
+
 function whatsAppThread(number, messages) {
   const received = messages.find((message) => message.direction === "in");
   const sender = received?.sender ?? "contact";
@@ -6678,13 +6763,17 @@ function whatsAppThread(number, messages) {
   // The company's number the conversation is on: the answer leaves from it.
   const lineId = received?.line ?? messages.find((message) => message.line)?.line ?? "";
   const line = (whatsAppView.data.lines ?? []).find((entry) => entry.id === lineId) ?? null;
+  const links = whatsAppView.data.links ?? {};
+  const contact = whatsAppView.data.contacts?.[number] ?? null;
+  // The newest message waiting for its document to be confirmed.
+  const pending = messages.slice(0, 8).map((message) => links[message.id]).find((link) => link?.status === "a_confirmer" && link.dossier) ?? null;
   return `
     <article class="wa-thread" data-sender="${escapeHtml(sender)}">
       <header>
         <span class="wa-initial" aria-hidden="true">${escapeHtml((name || "+").slice(0, 1).toUpperCase())}</span>
         <div class="min-w-0 flex-1">
           <strong>${escapeHtml(name || `+${number}`)}</strong>
-          <small>+${escapeHtml(number)} · ${escapeHtml(WHATSAPP_SENDERS[sender] ?? sender)}${received?.agent ? ` · ${escapeHtml(formatAgent(received.agent))}` : ""}</small>
+          <small>+${escapeHtml(number)} · ${escapeHtml(WHATSAPP_SENDERS[sender] ?? sender)}${received?.agent ? ` · ${escapeHtml(formatAgent(received.agent))}` : ""}${contact?.kind === "client" ? ` · <button type="button" class="link-button" data-wa-open-client="${escapeHtml(contact.reference)}">fiche ${escapeHtml(contact.reference)}</button>` : contact?.kind === "fournisseur" ? " · fournisseur au registre" : ""}</small>
         </div>
         ${line && (whatsAppView.data.lines ?? []).length > 1 ? `<span class="tag">${escapeHtml(line.label)}</span>` : ""}
         ${awaiting ? '<span class="tag warning">à répondre</span>' : ""}
@@ -6693,9 +6782,10 @@ function whatsAppThread(number, messages) {
         ${messages.slice(0, 8).reverse().map((message) => `
           <li class="wa-msg ${message.direction === "in" ? "is-in" : "is-out"} ${message.status === "failed" ? "is-failed" : ""}">
             <p>${message.text ? escapeHtml(message.text) : `<em>(${escapeHtml(WHATSAPP_TYPES[message.type] ?? "message")} sans texte)</em>`}</p>
-            <small>${escapeHtml(formatStamp(message.at))}${message.transcribed ? " · vocal transcrit" : ""}${message.held ? " · reçu pendant la suspension du numéro" : ""}${message.direction === "out" ? ` · ${escapeHtml(message.by === "director" ? "Le Gérant" : message.by ?? "")}` : ""}${message.status === "failed" ? ` · non parti : ${escapeHtml(message.error ?? "")}` : ""}${message.status === "waiting" ? " · en attente : part dès sa réponse au modèle WhatsApp" : ""}</small>
+            <small>${escapeHtml(formatStamp(message.at))}${exchangeTag(links[message.id])}${message.transcribed ? " · vocal transcrit" : ""}${message.held ? " · reçu pendant la suspension du numéro" : ""}${message.direction === "out" ? ` · ${escapeHtml(message.by === "director" ? "Le Gérant" : message.by ?? "")}` : ""}${message.status === "failed" ? ` · non parti : ${escapeHtml(message.error ?? "")}` : ""}${message.status === "waiting" ? " · en attente : part dès sa réponse au modèle WhatsApp" : ""}</small>
           </li>`).join("")}
       </ol>
+      ${pending ? exchangeDecision(pending) : ""}
       ${whatsAppView.configured ? `
         <form class="wa-reply" data-wa-reply="${escapeHtml(number)}" data-wa-name="${escapeHtml(name)}" data-wa-line="${escapeHtml(lineId)}">
           <textarea rows="2" placeholder="Votre réponse…" required aria-label="Réponse à ${escapeHtml(name || `+${number}`)}"></textarea>
@@ -6963,8 +7053,15 @@ function renderOrders(orders) {
 
   ordersList.querySelectorAll("[data-order]").forEach((article) => {
     article.querySelectorAll("details[data-panel]").forEach((panel) => {
+      const exchanges = () => loadExchanges(panel.querySelector("[data-order-exchanges]"), `dossiers=${encodeURIComponent(panel.querySelector("[data-order-exchanges]")?.dataset.orderExchanges ?? "")}`, "Aucun message WhatsApp ne nomme cette commande ni ses documents.");
+      if (panel.open && panel.dataset.panel === "whatsapp") {
+        exchanges();
+      }
       panel.addEventListener("toggle", () => {
         const key = `${article.dataset.order}:${panel.dataset.panel}`;
+        if (panel.open && panel.dataset.panel === "whatsapp") {
+          exchanges();
+        }
         if (panel.open) {
           workshopView.open.add(key);
         } else {
@@ -7161,6 +7258,7 @@ function orderCard(order) {
         ${qualityControlPanel(order)}
         ${clientAccess(order)}
         ${deliveryReserves(order)}
+        ${seesWhatsApp() ? orderPanel(order, "whatsapp", `${icon("chat")}<span>Échanges WhatsApp</span><small>les messages qui nomment cette commande ou ses documents</small>`, `<div data-order-exchanges="${escapeHtml(orderDossiers(order))}"><p class="muted">Chargement…</p></div>`) : ""}
         ${order.journal.length > 0 ? orderPanel(order, "journal", `${icon("history")}<span>Journal</span><small>${order.journal.length} entrée${order.journal.length > 1 ? "s" : ""}</small>`, `
           <ul class="order-journal">${[...order.journal].reverse().map((entry) => `<li><small>${escapeHtml(formatIsoDay(entry.at.slice(0, 10)))} ${escapeHtml(entry.at.slice(11, 16))}</small> ${escapeHtml(entry.text)}</li>`).join("")}</ul>
         `) : ""}
@@ -7189,6 +7287,18 @@ function routeStep(step, index, isCurrent) {
 
 // A section of an order card that opens on demand and stays open across
 // refreshes.
+// The documents of an order, as the links name them: « purchase_order:165,quote:172 ».
+function orderDossiers(order) {
+  return [
+    `purchase_order:${order.number}`,
+    order.quoteNumber ? `quote:${order.quoteNumber}` : "",
+    ...(order.deliveryNotes ?? []).map((number) => `delivery_note:${number}`),
+    ...(order.invoices ?? []).map((number) => `invoice:${number}`),
+    ...(order.creditNotes ?? []).map((number) => `credit_note:${number}`),
+    ...(order.receipts ?? []).map((number) => `payment_receipt:${number}`)
+  ].filter(Boolean).join(",");
+}
+
 function orderPanel(order, id, summary, content) {
   const open = workshopView.open.has(`${order.number}:${id}`);
   return `

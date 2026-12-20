@@ -73,6 +73,7 @@ import { CapacityError, stepLabels as capacityStepLabels, capacityFacts, createM
 import { orderMargins } from "../agent/business-analysis.js";
 import { SPECIALISTS, SPECIALIST_IDS } from "../agent/agent-team.js";
 import { createMemoryWhatsAppInbox } from "../agent/whatsapp-inbox.js";
+import { DOSSIER_LABELS, LINK_STATUSES, WhatsAppDossierError, createWhatsAppDossiers, withDossiers } from "../agent/whatsapp-dossiers.js";
 import { createMemoryConversationStore } from "../agent/conversation-store.js";
 import { retryingFetch } from "../integrations/retry.js";
 import { purgeConversations } from "../agent/retention.js";
@@ -86,7 +87,7 @@ import { createWhatsAppGateway } from "../agent/whatsapp-gateway.js";
 import { MessageDraftError, createMemoryMessageDraftBook, createMessageDrafts } from "../agent/message-drafts.js";
 import { LINE_STATUSES, WhatsAppLineError, createMemoryWhatsAppLineBook, createWhatsAppLines } from "../agent/whatsapp-lines.js";
 import { createMemoryValidationLaterBook, createValidationLater, postponeDate } from "../agent/validation-later.js";
-import { WHATSAPP_MESSAGE_TOOL, whatsAppLink } from "../agent/whatsapp.js";
+import { WHATSAPP_MESSAGE_TOOL, normalizeWhatsAppNumber, whatsAppLink } from "../agent/whatsapp.js";
 import { FOLLOW_UP_CHANNELS, SALE_CHANNELS, SalesBookError, createMemoryFollowUpBook, dueReminders, isoDay, quotePipeline, salesReport } from "../agent/sales-book.js";
 import { createCatalogueLoader } from "../agent/catalogue.js";
 import { REPORT_AXES, commercialReport } from "../agent/commercial-report.js";
@@ -275,6 +276,8 @@ export function buildApi({
   whatsAppLineBook = null,
   // The hypotheses of the pilot's measure (data/mesure-pilote.json).
   pilotMeasureBook = null,
+  // Which file each WhatsApp exchange belongs to (data/whatsapp-dossiers.json).
+  whatsAppDossierBook = null,
   // The tasks' proofs: photos and documents (data/preuves for the server).
   taskProofStore = null,
   // The day each validation of the repository put off comes back
@@ -1113,7 +1116,32 @@ export function buildApi({
   // The workshop book read anywhere is where anomalies are found. An agent
   // given by a test may not know them: the book is then synced directly.
   const whatsAppSettings = whatsAppConfig ?? loadWhatsAppCloudConfig();
-  const whatsAppInbox = whatsAppStore ?? createMemoryWhatsAppInbox({ clock });
+  // Every line the inbox keeps is linked to the document it is about
+  // (whatsapp-dossiers.js): the documents issued, the workshop's orders and
+  // the client sheet of the number tell how sure the link is.
+  const whatsAppDossiers = createWhatsAppDossiers({
+    ...(whatsAppDossierBook ? { book: whatsAppDossierBook } : {}),
+    clock,
+    issued: () => hkidsDocuments.listIssued(),
+    orders: async () => (await workshop.book()) ?? [],
+    clientOf: async (number) => (await clients.list()).find((sheet) => sheet.phone === number) ?? null
+  });
+  const whatsAppInbox = withDossiers(whatsAppStore ?? createMemoryWhatsAppInbox({ clock }), whatsAppDossiers, { log: (error) => app.log.error(error) });
+  // Who a number is, read again each time: a client sheet, a supplier of the
+  // register, or nobody the books know.
+  const whatsAppContacts = async (numbers) => {
+    const wanted = [...new Set(numbers)];
+    const sheets = await clients.list();
+    const suppliers = ((await admin.state())?.suppliers ?? []).filter((supplier) => !supplier.removed && supplier.phone);
+    return Object.fromEntries(wanted.map((number) => {
+      const sheet = sheets.find((entry) => entry.phone === number);
+      if (sheet) {
+        return [number, { kind: "client", reference: `C-${String(sheet.number).padStart(3, "0")}`, name: sheet.name }];
+      }
+      const supplier = suppliers.find((entry) => normalizeWhatsAppNumber(entry.phone) === number);
+      return [number, supplier ? { kind: "fournisseur", reference: null, name: supplier.name } : null];
+    }).filter(([, contact]) => contact));
+  };
   const emailSettings = emailSettingsFromEnv(process.env, { companyEmail: COMPANY.email ?? "", companyName: COMPANY.name });
   const mailer = emailMailer ?? createSmtpMailer(emailSettings, { clock });
   const emails = emailOutbox ?? createMemoryEmailOutbox({ clock });
@@ -4910,8 +4938,50 @@ export function buildApi({
       lines: await whatsAppLines.list(),
       lineStatuses: LINE_STATUSES,
       template: whatsAppSettings.template?.name ?? null,
-      messages: await whatsAppInbox.messages({ limit: 200 })
+      ...(await (async () => {
+        const messages = await whatsAppInbox.messages({ limit: 200 });
+        return { messages, links: await whatsAppDossiers.of(messages.map((message) => message.id)), contacts: await whatsAppContacts(messages.map((message) => message.number)) };
+      })())
     }));
+
+    // --- Which file each exchange belongs to (whatsapp-dossiers.js) ---------
+    // Read by those who open the company's WhatsApp, as its conversations:
+    // a client's sheet, an order, or what waits to be confirmed.
+    app.get("/api/whatsapp/links", readRouteOptions(), async (request, reply) => {
+      const query = request.query ?? {};
+      let numbers = null;
+      if (typeof query.client === "string" && query.client) {
+        const sheet = await clients.get(query.client).catch(() => null);
+        if (!sheet) {
+          return reply.code(404).send({ error: "Fiche client introuvable." });
+        }
+        numbers = sheet.phone ? [sheet.phone] : [];
+      }
+      const dossiers = typeof query.dossiers === "string" && query.dossiers
+        ? query.dossiers.split(",").slice(0, 20).map((pair) => pair.split(":")).filter(([type, number]) => DOSSIER_LABELS[type] && /^\d{1,6}$/.test(number ?? "")).map(([type, number]) => ({ type, number: String(Number(number)) }))
+        : null;
+      const links = await whatsAppDossiers.list({ numbers, dossiers, status: LINK_STATUSES[query.status] ? query.status : null, limit: Number(query.limit) || 100 });
+      return { links, contacts: await whatsAppContacts(links.map((link) => link.number)), statuses: LINK_STATUSES };
+    });
+    app.post("/api/whatsapp/links/:id", writeRouteOptions(), async (request, reply) => {
+      const action = String(request.body?.action ?? "");
+      try {
+        const result = await whatsAppDossiers.decide(request.params.id, { action, dossier: request.body?.dossier ?? null, by: request.principal.name ?? request.principal.userId ?? "direction" });
+        await auditSecurityEvent(repository, {
+          type: "whatsapp_link_changed",
+          actorUserId: request.principal.userId ?? null,
+          resourceType: "whatsapp_message",
+          resourceId: request.params.id,
+          metadata: { action, phone: result.link.number, before: result.before?.label ?? null, after: result.link.status === "detache" ? null : result.link.dossier?.label ?? null, messages: result.changed }
+        });
+        return { link: result.link, changed: result.changed };
+      } catch (error) {
+        if (error instanceof WhatsAppDossierError) {
+          return reply.code(error.code === "WHATSAPP_LINK_NOT_FOUND" ? 404 : 400).send({ error: error.message, details: { code: error.code } });
+        }
+        return sendDomainError(reply, "Rattachement : l'opération a échoué.", error);
+      }
+    });
 
     // --- The company's WhatsApp numbers (whatsapp-lines.js) -----------------
     // Added, suspended, taken back, disconnected, reconnected or made the main

@@ -82,6 +82,7 @@ export const AUDIT_EVENT_TYPES = Object.freeze([
   // One of the company's numbers added, suspended, taken back, disconnected
   // or made the main one (whatsapp-lines.js).
   "whatsapp_line_changed",
+  "whatsapp_link_changed",
   // The journal itself taken out (GET /api/audit/export).
   "audit_exported",
   // The direction set or confirmed the hypotheses of the pilot's measure.
@@ -129,6 +130,7 @@ export const AUDIT_EVENT_LABELS = Object.freeze({
   message_refused: "Message refusé",
   voice_instruction_confirmed: "Vocal de la direction confirmé",
   whatsapp_line_changed: "Numéro WhatsApp modifié",
+  whatsapp_link_changed: "Échange WhatsApp rattaché",
   audit_exported: "Journal exporté",
   pilot_settings_changed: "Hypothèses de la mesure du pilote modifiées",
   request_created: "Demande reçue",

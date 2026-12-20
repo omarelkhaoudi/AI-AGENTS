@@ -5281,6 +5281,31 @@
     @apply mt-1 block text-[11px] text-muted;
   }
 
+  /* An exchange whose document is to confirm: the reason, and the decision. */
+  .wa-link {
+    @apply grid gap-2 rounded-2xl border border-warn/40 bg-warn-soft px-3 py-2.5 text-[13px];
+  }
+
+  .wa-link p {
+    @apply flex items-start gap-2 text-ink;
+  }
+
+  .wa-link p svg {
+    @apply mt-0.5 size-4 shrink-0 text-warn;
+  }
+
+  .wa-link-actions {
+    @apply flex flex-wrap items-center gap-x-3 gap-y-2;
+  }
+
+  .wa-link-change {
+    @apply flex items-center gap-1;
+  }
+
+  .wa-link-change input {
+    @apply w-40 py-1 text-[13px];
+  }
+
   .wa-reply {
     @apply flex items-end gap-2;
   }

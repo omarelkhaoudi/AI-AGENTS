@@ -55,10 +55,18 @@ export function createFileMessageDraftBook({ path = DEFAULT_MESSAGE_DRAFTS_PATH 
 // onDecided(draft, { line }) is told each message decided — sent (with the
 // inbox line WhatsApp gave), opened, or refused — so a task given by the
 // message follows it.
-export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clock = () => new Date(), onDecided = null } = {}) {
+// onJournal(draft, { event, permission, error, line, actor }): each message
+// sent, opened, failed or refused, for the audit journal (CDC section 11).
+export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clock = () => new Date(), onDecided = null, onJournal = null } = {}) {
   const decided = async (draft, details = {}) => {
     if (onDecided) {
       await Promise.resolve(onDecided(draft, details)).catch(() => {});
+    }
+    return draft;
+  };
+  const journal = async (draft, details) => {
+    if (onJournal) {
+      await Promise.resolve(onJournal(draft, details)).catch(() => {});
     }
     return draft;
   };
@@ -185,8 +193,8 @@ export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clo
     },
 
     // « Refuser »: it never leaves.
-    async refuse(number, { reason = "", by = "direction" } = {}) {
-      return decided(await book.change((state) => {
+    async refuse(number, { reason = "", by = "direction", actor = null } = {}) {
+      const refused = await book.change((state) => {
         const draft = find(state, number);
         waiting(draft);
         draft.status = "refuse";
@@ -195,7 +203,9 @@ export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clo
         draft.settledBy = by;
         trace(draft, "refuse", by, draft.reason);
         return shown(draft);
-      }));
+      });
+      await journal(refused, { event: "refuse", actor });
+      return decided(refused);
     },
 
     // « Reporter »: out of the list until the day given, then back in it.
@@ -233,15 +243,24 @@ export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clo
 
     // After the send: « envoye » (the company's number), « ouvert » (opened in
     // WhatsApp on the person's phone), or back to wait when it failed.
-    async settle(number, { status, by = "direction", via = "", error = "", line = null } = {}) {
+    // permission: what allowed the person to send it (the journal says it);
+    // unsure: the connection cut on the way, the message may have left.
+    async settle(number, { status, by = "direction", via = "", error = "", line = null, permission = "", unsure = false, actor = null } = {}) {
       const settled = await book.change((state) => {
         const draft = find(state, number);
         if (status === "echec") {
           draft.status = "a_valider";
           draft.lastError = String(error ?? "").slice(0, 300);
+          if (unsure) {
+            draft.unsure = true;
+          } else {
+            delete draft.unsure;
+          }
           trace(draft, "echec", by, draft.lastError);
           return shown(draft);
         }
+        delete draft.unsure;
+        draft.permission = String(permission ?? "").slice(0, 300);
         if (line?.metaId) {
           draft.messageId = line.metaId;
         }
@@ -253,6 +272,7 @@ export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clo
         trace(draft, draft.status === "ouvert" ? "ouvert" : "envoye", by, via);
         return shown(draft);
       });
+      await journal(settled, { event: status === "echec" ? "echec" : settled.status, permission, error, line, actor, by });
       return status === "echec" ? settled : decided(settled, { line });
     }
   });

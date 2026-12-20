@@ -2762,7 +2762,32 @@ auditFilter.addEventListener("submit", (event) => {
   refreshAudit();
 });
 
-async function refreshAudit() {
+// The same filters, taken out as a CSV file (one line per action, each with
+// its fingerprint chained to the one before).
+document.querySelector("#audit-export").addEventListener("click", async () => {
+  try {
+    const response = await fetch(`/api/audit/export?${auditQueryOf()}`, { headers: await authHeaders() });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error ?? "Le journal n'a pas pu être exporté.");
+    }
+    const name = /filename="([^"]+)"/.exec(response.headers.get("content-disposition") ?? "")?.[1] ?? "journal.csv";
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    showToast("Journal exporté : l'export est lui-même inscrit au journal.");
+    await refreshAudit();
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+});
+
+function auditQueryOf() {
   const filter = new FormData(auditFilter);
   const query = new URLSearchParams();
   for (const name of ["type", "from", "to"]) {
@@ -2773,7 +2798,32 @@ async function refreshAudit() {
   if (filter.get("all")) {
     query.set("all", "1");
   }
-  const response = await fetch(`/api/audit?${query}`, { headers: await authHeaders() }).catch(() => null);
+  return query;
+}
+
+// A message's line in the journal: what was asked, prepared, sent, by whose
+// leave and with what result, in words.
+const AUDIT_RESULTS = Object.freeze({ envoye: "envoyé", ouvert: "ouvert dans WhatsApp du téléphone", echec: "non parti", incertain: "incertain, peut-être parti", refuse: "refusé" });
+function auditMessageDetail(metadata) {
+  const parts = [
+    metadata.recipient || metadata.phone ? `Pour ${[metadata.recipient, metadata.phone ? `+${metadata.phone}` : ""].filter(Boolean).join(" ")}` : "",
+    metadata.instruction ? `${metadata.voice ? "Vocal validé" : "Instruction"} : « ${metadata.instruction.replace(/^\(Message vocal\)\s*/, "")} »` : "",
+    metadata.heard ? `Transcription validée : « ${metadata.heard} »` : "",
+    metadata.edited && metadata.prepared ? `Préparé : « ${metadata.prepared} »` : "",
+    metadata.sent ? `${metadata.edited ? "Envoyé après modification" : "Message"} : « ${metadata.sent} »` : "",
+    !metadata.sent && metadata.prepared ? `Préparé : « ${metadata.prepared} »` : "",
+    metadata.permission ? `Autorisation : ${metadata.permission}` : "",
+    metadata.validator ? `Validé par ${metadata.validator}` : "",
+    metadata.result ? `Résultat : ${AUDIT_RESULTS[metadata.result] ?? metadata.result}` : "",
+    metadata.error ? `Erreur : ${metadata.error}` : "",
+    metadata.reason ? `Motif : ${metadata.reason}` : ""
+  ];
+  return parts.filter(Boolean).join(" · ");
+}
+const AUDIT_MESSAGE_TYPES = new Set(["message_sent", "message_send_failed", "message_refused", "voice_instruction_confirmed"]);
+
+async function refreshAudit() {
+  const response = await fetch(`/api/audit?${auditQueryOf()}`, { headers: await authHeaders() }).catch(() => null);
   // Whoever is not the direction has no journal to read: the panel stays hidden.
   if (!response || response.status === 403) {
     auditSection.hidden = true;
@@ -2793,8 +2843,8 @@ async function refreshAudit() {
   const details = (metadata) => Object.entries(metadata).filter(([, value]) => ["string", "number", "boolean"].includes(typeof value)).map(([key, value]) => `${key} : ${value}`).join(" · ");
   auditPanel.innerHTML = payload.events.length === 0
     ? `<p class="muted">Aucune action pour ce filtre.</p>`
-    : `<div class="answer-table"><table><thead><tr><th>Quand</th><th>Action</th><th>Qui</th><th>Sur quoi</th><th>Détail</th></tr></thead><tbody>${payload.events.map((event) => `<tr><td>${escapeHtml(when(event.at))}</td><td>${escapeHtml(event.label)}</td><td>${escapeHtml(event.actor ?? event.agent ?? "—")}</td><td>${escapeHtml(event.resource ?? "—")}</td><td>${escapeHtml(details(event.metadata))}</td></tr>`).join("")}</tbody></table></div>
-      <p class="muted">${payload.events.length} action(s) affichée(s) sur ${payload.total}. L'export des données de l'entreprise contient le journal entier.</p>`;
+    : `<div class="answer-table"><table><thead><tr><th>Quand</th><th>Action</th><th>Qui</th><th>Sur quoi</th><th>Détail</th></tr></thead><tbody>${payload.events.map((event) => `<tr><td>${escapeHtml(when(event.at))}</td><td>${escapeHtml(event.label)}</td><td>${escapeHtml(event.actor ?? event.agent ?? "—")}</td><td>${escapeHtml(event.resource ?? "—")}</td><td>${escapeHtml(AUDIT_MESSAGE_TYPES.has(event.type) ? auditMessageDetail(event.metadata) : details(event.metadata))}</td></tr>`).join("")}</tbody></table></div>
+      <p class="muted">${payload.events.length} action(s) affichée(s) sur ${payload.total}. « Exporter » donne ces actions en fichier, avec les mêmes filtres ; l'export des données de l'entreprise contient le journal entier.</p>`;
 }
 
 // --- Kit de marque (company/brand-kit.js) --------------------------------------
@@ -8473,7 +8523,7 @@ function draftCard(draft) {
         </form>` : `
         <p class="draft-label">Message exact</p>
         <blockquote class="draft-text">${escapeHtml(draft.message)}</blockquote>`}
-      ${draft.lastError ? `<p class="draft-error">Dernier essai non parti : ${escapeHtml(draft.lastError)}</p>` : ""}
+      ${draft.lastError ? `<p class="draft-error">${draft.unsure ? "Dernier essai incertain, le message est peut-être parti" : "Dernier essai non parti"} : ${escapeHtml(draft.lastError)}</p>` : ""}
       ${editing ? "" : `
         <div class="approval-actions">
           <button type="button" data-draft-send="${draft.number}" ${draft.phone ? "" : "disabled"}>${icon("check")}Valider${later ? " maintenant" : ""}</button>

@@ -322,6 +322,9 @@ test("a voice note from the direction is transcribed and said back, and the Dire
   const listed = JSON.parse((await inject({ method: "GET", url: "/api/whatsapp" })).body);
   const received = listed.messages.find((message) => message.direction === "in" && message.type === "audio");
   assert.deepEqual([received.type, received.transcribed, received.text], ["audio", true, "J'ai payé 500 DH de transport pour la livraison de Guéliz"]);
+  // The journal keeps the transcription as the direction validated it.
+  const journal = JSON.parse((await inject({ method: "GET", url: "/api/audit?type=voice_instruction_confirmed" })).body);
+  assert.deepEqual(journal.events.map((event) => [event.label, event.metadata.heard]), [["Vocal de la direction confirmé", "J'ai payé 500 DH de transport pour la livraison de Guéliz"]]);
 });
 
 test("a photo or a document from the direction reaches the Director as if joined in the cockpit", async (t) => {

@@ -69,7 +69,21 @@ export const AUDIT_EVENT_TYPES = Object.freeze([
   // The direction added an AI pack, invoiced with the next subscription.
   "ai_pack_added",
   // A message left the company's e-mail address (POST /api/email/send).
-  "email_sent"
+  "email_sent",
+  // WhatsApp (CDC section 11): a message of the validation centre or written
+  // in the cockpit sent, failed or refused — the instruction and its
+  // validated transcription, the message prepared and the one sent, the
+  // person it goes to, the permission used, who validated, the result.
+  "message_sent",
+  "message_send_failed",
+  "message_refused",
+  // A voice note of the direction, said back and confirmed by « oui ».
+  "voice_instruction_confirmed",
+  // One of the company's numbers added, suspended, taken back, disconnected
+  // or made the main one (whatsapp-lines.js).
+  "whatsapp_line_changed",
+  // The journal itself taken out (GET /api/audit/export).
+  "audit_exported"
 ]);
 
 // The same, as the direction reads them in the cockpit's journal.
@@ -108,6 +122,12 @@ export const AUDIT_EVENT_LABELS = Object.freeze({
   portal_access_reopened: "Accès rouvert depuis le portail",
   ai_pack_added: "Pack IA ajouté",
   email_sent: "E-mail envoyé",
+  message_sent: "Message envoyé",
+  message_send_failed: "Message non parti",
+  message_refused: "Message refusé",
+  voice_instruction_confirmed: "Vocal de la direction confirmé",
+  whatsapp_line_changed: "Numéro WhatsApp modifié",
+  audit_exported: "Journal exporté",
   request_created: "Demande reçue",
   request_duplicate_skipped: "Demande en double écartée",
   plan_created: "Plan créé",

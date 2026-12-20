@@ -186,7 +186,7 @@ function firstName(name) {
 // gets nothing.
 // clients: the clients' sheets (client-book.js); an unknown number that writes
 // gets its prospect sheet.
-export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, workshop = null, recordFollowUp = null, tasks = null, transcriber = null, documents = null, secondFactor = null, identity = null, clients = null, lines = null, suspended = false, halted = async () => false, messageDrafts = null, draftCheck = null, clock = () => new Date(), log = () => {} }) {
+export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, workshop = null, recordFollowUp = null, tasks = null, transcriber = null, documents = null, secondFactor = null, identity = null, clients = null, lines = null, audit = null, suspended = false, halted = async () => false, messageDrafts = null, draftCheck = null, clock = () => new Date(), log = () => {} }) {
   const wrongCodes = new Map();
   // One number's messages are handled in the order they came.
   const lanes = new Map();
@@ -494,12 +494,12 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
         try {
           const line = await send({ to: draft.phone, text: draft.text, name: draft.recipient, by: "direction (WhatsApp)", kind: draft.messageKind ?? "autre" });
           if (tracked) {
-            await messageDrafts.settle(draft.draftNumber, { status: "envoye", by: "direction (WhatsApp)", via: "validé sur WhatsApp", line }).catch(log);
+            await messageDrafts.settle(draft.draftNumber, { status: "envoye", by: "direction (WhatsApp)", via: "validé sur WhatsApp", line, permission: word.code ? "Numéro de la direction sur WhatsApp, code de l'application vérifié" : "Numéro de la direction sur WhatsApp" }).catch(log);
           }
           lines.push(`Message envoyé à ${draft.recipient}.`);
         } catch (error) {
           if (tracked) {
-            await messageDrafts.settle(draft.draftNumber, { status: "echec", by: "direction (WhatsApp)", error: error.message }).catch(log);
+            await messageDrafts.settle(draft.draftNumber, { status: "echec", by: "direction (WhatsApp)", error: error.message, unsure: error?.code === "WHATSAPP_SEND_UNSURE", permission: word.code ? "Numéro de la direction sur WhatsApp, code de l'application vérifié" : "Numéro de la direction sur WhatsApp" }).catch(log);
           }
           log(error);
           lines.push(`Message pour ${draft.recipient} non envoyé${error instanceof WhatsAppCloudError ? ` : ${error.message}` : "."}`);
@@ -620,6 +620,8 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     }
     const said = withoutCode(message.text);
     if (YES.test(said)) {
+      // The journal keeps the transcription as the direction validated it.
+      await Promise.resolve(audit?.({ type: "voice_instruction_confirmed", from: message.from, heard: waiting.text, at: waiting.at })).catch(log);
       const code = actionCode(message.text);
       await fromDirection({ ...message, text: code ? `${waiting.text} code ${code}` : waiting.text }, { voice: true });
       return true;

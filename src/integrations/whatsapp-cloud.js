@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { normalizeWhatsAppNumber } from "../agent/whatsapp.js";
+import { neverSent } from "./retry.js";
 
 // The official WhatsApp Business Platform (Meta's Cloud API), as the CDC asks
 // for phase 1. Two directions:
@@ -112,11 +113,11 @@ export function createWhatsAppCloudClient({ config, fetchImpl = globalThis.fetch
           })
         });
       } catch (error) {
-        throw new WhatsAppCloudError("WhatsApp est injoignable : vérifiez la connexion internet.", "WHATSAPP_UNREACHABLE", { cause: error.message });
+        throw cutDuringSend(error);
       }
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw metaError(payload?.error, response.status);
+        throw sendRefusal(payload?.error, response.status);
       }
       return Object.freeze({ id: payload?.messages?.[0]?.id ?? null, to: number });
     },
@@ -150,11 +151,11 @@ export function createWhatsAppCloudClient({ config, fetchImpl = globalThis.fetch
           })
         });
       } catch (error) {
-        throw new WhatsAppCloudError("WhatsApp est injoignable : vérifiez la connexion internet.", "WHATSAPP_UNREACHABLE", { cause: error.message });
+        throw cutDuringSend(error);
       }
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const refused = metaError(payload?.error, response.status);
+        const refused = sendRefusal(payload?.error, response.status);
         throw refused.code === "WHATSAPP_SEND_FAILED"
           ? new WhatsAppCloudError(`Le modèle « ${config.template.name} » a été refusé par WhatsApp (non approuvé, ou variables différentes de {{1}} et {{2}})${payload?.error?.message ? ` : ${payload.error.message}` : ""}.`, "WHATSAPP_TEMPLATE_REFUSED", refused.details)
           : refused;
@@ -178,6 +179,8 @@ export function createWhatsAppCloudClient({ config, fetchImpl = globalThis.fetch
       const name = String(filename ?? "document").replace(/[\\/]/g, "_").slice(-200) || "document";
       const authorization = { authorization: `Bearer ${config.accessToken}` };
       const base = `${GRAPH}/${config.apiVersion}/${encodeURIComponent(from || config.phoneNumberId)}`;
+      // Sending the file twice to Meta's media is harmless; the message is not.
+      let posting = false;
       try {
         const form = new FormData();
         form.append("messaging_product", "whatsapp");
@@ -188,6 +191,7 @@ export function createWhatsAppCloudClient({ config, fetchImpl = globalThis.fetch
         if (!uploaded.ok || typeof media?.id !== "string") {
           throw metaError(media?.error, uploaded.status);
         }
+        posting = true;
         const response = await fetchImpl(`${base}/messages`, {
           method: "POST",
           headers: { ...authorization, "content-type": "application/json" },
@@ -201,12 +205,15 @@ export function createWhatsAppCloudClient({ config, fetchImpl = globalThis.fetch
         });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) {
-          throw metaError(payload?.error, response.status);
+          throw sendRefusal(payload?.error, response.status);
         }
         return Object.freeze({ id: payload?.messages?.[0]?.id ?? null, to: number, mediaId: media.id });
       } catch (error) {
         if (error instanceof WhatsAppCloudError) {
           throw error;
+        }
+        if (posting) {
+          throw cutDuringSend(error);
         }
         throw new WhatsAppCloudError("WhatsApp est injoignable : vérifiez la connexion internet.", "WHATSAPP_UNREACHABLE", { cause: error.message });
       }
@@ -360,6 +367,22 @@ function mediaOf(message) {
     filename: typeof media.filename === "string" ? media.filename : "",
     voice: media.voice === true
   });
+}
+
+// The connection cut while a message was being sent. Never opened: nothing
+// left. Cut on the way: it may have left, so it is not sent again on its own;
+// the person looks at the conversation first (CDC « échecs sans doublon »).
+function cutDuringSend(error) {
+  return neverSent(error)
+    ? new WhatsAppCloudError("WhatsApp est injoignable : vérifiez la connexion internet.", "WHATSAPP_UNREACHABLE", { cause: error.message })
+    : new WhatsAppCloudError("La connexion a coupé pendant l'envoi : le message est peut-être parti. Regardez la conversation sur WhatsApp avant de le renvoyer.", "WHATSAPP_SEND_UNSURE", { cause: error.message });
+}
+
+// Meta's gateway answered 502 or 504: the message may have gone through.
+function sendRefusal(error, status) {
+  return [502, 504].includes(status) && !error?.code
+    ? new WhatsAppCloudError("WhatsApp n'a pas confirmé l'envoi : le message est peut-être parti. Regardez la conversation sur WhatsApp avant de le renvoyer.", "WHATSAPP_SEND_UNSURE", { status })
+    : metaError(error, status);
 }
 
 function metaError(error, status) {

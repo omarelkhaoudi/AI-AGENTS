@@ -1124,7 +1124,52 @@ export function buildApi({
   // the rights are read again: its number, and its agent, still in the team
   // and still allowed to prepare messages. The person's own right to send is
   // the route's, read at that moment too.
-  const messageDrafts = createMessageDrafts({ book: messageDraftBook ?? createMemoryMessageDraftBook(), clock, onDecided: taskOfDraft });
+  // Each message sent, failed or refused enters the audit journal with what
+  // the spec asks (CDC section 11). The key « permission »: a key naming an
+  // authorization is masked by the journal (observability/logger.js).
+  const draftJournal = async (draft, { event, permission = "", error = "", line = null, actor = null, by = null }) => {
+    const type = event === "echec" ? "message_send_failed" : event === "refuse" ? "message_refused" : "message_sent";
+    const instruction = draft.objective || "";
+    await auditSecurityEvent(repository, {
+      type,
+      actorUserId: actor,
+      resourceType: "message",
+      resourceId: String(draft.number),
+      metadata: {
+        agent: draft.agent,
+        recipient: draft.recipient,
+        phone: draft.phone,
+        kind: draft.kind,
+        origin: draft.origin,
+        task: draft.task ?? null,
+        instruction: instruction || null,
+        voice: instruction.startsWith("(Message vocal)"),
+        prepared: draft.original ?? draft.message,
+        sent: event === "refuse" ? null : draft.message,
+        edited: draft.edited === true,
+        changes: (draft.history ?? []).filter((step) => step.action === "modifie").map((step) => `${step.by} : ${step.detail ?? ""}`),
+        validator: by ?? draft.settledBy ?? null,
+        permission: permission || null,
+        result: event === "echec" ? (draft.unsure ? "incertain" : "echec") : event,
+        via: draft.via ?? null,
+        metaId: line?.metaId ?? draft.messageId ?? null,
+        line: line?.line ?? null,
+        error: error || null,
+        reason: event === "refuse" ? draft.reason ?? null : null
+      }
+    });
+  };
+  const messageDrafts = createMessageDrafts({ book: messageDraftBook ?? createMemoryMessageDraftBook(), clock, onDecided: taskOfDraft, onJournal: draftJournal });
+  // What allowed a person of the cockpit to send: their role and its right,
+  // or the owner's exception that gave it, or an account of the cockpit.
+  const permissionOf = async (principal, module = "clients", action = "envoyer") => {
+    const allowed = await rightsOfPrincipal(principal);
+    if (!allowed) {
+      return `Compte du cockpit (${principal?.role ?? "direction"})`;
+    }
+    const given = (allowed.exception?.grant?.modules?.[module] ?? []).includes(action);
+    return `${COMPANY_ROLE_LABELS[allowed.role] ?? allowed.role} : ${RIGHT_MODULES[module] ?? module}, ${action}${given ? ` — par une exception du propriétaire${allowed.exception.until ? ` jusqu'au ${allowed.exception.until}` : ""}` : ""}`;
+  };
   const validationLater = createValidationLater({ book: validationLaterBook ?? createMemoryValidationLaterBook(), clock });
   const draftRefused = async (draft) => {
     if (!draft.phone) {
@@ -1142,10 +1187,11 @@ export function buildApi({
     return null;
   };
   const whatsAppLines = createWhatsAppLines({ book: whatsAppLineBook ?? createMemoryWhatsAppLineBook(), primaryId: whatsAppSettings.phoneNumberId, clock });
-  const whatsAppClient = createWhatsAppCloudClient({ config: whatsAppSettings, fetchImpl: whatsAppFetch ?? retryingFetch(globalThis.fetch, { onRetry: (error, attempt) => app.log.warn({ attempt, cause: error.message }, "WhatsApp: nouvelle tentative") }) });
+  const whatsAppClient = createWhatsAppCloudClient({ config: whatsAppSettings, fetchImpl: whatsAppFetch ?? retryingFetch(globalThis.fetch, { once: (url, options) => options?.method === "POST" && /\/messages$/.test(String(url)), onRetry: (error, attempt) => app.log.warn({ attempt, cause: error.message }, "WhatsApp: nouvelle tentative") }) });
   const whatsApp = createWhatsAppGateway({
     config: whatsAppSettings,
     lines: whatsAppLines,
+    audit: ({ type, from, heard, at }) => auditSecurityEvent(repository, { type, resourceType: "whatsapp", resourceId: from, metadata: { heard, saidAt: at } }),
     suspended,
     halted: () => stoppedNow(),
     // Meta failing for a moment is tried again (retry.js); a test's own
@@ -3940,22 +3986,26 @@ export function buildApi({
     // --- The audit journal, read by the direction ----------------------------
     // Newest first. By default what matters to a person (who came in, what
     // was refused, decided, exported); « all=1 » adds the steps of the agents.
-    app.get("/api/audit", readRouteOptions(), async (request, reply) => {
+    // The journal as the direction filters it: by type, author, days, and
+    // « all=1 » for the steps of the agents. Null when the query is wrong.
+    const auditQuery = async (request, reply) => {
       if (!seesConfidential(request)) {
         await auditSecurityEvent(repository, { type: "authorization_denied", actorUserId: request.principal.userId, resourceType: "audit", resourceId: "journal", metadata: { method: request.method } });
-        return reply.code(403).send({ error: "Réservé à la direction : le journal des actions." });
+        reply.code(403).send({ error: "Réservé à la direction : le journal des actions." });
+        return null;
       }
       const query = request.query ?? {};
       const said = (name) => (typeof query[name] === "string" ? query[name].trim() : "");
       const type = said("type");
       if (type && !AUDIT_EVENT_TYPES.includes(type)) {
-        return reply.code(400).send({ error: `Type d'événement inconnu : ${type}.` });
+        reply.code(400).send({ error: `Type d'événement inconnu : ${type}.` });
+        return null;
       }
-      const limit = Math.min(500, Math.max(1, Number.parseInt(said("limit"), 10) || 100));
       const from = said("from");
       const to = said("to");
       if ([from, to].some((day) => day && !/^\d{4}-\d{2}-\d{2}$/.test(day))) {
-        return reply.code(400).send({ error: "from et to s'écrivent AAAA-MM-JJ." });
+        reply.code(400).send({ error: "from et to s'écrivent AAAA-MM-JJ." });
+        return null;
       }
       const all = await Promise.resolve(repository.listAuditEvents(type ? { type } : {}));
       const at = (event) => new Date(event.createdAt).toISOString();
@@ -3964,6 +4014,16 @@ export function buildApi({
         .filter((event) => !said("actor") || event.actorUserId === said("actor"))
         .filter((event) => (!from || at(event).slice(0, 10) >= from) && (!to || at(event).slice(0, 10) <= to))
         .sort((a, b) => at(b).localeCompare(at(a)));
+      return { kept, at, said, type, from, to };
+    };
+
+    app.get("/api/audit", readRouteOptions(), async (request, reply) => {
+      const read = await auditQuery(request, reply);
+      if (!read) {
+        return reply;
+      }
+      const { kept, at, said } = read;
+      const limit = Math.min(500, Math.max(1, Number.parseInt(said("limit"), 10) || 100));
       return {
         total: kept.length,
         events: kept.slice(0, limit).map((event) => ({
@@ -3978,6 +4038,61 @@ export function buildApi({
         })),
         types: AUDIT_SENSITIVE_TYPES.map((id) => ({ id, label: AUDIT_EVENT_LABELS[id] ?? id }))
       };
+    });
+
+    // The journal taken out (CDC section 11, « export selon les droits »): the
+    // direction only, with the filters shown, as a CSV that Excel opens. The
+    // export itself enters the journal. Each line ends with a fingerprint
+    // chained to the line before (SHA-256): a line changed, removed or added
+    // in the file afterwards breaks every fingerprint after it.
+    app.get("/api/audit/export", readRouteOptions(), async (request, reply) => {
+      const read = await auditQuery(request, reply);
+      if (!read) {
+        return reply;
+      }
+      const { kept, at, from, to, type } = read;
+      const events = kept.slice(0, AUDIT_EXPORT_MAX).reverse();
+      const columns = ["Date et heure", "Événement", "Initiateur", "Agent", "Objet", "Instruction", "Message préparé", "Message envoyé", "Destinataire", "Autorisation utilisée", "Validateur", "Résultat", "Erreur", "Modifications", "Détail", "Empreinte"];
+      const cell = (value) => {
+        const text = value === null || value === undefined ? "" : String(value).replace(/\r?\n/g, " ");
+        // A cell starting like a formula is written as text (CSV injection).
+        const safe = /^[=+\-@\t]/.test(text) ? `'${text}` : text;
+        return /[";]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+      };
+      // The chain starts from the days asked, so anyone can check it again.
+      let chain = createHash("sha256").update(`journal|${from}|${to}`).digest("hex");
+      const rows = events.map((event) => {
+        const meta = event.metadata ?? {};
+        const shown = new Set(["agent", "instruction", "prepared", "sent", "recipient", "phone", "permission", "validator", "result", "error", "changes", "heard"]);
+        const detail = Object.entries(meta).filter(([key, value]) => !shown.has(key) && value !== null && value !== "" && !(Array.isArray(value) && value.length === 0)).map(([key, value]) => `${key}=${typeof value === "object" ? JSON.stringify(value) : value}`).join(" ; ");
+        const values = [
+          at(event),
+          AUDIT_EVENT_LABELS[event.type] ?? event.type,
+          event.actorUserId ?? "",
+          meta.agent ?? event.agentId ?? "",
+          event.resourceType ? `${event.resourceType}${event.resourceId ? ` ${event.resourceId}` : ""}` : "",
+          meta.instruction ?? meta.heard ?? "",
+          meta.prepared ?? "",
+          meta.sent ?? "",
+          [meta.recipient, meta.phone ? `+${meta.phone}` : ""].filter(Boolean).join(" "),
+          meta.permission ?? "",
+          meta.validator ?? "",
+          meta.result ?? "",
+          meta.error ?? "",
+          Array.isArray(meta.changes) ? meta.changes.join(" | ") : "",
+          detail
+        ].map(cell);
+        chain = createHash("sha256").update(`${chain}|${values.join(";")}`).digest("hex");
+        return [...values, chain].join(";");
+      });
+      await auditSecurityEvent(repository, { type: "audit_exported", actorUserId: request.principal.userId ?? null, resourceType: "audit", resourceId: "journal", metadata: { from: from || null, to: to || null, type: type || null, rows: rows.length, fingerprint: chain } });
+      const name = `journal-${from || "debut"}${to && to !== from ? `-au-${to}` : ""}.csv`;
+      return reply
+        .header("content-type", "text/csv; charset=utf-8")
+        .header("content-disposition", `attachment; filename="${name}"`)
+        .header("cache-control", "private, no-store")
+        .header("x-audit-fingerprint", chain)
+        .send(`\uFEFF${[columns.map(cell).join(";"), ...rows].join("\r\n")}\r\n`);
     });
     app.put("/api/company/profile", decisionRouteOptions(), async (request, reply) => {
       const by = request.principal.userId ?? "direction";
@@ -4731,14 +4846,22 @@ export function buildApi({
     });
 
     // A message validated in the cockpit leaves from the company's number.
+    // A message written and sent by a person in the cockpit: their click is
+    // the validation; the journal keeps it as one of the validation centre.
+    const writtenJournal = async (request, { type, result, metaId = null, line = null, error = null }) => {
+      const field = (name) => (typeof request.body?.[name] === "string" ? request.body[name].trim() : "");
+      await auditSecurityEvent(repository, { type, actorUserId: request.principal.userId ?? null, resourceType: "whatsapp", resourceId: field("to"), metadata: { recipient: field("recipient") || null, phone: field("to"), kind: field("kind") || "autre", origin: "cockpit (écrit par une personne)", instruction: null, prepared: null, sent: field("message"), validator: request.principal.name ?? request.principal.userId ?? null, permission: await permissionOf(request.principal, "whatsapp"), result, metaId, line, error } });
+    };
     app.post("/api/whatsapp/send", writeRouteOptions(), async (request, reply) => {
       const field = (name) => (typeof request.body?.[name] === "string" ? request.body[name] : "");
       try {
         // line: the company's number the conversation is on, when it says.
         const sent = await whatsApp.send({ to: field("to"), text: field("message"), name: field("recipient"), kind: field("kind") || "autre", by: request.principal.name ?? request.principal.userId ?? "direction", line: field("line") || null });
+        await writtenJournal(request, { type: "message_sent", result: sent?.status === "waiting" ? "en attente (fenêtre de 24 h)" : "envoye", metaId: sent?.metaId ?? null, line: sent?.line ?? null });
         return reply.code(201).send({ message: sent });
       } catch (error) {
         if (error instanceof WhatsAppCloudError) {
+          await writtenJournal(request, { type: "message_send_failed", result: error.code === "WHATSAPP_SEND_UNSURE" ? "incertain" : "echec", error: error.message });
           return reply.code(WHATSAPP_STATUS[error.code] ?? 502).send({ error: error.message, details: { code: error.code } });
         }
         return sendDomainError(reply, "WhatsApp send failed.", error);
@@ -4756,7 +4879,7 @@ export function buildApi({
 
     // « Valider »: the rights read again, taken once, then sent from the
     // company's number, or opened in WhatsApp when the number is not linked.
-    const validateDraft = async (number, { message, phone, by }) => {
+    const validateDraft = async (number, { message, phone, by, actor = null, permission = "" }) => {
       let draft = await messageDrafts.get(number);
       if (message !== undefined || phone !== undefined) {
         draft = await messageDrafts.edit(number, { message, phone }, { by });
@@ -4767,18 +4890,18 @@ export function buildApi({
       }
       const claimed = await messageDrafts.claim(number, { by });
       if (!whatsApp.configured) {
-        const opened = await messageDrafts.settle(number, { status: "ouvert", by, via: "WhatsApp du téléphone" });
+        const opened = await messageDrafts.settle(number, { status: "ouvert", by, via: "WhatsApp du téléphone", actor, permission });
         await teamFeed.log({ agent: claimed.agent, kind: "validation", text: `Message n° ${claimed.number} pour ${claimed.recipient} validé et ouvert dans WhatsApp.`, by });
         return { ok: true, draft: opened, link: whatsAppLink(claimed.phone, claimed.message) };
       }
       try {
         const sent = await whatsApp.send({ to: claimed.phone, text: claimed.message, name: claimed.recipient, kind: claimed.kind, by });
         const waiting = sent?.status === "waiting";
-        const settled = await messageDrafts.settle(number, { status: "envoye", by, via: waiting ? "part à sa réponse (fenêtre de 24 h)" : "numéro de l'entreprise", line: sent });
+        const settled = await messageDrafts.settle(number, { status: "envoye", by, via: waiting ? "part à sa réponse (fenêtre de 24 h)" : "numéro de l'entreprise", line: sent, actor, permission });
         await teamFeed.log({ agent: claimed.agent, kind: "validation", text: `Message n° ${claimed.number} pour ${claimed.recipient} validé et ${waiting ? "gardé jusqu'à sa réponse" : "envoyé"}.`, by });
         return { ok: true, draft: settled, waiting };
       } catch (error) {
-        await messageDrafts.settle(number, { status: "echec", by, error: error.message });
+        await messageDrafts.settle(number, { status: "echec", by, error: error.message, unsure: error?.code === "WHATSAPP_SEND_UNSURE", actor, permission });
         if (error instanceof WhatsAppCloudError) {
           return { ok: false, error: error.message, code: error.code, statusCode: WHATSAPP_STATUS[error.code] ?? 502 };
         }
@@ -4796,7 +4919,7 @@ export function buildApi({
           return { draft: await messageDrafts.edit(request.params.number, { message: request.body?.message, phone: request.body?.phone }, { by }) };
         }
         if (action === "refuser") {
-          const draft = await messageDrafts.refuse(request.params.number, { reason: request.body?.reason, by });
+          const draft = await messageDrafts.refuse(request.params.number, { reason: request.body?.reason, by, actor: request.principal.userId ?? null });
           await teamFeed.log({ agent: draft.agent, kind: "validation", text: `Message n° ${draft.number} pour ${draft.recipient} refusé : il ne part pas.`, by });
           return { draft };
         }
@@ -4811,7 +4934,7 @@ export function buildApi({
 
     app.post("/api/whatsapp/drafts/:number/send", writeRouteOptions(), async (request, reply) => {
       try {
-        const result = await validateDraft(request.params.number, { message: request.body?.message, phone: request.body?.phone, by: draftBy(request) });
+        const result = await validateDraft(request.params.number, { message: request.body?.message, phone: request.body?.phone, by: draftBy(request), actor: request.principal.userId ?? null, permission: await permissionOf(request.principal) });
         return result.ok
           ? reply.code(201).send({ draft: result.draft, link: result.link ?? null, waiting: result.waiting === true })
           : reply.code(result.statusCode).send({ error: result.error, details: { code: result.code } });
@@ -4831,10 +4954,11 @@ export function buildApi({
         return reply.code(503).send({ error: "La validation groupée envoie depuis le numéro WhatsApp de l'entreprise, qui n'est pas branché : validez-les un par un.", details: { code: "WHATSAPP_NOT_CONFIGURED" } });
       }
       const by = draftBy(request);
+      const permission = `${await permissionOf(request.principal)} (validation groupée)`;
       const results = [];
       for (const number of numbers) {
         try {
-          const result = await validateDraft(number, { by });
+          const result = await validateDraft(number, { by, actor: request.principal.userId ?? null, permission });
           results.push(result.ok ? { number, ok: true, waiting: result.waiting === true } : { number, ok: false, error: result.error });
         } catch (error) {
           results.push({ number, ok: false, error: error.message });
@@ -5754,7 +5878,7 @@ const PUBLIC_API_ROUTES = Object.freeze([
 // the company's whole data in a ZIP and the accounting pack, heavy to build
 // for anyone who asks, and the audit log, which is nobody's to read there.
 const DEMO_OPEN_ROUTES = new Set(["POST /api/agent/chat"]);
-const DEMO_CLOSED_ROUTES = new Set(["GET /api/company/export", "GET /api/accounting/pack", "GET /api/audit"]);
+const DEMO_CLOSED_ROUTES = new Set(["GET /api/company/export", "GET /api/accounting/pack", "GET /api/audit", "GET /api/audit/export"]);
 export const DEMO_READ_ONLY_MESSAGE = "Démonstration : cette action n'est pas enregistrée. Créez votre entreprise pour l'essayer avec vos propres données.";
 // A question, not a file: the demonstration's conversation takes text only.
 const DEMO_CHAT_BODY_LIMIT_BYTES = 16 * 1024;
@@ -5775,6 +5899,9 @@ const RECEIPT_BODY_LIMIT_BYTES = 8 * 1024 * 1024;
 const TASK_PROOF_TYPES = Object.freeze({ "image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf" });
 const TASK_PROOF_MAX_BYTES = 5 * 1024 * 1024;
 const BOOK_NOT_FOUND = new Set(["CASH_ENTRY_NOT_FOUND", "CASH_RECEIPT_NOT_FOUND", "IMPROVEMENT_ANOMALY_NOT_FOUND", "IMPROVEMENT_RULE_NOT_FOUND", "TEAM_AGENT_UNKNOWN"]);
+// The most lines one export of the journal holds (a few months of a company).
+const AUDIT_EXPORT_MAX = 20000;
+
 const WHATSAPP_STATUS = Object.freeze({
   WHATSAPP_NOT_CONFIGURED: 503,
   WHATSAPP_UNREACHABLE: 503,
@@ -5783,6 +5910,7 @@ const WHATSAPP_STATUS = Object.freeze({
   WHATSAPP_WINDOW_CLOSED: 409,
   WHATSAPP_RECIPIENT_REFUSED: 409,
   WHATSAPP_TEMPLATE_REFUSED: 409,
+  WHATSAPP_SEND_UNSURE: 502,
   WHATSAPP_LINE_SUSPENDED: 409,
   WHATSAPP_LINE_DISCONNECTED: 409,
   WHATSAPP_LINE_UNKNOWN: 404,

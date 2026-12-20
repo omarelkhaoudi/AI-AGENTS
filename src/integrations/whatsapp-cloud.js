@@ -87,7 +87,9 @@ export function createWhatsAppCloudClient({ config, fetchImpl = globalThis.fetch
   }
   return Object.freeze({
     // Sends a text and returns Meta's message id.
-    async sendText(to, body) {
+    // from: the identifier of the number it leaves from (several numbers in
+    // the same account); the number of the configuration when not given.
+    async sendText(to, body, { from = "" } = {}) {
       const number = normalizeWhatsAppNumber(to);
       if (!number) {
         throw new WhatsAppCloudError("Numéro WhatsApp illisible.", "WHATSAPP_NUMBER_INVALID");
@@ -98,7 +100,7 @@ export function createWhatsAppCloudClient({ config, fetchImpl = globalThis.fetch
       }
       let response;
       try {
-        response = await fetchImpl(`${GRAPH}/${config.apiVersion}/${encodeURIComponent(config.phoneNumberId)}/messages`, {
+        response = await fetchImpl(`${GRAPH}/${config.apiVersion}/${encodeURIComponent(from || config.phoneNumberId)}/messages`, {
           method: "POST",
           headers: { authorization: `Bearer ${config.accessToken}`, "content-type": "application/json" },
           body: JSON.stringify({
@@ -121,7 +123,7 @@ export function createWhatsAppCloudClient({ config, fetchImpl = globalThis.fetch
 
     // The template that reopens the window: its two variables filled, never
     // empty, on one line (Meta refuses a variable with a line break).
-    async sendTemplate(to, { parameters = [] } = {}) {
+    async sendTemplate(to, { parameters = [], from = "" } = {}) {
       const number = normalizeWhatsAppNumber(to);
       if (!number) {
         throw new WhatsAppCloudError("Numéro WhatsApp illisible.", "WHATSAPP_NUMBER_INVALID");
@@ -132,7 +134,7 @@ export function createWhatsAppCloudClient({ config, fetchImpl = globalThis.fetch
       const filled = parameters.map((value) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, 60) || "-");
       let response;
       try {
-        response = await fetchImpl(`${GRAPH}/${config.apiVersion}/${encodeURIComponent(config.phoneNumberId)}/messages`, {
+        response = await fetchImpl(`${GRAPH}/${config.apiVersion}/${encodeURIComponent(from || config.phoneNumberId)}/messages`, {
           method: "POST",
           headers: { authorization: `Bearer ${config.accessToken}`, "content-type": "application/json" },
           body: JSON.stringify({
@@ -162,7 +164,7 @@ export function createWhatsAppCloudClient({ config, fetchImpl = globalThis.fetch
 
     // A file sent as a document (a PDF, an Excel file, a G-code): uploaded to
     // Meta first, which gives it an id, then sent with its name and caption.
-    async sendDocument(to, { bytes, filename, mimeType = "application/pdf", caption = "" } = {}) {
+    async sendDocument(to, { bytes, filename, mimeType = "application/pdf", caption = "", from = "" } = {}) {
       const number = normalizeWhatsAppNumber(to);
       if (!number) {
         throw new WhatsAppCloudError("Numéro WhatsApp illisible.", "WHATSAPP_NUMBER_INVALID");
@@ -175,7 +177,7 @@ export function createWhatsAppCloudClient({ config, fetchImpl = globalThis.fetch
       }
       const name = String(filename ?? "document").replace(/[\\/]/g, "_").slice(-200) || "document";
       const authorization = { authorization: `Bearer ${config.accessToken}` };
-      const base = `${GRAPH}/${config.apiVersion}/${encodeURIComponent(config.phoneNumberId)}`;
+      const base = `${GRAPH}/${config.apiVersion}/${encodeURIComponent(from || config.phoneNumberId)}`;
       try {
         const form = new FormData();
         form.append("messaging_product", "whatsapp");
@@ -202,6 +204,31 @@ export function createWhatsAppCloudClient({ config, fetchImpl = globalThis.fetch
           throw metaError(payload?.error, response.status);
         }
         return Object.freeze({ id: payload?.messages?.[0]?.id ?? null, to: number, mediaId: media.id });
+      } catch (error) {
+        if (error instanceof WhatsAppCloudError) {
+          throw error;
+        }
+        throw new WhatsAppCloudError("WhatsApp est injoignable : vérifiez la connexion internet.", "WHATSAPP_UNREACHABLE", { cause: error.message });
+      }
+    },
+
+    // What Meta says of one of the company's numbers: the number shown, the
+    // name approved, its quality and the state of that name.
+    async describeLine(id) {
+      try {
+        const response = await fetchImpl(`${GRAPH}/${config.apiVersion}/${encodeURIComponent(id)}?fields=display_phone_number,verified_name,quality_rating,name_status`, { headers: { authorization: `Bearer ${config.accessToken}` } });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw Number(payload?.error?.code) === 190 || response.status === 401
+            ? metaError(payload?.error, response.status)
+            : new WhatsAppCloudError(`Meta ne reconnaît pas ce numéro dans le compte${payload?.error?.message ? ` : ${payload.error.message}` : ""}.`, "WHATSAPP_LINE_UNKNOWN", { status: response.status });
+        }
+        return Object.freeze({
+          display: String(payload.display_phone_number ?? ""),
+          verifiedName: String(payload.verified_name ?? ""),
+          quality: String(payload.quality_rating ?? ""),
+          nameStatus: String(payload.name_status ?? "")
+        });
       } catch (error) {
         if (error instanceof WhatsAppCloudError) {
           throw error;
@@ -297,6 +324,8 @@ export function parseWebhookMessages(body) {
           type: typeof message.type === "string" ? message.type : "unknown",
           text: messageText(message),
           media: mediaOf(message),
+          // The company's number it was written to (several numbers).
+          line: typeof value.metadata?.phone_number_id === "string" ? value.metadata.phone_number_id : null,
           at: Number.isFinite(Number(message.timestamp)) ? new Date(Number(message.timestamp) * 1000).toISOString() : null
         }));
       }

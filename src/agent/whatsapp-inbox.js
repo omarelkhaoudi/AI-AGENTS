@@ -38,7 +38,9 @@ export function createFileWhatsAppInbox({ path = DEFAULT_WHATSAPP_PATH, clock = 
 function createInbox({ book, clock }) {
   return Object.freeze({
     // Records a received message once. Returns null when Meta sent it before.
-    async receive({ metaId, number, name = "", sender, agent = null, type = "text", text = "", at = null }) {
+    // line: the company's number it came to; held: kept while that number is
+    // suspended, nothing was asked of the agents.
+    async receive({ metaId, number, name = "", sender, agent = null, type = "text", text = "", at = null, line = null, held = false }) {
       return book.change((state) => {
         if (metaId && state.seen.includes(metaId)) {
           return null;
@@ -49,20 +51,20 @@ function createInbox({ book, clock }) {
             state.seen.splice(0, state.seen.length - MAX_SEEN);
           }
         }
-        return push(state, { direction: "in", metaId: metaId ?? null, number, name, sender, agent, type, text, at: at ?? clock().toISOString(), receivedAt: clock().toISOString() });
+        return push(state, { direction: "in", metaId: metaId ?? null, number, name, sender, agent, type, text, at: at ?? clock().toISOString(), receivedAt: clock().toISOString(), ...(line ? { line } : {}), ...(held ? { held: true } : {}) });
       });
     },
 
     // status: sent (Meta took it) or failed (with the reason).
-    async sent({ number, name = "", text, by, kind = "autre", status = "sent", metaId = null, error = null }) {
-      return book.change((state) => push(state, { direction: "out", metaId, number, name, text, by, kind, status, error, at: clock().toISOString() }));
+    async sent({ number, name = "", text, by, kind = "autre", status = "sent", metaId = null, error = null, line = null }) {
+      return book.change((state) => push(state, { direction: "out", metaId, number, name, text, by, kind, status, error, at: clock().toISOString(), ...(line ? { line } : {}) }));
     },
 
     // A message that could not leave (the 24-hour window is closed) and waits
     // for the person to answer the template. It shows as « en attente ».
-    async hold({ number, name = "", text, by, kind = "autre" }) {
+    async hold({ number, name = "", text, by, kind = "autre", line: from = null }) {
       return book.change((state) => {
-        const line = push(state, { direction: "out", metaId: null, number, name, text, by, kind, status: "waiting", error: null, at: clock().toISOString() });
+        const line = push(state, { direction: "out", metaId: null, number, name, text, by, kind, status: "waiting", error: null, at: clock().toISOString(), ...(from ? { line: from } : {}) });
         state.held ??= {};
         const kept = heldFresh(state.held[number], clock());
         state.held[number] = [...kept, { id: line.id, name, text, by, kind, at: line.at }].slice(-MAX_HELD);

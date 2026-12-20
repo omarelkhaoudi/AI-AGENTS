@@ -1333,6 +1333,23 @@
             <button type="button" class="secondary" id="refresh-whatsapp"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Rafraîchir</button>
           </header>
           <div id="whatsapp-status" class="wa-status"></div>
+          <section class="panel wa-lines" id="whatsapp-lines" aria-labelledby="whatsapp-lines-title" hidden>
+            <div class="panel-heading">
+              <div>
+                <h2 id="whatsapp-lines-title"><svg class="i" aria-hidden="true"><use href="#i-phone"/></svg>Numéros de l'entreprise</h2>
+                <p>Chaque numéro WhatsApp branché et son état. Suspendu : ce qu'il reçoit est gardé ici, les agents n'y touchent pas et rien n'en part. Déconnecté : il n'est plus au cockpit, ce qu'il reçoit n'est pas gardé. Effet immédiat ; seule la direction change un numéro.</p>
+              </div>
+            </div>
+            <div id="whatsapp-lines-list" class="wa-lines-list" aria-live="polite"></div>
+            <details class="mail-send">
+              <summary><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Ajouter un numéro</summary>
+              <form id="whatsapp-line-form" class="wa-line-form">
+                <label>Identifiant du numéro chez Meta <small>« Phone number ID », dans le gestionnaire WhatsApp de Meta, même compte que le numéro principal</small><input name="id" inputmode="numeric" pattern="\d{6,25}" required></label>
+                <label>Nom <small>« Atelier », « Service client »</small><input name="label" maxlength="80" required></label>
+                <button type="submit" class="secondary">Ajouter le numéro</button>
+              </form>
+            </details>
+          </section>
           <div id="whatsapp-threads" class="wa-threads" aria-label="Conversations WhatsApp"></div>
           <section class="panel" id="email-inbox-panel" aria-labelledby="email-inbox-title" hidden>
             <div class="panel-heading">

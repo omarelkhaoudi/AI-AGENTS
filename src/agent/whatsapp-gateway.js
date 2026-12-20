@@ -186,7 +186,7 @@ function firstName(name) {
 // gets nothing.
 // clients: the clients' sheets (client-book.js); an unknown number that writes
 // gets its prospect sheet.
-export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, workshop = null, recordFollowUp = null, tasks = null, transcriber = null, documents = null, secondFactor = null, identity = null, clients = null, suspended = false, halted = async () => false, messageDrafts = null, draftCheck = null, clock = () => new Date(), log = () => {} }) {
+export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, workshop = null, recordFollowUp = null, tasks = null, transcriber = null, documents = null, secondFactor = null, identity = null, clients = null, lines = null, suspended = false, halted = async () => false, messageDrafts = null, draftCheck = null, clock = () => new Date(), log = () => {} }) {
   const wrongCodes = new Map();
   // One number's messages are handled in the order they came.
   const lanes = new Map();
@@ -223,43 +223,72 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     return { name: orders[0]?.team.drafter || leads[0]?.team.lead || "Équipe atelier", orders };
   }
 
-  async function send({ to, text, name = "", by, kind = "autre" }) {
+  // The company's number a message leaves from (whatsapp-lines.js): the one
+  // asked, else the main one; a number suspended or disconnected sends
+  // nothing. Without the book of numbers, the number of the configuration.
+  async function senderOf(preferred = null) {
+    if (!lines) {
+      return "";
+    }
+    try {
+      return (await lines.sender(preferred)) ?? "";
+    } catch (error) {
+      throw new WhatsAppCloudError(error.message, error.code ?? "WHATSAPP_LINE_SUSPENDED");
+    }
+  }
+
+  // line: the company's number to send from (an answer leaves from the number
+  // it answers).
+  async function send({ to, text, name = "", by, kind = "autre", line = null }) {
     if (!client) {
       throw new WhatsAppCloudError("L'API WhatsApp Business n'est pas configurée.", "WHATSAPP_NOT_CONFIGURED");
     }
+    let from = "";
     try {
-      const result = await client.sendText(to, text);
-      return await inbox.sent({ number: result.to, name, text: text.slice(0, MAX_TEXT_LENGTH), by, kind, metaId: result.id });
+      from = await senderOf(line);
+      const result = await client.sendText(to, text, { from });
+      return await inbox.sent({ number: result.to, name, text: text.slice(0, MAX_TEXT_LENGTH), by, kind, metaId: result.id, line: from || null });
     } catch (error) {
       // Outside the 24-hour window: the approved template tells the person a
       // message waits for them, and the message leaves when they answer.
       if (error?.code === "WHATSAPP_WINDOW_CLOSED" && config.template && typeof client.sendTemplate === "function") {
-        return holdBehindTemplate({ to, text, name, by, kind });
+        return holdBehindTemplate({ to, text, name, by, kind, from });
       }
       if (error instanceof WhatsAppCloudError) {
-        await inbox.sent({ number: String(to), name, text, by, kind, status: "failed", error: error.message });
+        await inbox.sent({ number: String(to), name, text, by, kind, status: "failed", error: error.message, line: from || line || null });
       }
       throw error;
     }
   }
 
-  async function holdBehindTemplate({ to, text, name, by, kind }) {
+  async function holdBehindTemplate({ to, text, name, by, kind, from = "" }) {
     try {
-      const result = await client.sendTemplate(to, { parameters: [firstName(name) || "Madame, Monsieur", TEMPLATE_SUBJECTS[kind] ?? "votre demande"] });
-      return await inbox.hold({ number: result.to, name, text: text.slice(0, MAX_TEXT_LENGTH), by, kind });
+      const result = await client.sendTemplate(to, { parameters: [firstName(name) || "Madame, Monsieur", TEMPLATE_SUBJECTS[kind] ?? "votre demande"], from });
+      return await inbox.hold({ number: result.to, name, text: text.slice(0, MAX_TEXT_LENGTH), by, kind, line: from || null });
     } catch (error) {
       if (error instanceof WhatsAppCloudError) {
-        await inbox.sent({ number: String(to), name, text, by, kind, status: "failed", error: error.message });
+        await inbox.sent({ number: String(to), name, text, by, kind, status: "failed", error: error.message, line: from || null });
       }
       throw error;
     }
   }
 
-  // The person answered: what was held for them leaves now, oldest first.
-  async function deliverHeld(number) {
-    for (const item of await inbox.heldFor(number)) {
+  // The person answered: what was held for them leaves now, oldest first,
+  // from the number they answered; kept while that number sends nothing.
+  async function deliverHeld(number, line = null) {
+    const held = await inbox.heldFor(number);
+    if (held.length === 0) {
+      return;
+    }
+    let from;
+    try {
+      from = await senderOf(line);
+    } catch {
+      return;
+    }
+    for (const item of held) {
       try {
-        const result = await client.sendText(number, item.text);
+        const result = await client.sendText(number, item.text, { from });
         await inbox.release(number, item.id, { status: "sent", metaId: result.id });
         // A task whose message waited behind the template is sent now.
         await tasks?.released?.(item.id, result.id)?.catch?.(log);
@@ -271,14 +300,16 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
   }
 
   // A file for this number: a PDF, an Excel export, a G-code.
-  async function sendFile({ to, bytes, filename, mimeType = "application/pdf", caption = "", name = "", by = "director", kind = "fichier" }) {
+  async function sendFile({ to, bytes, filename, mimeType = "application/pdf", caption = "", name = "", by = "director", kind = "fichier", line = null }) {
     const text = `[Fichier] ${filename}${caption ? ` — ${caption}` : ""}`;
+    let from = "";
     try {
-      const result = await client.sendDocument(to, { bytes, filename, mimeType, caption });
-      return await inbox.sent({ number: result.to, name, text, by, kind, metaId: result.id });
+      from = await senderOf(line);
+      const result = await client.sendDocument(to, { bytes, filename, mimeType, caption, from });
+      return await inbox.sent({ number: result.to, name, text, by, kind, metaId: result.id, line: from || null });
     } catch (error) {
       if (error instanceof WhatsAppCloudError) {
-        await inbox.sent({ number: String(to), name, text, by, kind, status: "failed", error: error.message });
+        await inbox.sent({ number: String(to), name, text, by, kind, status: "failed", error: error.message, line: from || line || null });
       }
       throw error;
     }
@@ -354,7 +385,7 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
           await reply(message, file.missing ?? `Le fichier « ${file.filename} » est introuvable.`);
           continue;
         }
-        await sendFile({ to: message.from, bytes, filename: file.filename, mimeType: file.mimeType ?? "application/pdf", caption: file.caption, name: message.name });
+        await sendFile({ to: message.from, bytes, filename: file.filename, mimeType: file.mimeType ?? "application/pdf", caption: file.caption, name: message.name, line: message.line ?? null });
       } catch (error) {
         log(error);
         await reply(message, `Le fichier « ${file.filename} » n'a pas pu être envoyé${error instanceof WhatsAppCloudError ? ` : ${error.message}` : "."} Vous le retrouvez dans le cockpit.`);
@@ -797,13 +828,26 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
 
   async function reply(message, text) {
     try {
-      await send({ to: message.from, text, name: message.name, by: "director", kind: "reponse" });
+      await send({ to: message.from, text, name: message.name, by: "director", kind: "reponse", line: message.line ?? null });
     } catch (error) {
       log(error);
     }
   }
 
   async function handle(message) {
+    // The company's number it came to: one disconnected, or unknown to the
+    // cockpit, keeps nothing (only counted); one suspended keeps it, and
+    // nothing more is done.
+    const line = lines ? await lines.lineOf(message.line) : null;
+    if (lines && (!line || line.status === "deconnecte")) {
+      if (line) {
+        await lines.countIgnored(line.id);
+      } else {
+        log(new Error(`WhatsApp : message reçu sur un numéro que le cockpit ne connaît pas (${message.line}) : ignoré.`));
+      }
+      return;
+    }
+    const lineHeld = line?.status === "suspendu";
     const owner = config.ownerNumbers.includes(message.from);
     const team = owner ? null : await teamMemberOf(message.from);
     const drafter = owner || team ? null : await orderPersonOf(message.from);
@@ -819,17 +863,19 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       agent: team?.agent ?? (drafter ? "production" : taskPerson?.agent ?? null),
       type: message.type,
       text: owner ? withoutCode(message.text) : message.text,
-      at: message.at
+      at: message.at,
+      line: line?.id ?? null,
+      held: lineHeld
     }));
     // A suspended company keeps what it receives; nothing is written nor asked
-    // of the agents from there, as in its cockpit.
-    if (!recorded || suspended) {
+    // of the agents from there, as in its cockpit. So does a suspended number.
+    if (!recorded || suspended || lineHeld) {
       return;
     }
     // Under the direction's general stop, the messages kept for the 24-hour
     // window stay kept: nothing leaves on its own.
     if (!(await halted())) {
-      await deliverHeld(message.from).catch(log);
+      await deliverHeld(message.from, line?.id ?? null).catch(log);
     }
     if (workshop && message.type === "document" && isCncFileName(message.media?.filename) && (owner || team || drafter?.orders.length > 0)) {
       await fromDrafting(message, { name: owner ? "La direction" : team?.member.name ?? drafter.name, orders: drafter?.orders ?? null });

@@ -4502,6 +4502,38 @@
   .task-client {
     @apply flex items-center gap-1.5;
   }
+  /* The company's WhatsApp numbers. */
+  .wa-lines-list {
+    @apply grid gap-2 md:grid-cols-2;
+  }
+  .wa-line {
+    @apply flex flex-col gap-1.5 rounded-xl border border-line px-3 py-2.5 text-[13px];
+  }
+  .wa-line[data-status="suspendu"] {
+    @apply border-warn bg-warn-soft;
+  }
+  .wa-line[data-status="deconnecte"] {
+    @apply opacity-70;
+  }
+  .wa-line header {
+    @apply flex flex-wrap items-center gap-2;
+  }
+  .wa-line p {
+    @apply m-0;
+  }
+  .mail-send .wa-line-form {
+    @apply mt-3 grid items-end gap-3 sm:grid-cols-[2fr_1fr_auto];
+  }
+  .mail-send .wa-line-form label {
+    @apply flex flex-col gap-1;
+  }
+  .mail-send .wa-line-form button {
+    @apply self-end;
+  }
+  .mail-send .wa-line-form label small {
+    @apply font-normal text-muted;
+  }
+
   .task-wait {
     @apply flex items-center gap-1.5 text-[13px] text-muted;
   }

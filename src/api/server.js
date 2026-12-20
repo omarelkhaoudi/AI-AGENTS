@@ -83,6 +83,7 @@ import { imapSettingsFromEnv } from "../integrations/email-imap.js";
 import { EmailError, MAX_ATTACHMENTS, createSmtpMailer, emailSettingsFromEnv, isEmailAddress } from "../integrations/email-smtp.js";
 import { createWhatsAppGateway } from "../agent/whatsapp-gateway.js";
 import { MessageDraftError, createMemoryMessageDraftBook, createMessageDrafts } from "../agent/message-drafts.js";
+import { LINE_STATUSES, WhatsAppLineError, createMemoryWhatsAppLineBook, createWhatsAppLines } from "../agent/whatsapp-lines.js";
 import { createMemoryValidationLaterBook, createValidationLater, postponeDate } from "../agent/validation-later.js";
 import { WHATSAPP_MESSAGE_TOOL, whatsAppLink } from "../agent/whatsapp.js";
 import { FOLLOW_UP_CHANNELS, SALE_CHANNELS, SalesBookError, createMemoryFollowUpBook, dueReminders, isoDay, quotePipeline, salesReport } from "../agent/sales-book.js";
@@ -268,6 +269,9 @@ export function buildApi({
   // The messages the agents prepared, waiting for a person's decision
   // (data/messages-a-valider.json for the server process).
   messageDraftBook = null,
+  // The company's WhatsApp numbers, their state (data/whatsapp-numeros.json
+  // for the server process).
+  whatsAppLineBook = null,
   // The tasks' proofs: photos and documents (data/preuves for the server).
   taskProofStore = null,
   // The day each validation of the repository put off comes back
@@ -1137,13 +1141,16 @@ export function buildApi({
     }
     return null;
   };
+  const whatsAppLines = createWhatsAppLines({ book: whatsAppLineBook ?? createMemoryWhatsAppLineBook(), primaryId: whatsAppSettings.phoneNumberId, clock });
+  const whatsAppClient = createWhatsAppCloudClient({ config: whatsAppSettings, fetchImpl: whatsAppFetch ?? retryingFetch(globalThis.fetch, { onRetry: (error, attempt) => app.log.warn({ attempt, cause: error.message }, "WhatsApp: nouvelle tentative") }) });
   const whatsApp = createWhatsAppGateway({
     config: whatsAppSettings,
+    lines: whatsAppLines,
     suspended,
     halted: () => stoppedNow(),
     // Meta failing for a moment is tried again (retry.js); a test's own
     // fetch is called as it is.
-    client: createWhatsAppCloudClient({ config: whatsAppSettings, fetchImpl: whatsAppFetch ?? retryingFetch(globalThis.fetch, { onRetry: (error, attempt) => app.log.warn({ attempt, cause: error.message }, "WhatsApp: nouvelle tentative") }) }),
+    client: whatsAppClient,
     inbox: whatsAppInbox,
     teamBook: teamFeed,
     agent,
@@ -4661,14 +4668,74 @@ export function buildApi({
       owners: whatsAppSettings.ownerNumbers.length,
       // Where Meta calls us ("Callback URL" in Meta's settings).
       callbackPath: "/webhooks/whatsapp",
+      // The company's numbers and their state; the template approved by Meta.
+      lines: await whatsAppLines.list(),
+      lineStatuses: LINE_STATUSES,
+      template: whatsAppSettings.template?.name ?? null,
       messages: await whatsAppInbox.messages({ limit: 200 })
     }));
+
+    // --- The company's WhatsApp numbers (whatsapp-lines.js) -----------------
+    // Added, suspended, taken back, disconnected, reconnected or made the main
+    // one by the direction only, at once, each change written to the audit.
+    const lineBy = (request) => request.principal.name ?? request.principal.userId ?? "direction";
+    const lineError = (reply, error) => (error instanceof WhatsAppLineError
+      ? reply.code(error.code === "WHATSAPP_LINE_NOT_FOUND" ? 404 : 400).send({ error: error.message, details: { code: error.code } })
+      : sendDomainError(reply, "Numéro WhatsApp : l'opération a échoué.", error));
+    const lineAudit = (request, action, line) => auditSecurityEvent(repository, { type: "whatsapp_line_changed", actorUserId: request.principal.userId, resourceType: "whatsapp_line", resourceId: line.id, metadata: { action, status: line.status, label: line.label } });
+    app.post("/api/whatsapp/lines", decisionRouteOptions(), async (request, reply) => {
+      try {
+        const line = await whatsAppLines.add({ id: request.body?.id, label: request.body?.label }, { by: lineBy(request) });
+        await lineAudit(request, "ajouter", line);
+        return reply.code(201).send({ line, lines: await whatsAppLines.list() });
+      } catch (error) {
+        return lineError(reply, error);
+      }
+    });
+    app.post("/api/whatsapp/lines/:id/move", decisionRouteOptions(), async (request, reply) => {
+      try {
+        const line = await whatsAppLines.move(request.params.id, String(request.body?.action ?? ""), { by: lineBy(request), reason: typeof request.body?.reason === "string" ? request.body.reason : "" });
+        await lineAudit(request, request.body.action, line);
+        await teamFeed.log({ agent: "director", kind: "whatsapp", text: `${line.label} : ${line.journal.at(-1).text}`, by: lineBy(request) }).catch(() => {});
+        return reply.code(200).send({ line, lines: await whatsAppLines.list() });
+      } catch (error) {
+        return lineError(reply, error);
+      }
+    });
+    app.post("/api/whatsapp/lines/:id/primary", decisionRouteOptions(), async (request, reply) => {
+      try {
+        const line = await whatsAppLines.makePrimary(request.params.id, { by: lineBy(request) });
+        await lineAudit(request, "principal", line);
+        return reply.code(200).send({ line, lines: await whatsAppLines.list() });
+      } catch (error) {
+        return lineError(reply, error);
+      }
+    });
+    // What Meta says of the number: shown, never stored.
+    app.get("/api/whatsapp/lines/:id/meta", decisionRouteOptions(), async (request, reply) => {
+      if (!whatsAppClient) {
+        return reply.code(503).send({ error: "L'API WhatsApp Business n'est pas configurée.", details: { code: "WHATSAPP_NOT_CONFIGURED" } });
+      }
+      try {
+        const line = await whatsAppLines.lineOf(request.params.id);
+        if (!line || line.id !== request.params.id) {
+          return reply.code(404).send({ error: `Aucun numéro ${request.params.id} dans le cockpit.`, details: { code: "WHATSAPP_LINE_NOT_FOUND" } });
+        }
+        return reply.code(200).send({ meta: await whatsAppClient.describeLine(line.id) });
+      } catch (error) {
+        if (error instanceof WhatsAppCloudError) {
+          return reply.code(WHATSAPP_STATUS[error.code] ?? 502).send({ error: error.message, details: { code: error.code } });
+        }
+        return sendDomainError(reply, "Numéro WhatsApp : Meta n'a pas répondu.", error);
+      }
+    });
 
     // A message validated in the cockpit leaves from the company's number.
     app.post("/api/whatsapp/send", writeRouteOptions(), async (request, reply) => {
       const field = (name) => (typeof request.body?.[name] === "string" ? request.body[name] : "");
       try {
-        const sent = await whatsApp.send({ to: field("to"), text: field("message"), name: field("recipient"), kind: field("kind") || "autre", by: request.principal.name ?? request.principal.userId ?? "direction" });
+        // line: the company's number the conversation is on, when it says.
+        const sent = await whatsApp.send({ to: field("to"), text: field("message"), name: field("recipient"), kind: field("kind") || "autre", by: request.principal.name ?? request.principal.userId ?? "direction", line: field("line") || null });
         return reply.code(201).send({ message: sent });
       } catch (error) {
         if (error instanceof WhatsAppCloudError) {
@@ -5715,7 +5782,11 @@ const WHATSAPP_STATUS = Object.freeze({
   WHATSAPP_MESSAGE_EMPTY: 400,
   WHATSAPP_WINDOW_CLOSED: 409,
   WHATSAPP_RECIPIENT_REFUSED: 409,
-  WHATSAPP_TEMPLATE_REFUSED: 409
+  WHATSAPP_TEMPLATE_REFUSED: 409,
+  WHATSAPP_LINE_SUSPENDED: 409,
+  WHATSAPP_LINE_DISCONNECTED: 409,
+  WHATSAPP_LINE_UNKNOWN: 404,
+  WHATSAPP_TOKEN_REJECTED: 502
 });
 
 function sameSecret(given, expected) {

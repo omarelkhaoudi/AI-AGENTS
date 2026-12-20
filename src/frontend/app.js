@@ -476,7 +476,7 @@ function forgetSession() {
 // The views of the cockpit by the module of the rights they show
 // (security/rights.js). The Director's conversation is everyone's.
 const VIEW_MODULES = Object.freeze({
-  plans: "pilotage", approvals: "validations", cash: "finance", saas: "finance", whatsapp: "whatsapp", orders: "atelier",
+  plans: "pilotage", approvals: "validations", cash: "finance", saas: "finance", whatsapp: "clients", orders: "atelier",
   improvement: "pilotage", stock: "atelier", hr: "rh", clients: "clients", admin: "administratif", team: "parametres",
   company: "parametres", documents: "ventes", quotes: "ventes", file: "ventes"
 });
@@ -6217,7 +6217,7 @@ whatsAppThreads.addEventListener("submit", async (event) => {
   const field = formNode.querySelector("textarea");
   const button = formNode.querySelector("button");
   button.disabled = true;
-  const sent = await sendWhatsApp({ to: formNode.dataset.waReply, message: field.value, recipient: formNode.dataset.waName ?? "", kind: "reponse" });
+  const sent = await sendWhatsApp({ to: formNode.dataset.waReply, message: field.value, recipient: formNode.dataset.waName ?? "", kind: "reponse", line: formNode.dataset.waLine ?? "" });
   button.disabled = false;
   if (sent.ok) {
     field.value = "";
@@ -6226,6 +6226,14 @@ whatsAppThreads.addEventListener("submit", async (event) => {
 });
 
 async function refreshWhatsApp() {
+  // The company's conversations are the direction's unless the owner opens
+  // them (rights.js, « Messagerie WhatsApp de l'entreprise »).
+  if (sessionRights && !(sessionRights.modules?.whatsapp ?? []).includes("consulter")) {
+    whatsAppStatus.innerHTML = `<div class="wa-banner">${icon("shield")}<div><strong>Messagerie réservée à la direction</strong><small>Les conversations WhatsApp de l'entreprise ne s'ouvrent qu'aux personnes à qui le propriétaire les ouvre (Entreprise > Droits). Les messages à valider restent dans « Validations ».</small></div></div>`;
+    whatsAppThreads.innerHTML = "";
+    whatsAppLinesPanel.hidden = true;
+    return;
+  }
   try {
     const response = await fetch("/api/whatsapp", { headers: await authHeaders() });
     if (!response.ok) {
@@ -6355,12 +6363,12 @@ emailInboxList.addEventListener("click", async (event) => {
 });
 
 // Sends from the company's number; the toast says what happened.
-async function sendWhatsApp({ to, message, recipient = "", kind = "autre" }) {
+async function sendWhatsApp({ to, message, recipient = "", kind = "autre", line = "" }) {
   try {
     const response = await fetch("/api/whatsapp/send", {
       method: "POST",
       headers: { "content-type": "application/json", ...(await authHeaders()) },
-      body: JSON.stringify({ to, message, recipient, kind })
+      body: JSON.stringify({ to, message, recipient, kind, ...(line ? { line } : {}) })
     });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -6381,8 +6389,95 @@ async function sendWhatsApp({ to, message, recipient = "", kind = "autre" }) {
   }
 }
 
+// --- The company's numbers (agent/whatsapp-lines.js) ------------------------
+const whatsAppLinesPanel = document.querySelector("#whatsapp-lines");
+const LINE_TONES = Object.freeze({ actif: "ok", suspendu: "warning", deconnecte: "danger" });
+// What Meta answers, said in French.
+const META_NAME_STATUS = Object.freeze({ APPROVED: "approuvé", PENDING_REVIEW: "en examen", DECLINED: "refusé", EXPIRED: "expiré", NONE: "aucun" });
+const META_QUALITY = Object.freeze({ GREEN: "bonne", YELLOW: "moyenne", RED: "faible", UNKNOWN: "inconnue" });
+function renderWhatsAppLines(data) {
+  const lines = data.lines ?? [];
+  whatsAppLinesPanel.hidden = !data.configured || lines.length === 0;
+  document.querySelector("#whatsapp-lines-list").innerHTML = lines.map((line) => `
+    <article class="wa-line" data-status="${escapeHtml(line.status)}">
+      <header>
+        <strong>${escapeHtml(line.label)}</strong>
+        ${line.primary ? '<span class="tag">principal</span>' : ""}
+        <span class="tag ${LINE_TONES[line.status] ?? ""}">${escapeHtml(data.lineStatuses?.[line.status] ?? line.status)}</span>
+      </header>
+      <p class="muted">Identifiant Meta ${escapeHtml(line.id)}${line.status === "deconnecte" && line.ignored > 0 ? ` · ${line.ignored} message${line.ignored > 1 ? "s" : ""} reçu${line.ignored > 1 ? "s" : ""} depuis, non gardé${line.ignored > 1 ? "s" : ""}` : ""}</p>
+      ${line.journal?.length > 0 ? `<p class="muted">${escapeHtml(formatStamp(line.journal.at(-1).at))} · ${escapeHtml(line.journal.at(-1).text)}</p>` : ""}
+      <p class="wa-line-meta" data-line-meta="${escapeHtml(line.id)}" hidden></p>
+      <div class="flex flex-wrap gap-2">
+        ${line.status === "actif" ? `<button type="button" class="secondary" data-line-move="${escapeHtml(line.id)}:suspendre">${icon("clock")}Suspendre</button>` : ""}
+        ${line.status === "suspendu" ? `<button type="button" class="primary" data-line-move="${escapeHtml(line.id)}:reprendre">${icon("check")}Reprendre</button>` : ""}
+        ${line.status !== "deconnecte" ? `<button type="button" class="secondary danger" data-line-move="${escapeHtml(line.id)}:deconnecter">Déconnecter</button>` : `<button type="button" class="secondary" data-line-move="${escapeHtml(line.id)}:rebrancher">Rebrancher</button>`}
+        ${!line.primary && line.status === "actif" ? `<button type="button" class="link-button" data-line-primary="${escapeHtml(line.id)}">En faire le numéro principal</button>` : ""}
+        <button type="button" class="link-button" data-line-check="${escapeHtml(line.id)}">Vérifier chez Meta</button>
+      </div>
+    </article>`).join("");
+}
+
+async function postLine(path, body, done) {
+  try {
+    const result = await postJson(path, body);
+    whatsAppView.data = { ...whatsAppView.data, lines: result.lines };
+    renderWhatsAppLines(whatsAppView.data);
+    showToast(done);
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+}
+
+whatsAppLinesPanel.addEventListener("click", async (event) => {
+  const move = event.target.closest?.("[data-line-move]");
+  const primary = event.target.closest?.("[data-line-primary]");
+  const check = event.target.closest?.("[data-line-check]");
+  if (move) {
+    const [id, action] = move.dataset.lineMove.split(":");
+    const line = (whatsAppView.data.lines ?? []).find((entry) => entry.id === id);
+    let reason = "";
+    if (action === "suspendre" || action === "deconnecter") {
+      reason = globalThis.prompt?.(action === "suspendre" ? `Suspendre « ${line?.label} » : rien n'en partira et les agents n'y toucheront plus. Pourquoi ?` : `Déconnecter « ${line?.label} » : ce qu'il reçoit ne sera plus gardé. Pourquoi ?`) ?? "";
+      if (!reason.trim()) {
+        return;
+      }
+    } else if (action === "rebrancher" && !globalThis.confirm?.(`Rebrancher « ${line?.label} » ? Il reçoit et envoie de nouveau.`)) {
+      return;
+    }
+    await postLine(`/api/whatsapp/lines/${encodeURIComponent(id)}/move`, { action, reason }, { suspendre: "Numéro suspendu : rien n'en part.", reprendre: "Numéro repris : il reçoit et envoie de nouveau.", deconnecter: "Numéro déconnecté.", rebrancher: "Numéro rebranché." }[action]);
+  }
+  if (primary) {
+    await postLine(`/api/whatsapp/lines/${encodeURIComponent(primary.dataset.linePrimary)}/primary`, {}, "Numéro principal changé : les messages qui ne répondent à personne en partent.");
+  }
+  if (check) {
+    const place = whatsAppLinesPanel.querySelector(`[data-line-meta="${CSS.escape(check.dataset.lineCheck)}"]`);
+    place.hidden = false;
+    place.textContent = "Demande à Meta…";
+    try {
+      const response = await fetch(`/api/whatsapp/lines/${encodeURIComponent(check.dataset.lineCheck)}/meta`, { headers: await authHeaders() });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.error ?? "Meta n'a pas répondu.");
+      }
+      const meta = payload.meta;
+      place.textContent = [meta.display && `Numéro ${meta.display}`, meta.verifiedName && `nom « ${meta.verifiedName} »`, meta.nameStatus && `nom ${META_NAME_STATUS[meta.nameStatus] ?? meta.nameStatus.toLowerCase()} par Meta`, meta.quality && `qualité ${META_QUALITY[meta.quality] ?? meta.quality.toLowerCase()}`].filter(Boolean).join(" · ") || "Meta connaît ce numéro.";
+    } catch (error) {
+      place.textContent = error.message;
+    }
+  }
+});
+
+document.querySelector("#whatsapp-line-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  await postLine("/api/whatsapp/lines", { id: form.elements.id.value.trim(), label: form.elements.label.value.trim() }, "Numéro ajouté : il reçoit et envoie dès que Meta l'envoie au cockpit.");
+  form.reset();
+});
+
 function renderWhatsApp() {
   const data = whatsAppView.data;
+  renderWhatsAppLines(data);
   const callbackUrl = `${globalThis.location?.origin ?? ""}${data.callbackPath}`;
   whatsAppStatus.innerHTML = data.configured
     ? `<div class="wa-banner is-on">${icon("check-circle")}<div><strong>Numéro H-KIDS connecté</strong><small>${data.owners > 0 ? `${data.owners} numéro(s) de la direction parlent au Gérant par WhatsApp.` : "Aucun numéro de la direction : ajoutez WHATSAPP_OWNER_NUMBERS dans .env pour parler au Gérant par WhatsApp."} URL de rappel à donner à Meta : <code>${escapeHtml(callbackUrl)}</code></small></div></div>`
@@ -6406,6 +6501,9 @@ function whatsAppThread(number, messages) {
   const sender = received?.sender ?? "contact";
   const name = messages.find((message) => message.name)?.name ?? "";
   const awaiting = messages[0].direction === "in" && sender === "contact";
+  // The company's number the conversation is on: the answer leaves from it.
+  const lineId = received?.line ?? messages.find((message) => message.line)?.line ?? "";
+  const line = (whatsAppView.data.lines ?? []).find((entry) => entry.id === lineId) ?? null;
   return `
     <article class="wa-thread" data-sender="${escapeHtml(sender)}">
       <header>
@@ -6414,17 +6512,18 @@ function whatsAppThread(number, messages) {
           <strong>${escapeHtml(name || `+${number}`)}</strong>
           <small>+${escapeHtml(number)} · ${escapeHtml(WHATSAPP_SENDERS[sender] ?? sender)}${received?.agent ? ` · ${escapeHtml(formatAgent(received.agent))}` : ""}</small>
         </div>
+        ${line && (whatsAppView.data.lines ?? []).length > 1 ? `<span class="tag">${escapeHtml(line.label)}</span>` : ""}
         ${awaiting ? '<span class="tag warning">à répondre</span>' : ""}
       </header>
       <ol class="wa-messages">
         ${messages.slice(0, 8).reverse().map((message) => `
           <li class="wa-msg ${message.direction === "in" ? "is-in" : "is-out"} ${message.status === "failed" ? "is-failed" : ""}">
             <p>${message.text ? escapeHtml(message.text) : `<em>(${escapeHtml(WHATSAPP_TYPES[message.type] ?? "message")} sans texte)</em>`}</p>
-            <small>${escapeHtml(formatStamp(message.at))}${message.transcribed ? " · vocal transcrit" : ""}${message.direction === "out" ? ` · ${escapeHtml(message.by === "director" ? "Le Gérant" : message.by ?? "")}` : ""}${message.status === "failed" ? ` · non parti : ${escapeHtml(message.error ?? "")}` : ""}${message.status === "waiting" ? " · en attente : part dès sa réponse au modèle WhatsApp" : ""}</small>
+            <small>${escapeHtml(formatStamp(message.at))}${message.transcribed ? " · vocal transcrit" : ""}${message.held ? " · reçu pendant la suspension du numéro" : ""}${message.direction === "out" ? ` · ${escapeHtml(message.by === "director" ? "Le Gérant" : message.by ?? "")}` : ""}${message.status === "failed" ? ` · non parti : ${escapeHtml(message.error ?? "")}` : ""}${message.status === "waiting" ? " · en attente : part dès sa réponse au modèle WhatsApp" : ""}</small>
           </li>`).join("")}
       </ol>
       ${whatsAppView.configured ? `
-        <form class="wa-reply" data-wa-reply="${escapeHtml(number)}" data-wa-name="${escapeHtml(name)}">
+        <form class="wa-reply" data-wa-reply="${escapeHtml(number)}" data-wa-name="${escapeHtml(name)}" data-wa-line="${escapeHtml(lineId)}">
           <textarea rows="2" placeholder="Votre réponse…" required aria-label="Réponse à ${escapeHtml(name || `+${number}`)}"></textarea>
           <button type="submit" class="primary">${icon("send")}Répondre</button>
         </form>` : ""}

@@ -476,7 +476,7 @@ function forgetSession() {
 // The views of the cockpit by the module of the rights they show
 // (security/rights.js). The Director's conversation is everyone's.
 const VIEW_MODULES = Object.freeze({
-  plans: "pilotage", approvals: "validations", cash: "finance", saas: "finance", whatsapp: "clients", orders: "atelier",
+  plans: "pilotage", approvals: "validations", cash: "finance", saas: "finance", whatsapp: "whatsapp", orders: "atelier",
   improvement: "pilotage", stock: "atelier", hr: "rh", clients: "clients", admin: "administratif", team: "parametres",
   company: "parametres", documents: "ventes", quotes: "ventes", file: "ventes"
 });
@@ -815,7 +815,7 @@ async function ensureSession() {
 // The data a person's role does not open is not even asked for: the answer
 // would be a refusal (the server checks it anyway, security/rights.js).
 const ROUTE_MODULES = Object.freeze([
-  ["/api/clients", "clients"], ["/api/whatsapp", "clients"], ["/api/documents", "ventes"], ["/api/commercial-files", "ventes"],
+  ["/api/clients", "clients"], ["/api/whatsapp/drafts", "clients"], ["/api/whatsapp", "whatsapp"], ["/api/documents", "ventes"], ["/api/commercial-files", "ventes"],
   ["/api/commercial", "ventes"], ["/api/quotes", "ventes"], ["/api/email", "ventes"], ["/api/workshop-capacity", "atelier"],
   ["/api/workshop-quality-grid", "atelier"], ["/api/workshop", "atelier"], ["/api/production", "atelier"], ["/api/stock", "atelier"],
   ["/api/cash", "finance"], ["/api/budgets", "finance"], ["/api/accounting", "finance"], ["/api/saas", "finance"], ["/api/ai-usage", "finance"],
@@ -3711,7 +3711,109 @@ function renderRights() {
   if (document.activeElement !== servicesField) {
     servicesField.value = (rightsData.services ?? []).map((service) => `${service.name} : ${service.members.join(", ")}`).join("\n");
   }
+  renderRightsPeople();
 }
+
+// --- Exceptions by person: given (+) or taken (−) above the role ------------
+const rightsPeopleForm = document.querySelector("#rights-people-form");
+const EXCEPTION_CHOICES = Object.freeze([["", "—"], ["grant", "Donner"], ["revoke", "Retirer"]]);
+function exceptionChoice(name, chosen, label) {
+  return `<select name="${name}" aria-label="${escapeHtml(label)}" class="${chosen ? `is-${chosen}` : ""}">${EXCEPTION_CHOICES.map(([value, text]) => `<option value="${value}" ${value === (chosen ?? "") ? "selected" : ""}>${text}</option>`).join("")}</select>`;
+}
+function exceptionSummary(entry) {
+  const part = (what) => [
+    ...Object.entries(entry[what]?.modules ?? {}).map(([module, actions]) => `${rightsData.modules[module] ?? module} (${actions.map((action) => (rightsData.actions[action] ?? action).toLowerCase()).join(", ")})`),
+    ...(entry[what]?.agents ?? []).map((agent) => `agent ${rightsData.agents[agent] ?? agent}`)
+  ];
+  const given = part("grant");
+  const taken = part("revoke");
+  return [given.length > 0 ? `Donné : ${given.join(" ; ")}` : "", taken.length > 0 ? `Retiré : ${taken.join(" ; ")}` : ""].filter(Boolean);
+}
+function renderRightsPeople(editing = null) {
+  const people = rightsData.people ?? [];
+  const today = new Date().toISOString().slice(0, 10);
+  document.querySelector("#rights-people-list").innerHTML = people.length === 0
+    ? '<p class="muted">Aucune exception : chacun a les droits de son rôle.</p>'
+    : people.map((entry, index) => `
+      <article class="rights-person${entry.until && entry.until < today ? " is-over" : ""}">
+        <header><strong>${escapeHtml(entry.person)}</strong><span class="tag">${entry.until ? (entry.until < today ? `terminée le ${escapeHtml(formatIsoDay(entry.until))}` : `jusqu'au ${escapeHtml(formatIsoDay(entry.until))}`) : "sans fin"}</span></header>
+        ${exceptionSummary(entry).map((line) => `<p>${escapeHtml(line)}</p>`).join("")}
+        ${entry.note ? `<p class="muted">${escapeHtml(entry.note)}</p>` : ""}
+        <div class="flex flex-wrap gap-2"><button type="button" class="secondary" data-exception-edit="${index}">Modifier</button><button type="button" class="link-button" data-exception-remove="${index}">Supprimer</button></div>
+      </article>`).join("");
+  const entry = editing ?? {};
+  const choiceOf = (module, action) => ((entry.grant?.modules?.[module] ?? []).includes(action) ? "grant" : (entry.revoke?.modules?.[module] ?? []).includes(action) ? "revoke" : "");
+  const modules = Object.entries(rightsData.modules).filter(([id]) => id !== "parametres");
+  const actions = Object.entries(rightsData.actions);
+  document.querySelector("#rights-people-table").innerHTML = `<thead><tr><th>Module</th>${actions.map(([, label]) => `<th class="num">${escapeHtml(label)}</th>`).join("")}</tr></thead><tbody>${modules.map(([module, label]) => `<tr><td>${escapeHtml(label)}</td>${actions.map(([action, actionLabel]) => `<td class="num">${exceptionChoice(`m:${module}:${action}`, choiceOf(module, action), `${label} : ${actionLabel}`)}</td>`).join("")}</tr>`).join("")}</tbody>`;
+  document.querySelector("#rights-people-agents").innerHTML = Object.entries(rightsData.agents).filter(([agent]) => agent !== "director").map(([agent, label]) => `<label>${escapeHtml(label)} ${exceptionChoice(`a:${agent}`, (entry.grant?.agents ?? []).includes(agent) ? "grant" : (entry.revoke?.agents ?? []).includes(agent) ? "revoke" : "", label)}</label>`).join("");
+  if (editing) {
+    rightsPeopleForm.elements.person.value = editing.person;
+    rightsPeopleForm.elements.until.value = editing.until ?? "";
+    rightsPeopleForm.elements.note.value = editing.note ?? "";
+  }
+}
+
+async function saveRightsPeople(people, done) {
+  try {
+    const response = await fetch("/api/rights/people", { method: "PUT", headers: { "content-type": "application/json", ...(await authHeaders()) }, body: JSON.stringify({ people }) });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(payload.error ?? "L'exception n'a pas été enregistrée.");
+    }
+    rightsData = payload;
+    renderRights();
+    showToast(done);
+    return true;
+  } catch (error) {
+    showToast(error.message, "warn");
+    return false;
+  }
+}
+
+rightsPeopleForm.addEventListener("change", (event) => {
+  if (event.target.tagName === "SELECT") {
+    event.target.className = event.target.value ? `is-${event.target.value}` : "";
+  }
+});
+rightsPeopleForm.addEventListener("reset", () => {
+  globalThis.setTimeout(() => renderRightsPeople(), 0);
+});
+rightsPeopleForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = rightsPeopleForm.elements;
+  const entry = { person: form.person.value.trim(), until: form.until.value, note: form.note.value.trim(), grant: { modules: {}, agents: [] }, revoke: { modules: {}, agents: [] } };
+  for (const select of rightsPeopleForm.querySelectorAll("select[name]")) {
+    if (!select.value) {
+      continue;
+    }
+    const [kind, id, action] = select.name.split(":");
+    if (kind === "m") {
+      (entry[select.value].modules[id] ??= []).push(action);
+    } else {
+      entry[select.value].agents.push(id);
+    }
+  }
+  const others = (rightsData.people ?? []).filter((other) => other.person.toLowerCase() !== entry.person.toLowerCase());
+  if (await saveRightsPeople([...others, entry], `Exception enregistrée pour « ${entry.person} » : elle s'applique dès sa prochaine action.`)) {
+    rightsPeopleForm.reset();
+  }
+});
+document.querySelector("#rights-people-list").addEventListener("click", async (event) => {
+  const edit = event.target.closest?.("[data-exception-edit]");
+  const remove = event.target.closest?.("[data-exception-remove]");
+  const people = rightsData.people ?? [];
+  if (edit) {
+    renderRightsPeople(people[Number(edit.dataset.exceptionEdit)]);
+    rightsPeopleForm.elements.person.focus();
+  }
+  if (remove) {
+    const entry = people[Number(remove.dataset.exceptionRemove)];
+    if (entry && globalThis.confirm?.(`Supprimer l'exception de « ${entry.person} » ? Elle reprend les droits de son rôle.`)) {
+      await saveRightsPeople(people.filter((other) => other !== entry), `Exception supprimée : « ${entry.person} » a les droits de son rôle.`);
+    }
+  }
+});
 
 // « Ventes Fès : Sara Alami, karim@exemple.ma », one service a line.
 document.querySelector("#rights-services-form").addEventListener("submit", async (event) => {

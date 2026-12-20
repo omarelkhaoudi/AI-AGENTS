@@ -3610,6 +3610,52 @@
     @apply m-0 grid gap-2 rounded-2xl border border-line px-4 pt-2 pb-3 sm:grid-cols-2 md:grid-cols-3;
   }
 
+  .rights-people {
+    @apply mt-4 flex flex-col gap-3 border-t border-line pt-4;
+  }
+  .rights-people h3 {
+    @apply m-0 text-[15px] font-semibold text-ink;
+  }
+  .rights-people > p {
+    @apply m-0 text-[12.5px] text-muted;
+  }
+  .rights-people-list {
+    @apply grid gap-2 md:grid-cols-2;
+  }
+  .rights-person {
+    @apply flex flex-col gap-1 rounded-xl border border-line px-3 py-2 text-[12.5px] text-ink-2;
+  }
+  .rights-person.is-over {
+    @apply opacity-60;
+  }
+  .rights-person header {
+    @apply flex flex-wrap items-center justify-between gap-2;
+  }
+  .rights-person p {
+    @apply m-0;
+  }
+  #rights-people-agents {
+    @apply col-span-full grid gap-x-6 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3;
+  }
+  #rights-people-agents label {
+    @apply flex items-center justify-between gap-2;
+  }
+  #rights-people-agents select {
+    @apply w-28 flex-none;
+  }
+  #rights-people-table select,
+  #rights-people-agents select {
+    @apply rounded-md border border-line bg-surface px-1 py-0.5 text-[12px];
+  }
+  #rights-people-table select.is-grant,
+  #rights-people-agents select.is-grant {
+    @apply border-brand text-brand;
+  }
+  #rights-people-table select.is-revoke,
+  #rights-people-agents select.is-revoke {
+    @apply border-danger text-danger;
+  }
+
   .rights-agents legend {
     @apply px-1 font-semibold text-ink;
   }

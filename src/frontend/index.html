@@ -935,6 +935,22 @@
               <label class="wide">Services de l'entreprise <small>pour le périmètre « Son équipe ou service » : un service par ligne, son nom, deux-points, puis ses personnes séparées par des virgules, écrites comme dans « suivi par » ou par e-mail. Exemple : Ventes Fès : Sara Alami, karim@exemple.ma</small><textarea id="rights-services" rows="4" maxlength="6000" spellcheck="false"></textarea></label>
               <div class="flex flex-wrap gap-2"><button type="submit" class="secondary">Enregistrer les services</button></div>
             </form>
+            <section class="rights-people" aria-labelledby="rights-people-title">
+              <h3 id="rights-people-title">Exceptions par personne</h3>
+              <p>Au-dessus des droits de son rôle : ce que vous donnez ou retirez à une personne, jusqu'à une date si vous voulez. Elle s'applique dès sa prochaine action. Un message reçu, sur WhatsApp ou ailleurs, ne change jamais un droit : seulement cet écran.</p>
+              <div id="rights-people-list" class="rights-people-list"></div>
+              <form id="rights-people-form" class="rights-form">
+                <label>Personne <small>son e-mail, ou son nom complet tel que le portail l'affiche</small><input name="person" autocomplete="off" maxlength="120" required></label>
+                <label>Jusqu'au <small>vide : sans fin</small><input name="until" type="date"></label>
+                <label class="wide">Pourquoi <small>visible des administrateurs</small><input name="note" maxlength="300"></label>
+                <div class="answer-table"><table id="rights-people-table"></table></div>
+                <fieldset class="rights-agents"><legend>Agents</legend><div id="rights-people-agents"></div></fieldset>
+                <div class="flex flex-wrap gap-2">
+                  <button type="submit">Enregistrer l'exception</button>
+                  <button type="reset" class="secondary">Vider le formulaire</button>
+                </div>
+              </form>
+            </section>
           </section>
         </section>
 

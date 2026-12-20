@@ -548,14 +548,16 @@ export function buildApi({
   const rights = rightsBook ?? createMemoryRightsBook({ clock });
   // What one person may do, from their company's role; null for an account of
   // the cockpit itself.
-  const rightsSummary = (allowed) => (allowed ? { role: allowed.role, roleLabel: COMPANY_ROLE_LABELS[allowed.role] ?? allowed.role, modules: allowed.modules, agents: allowed.agents, scope: allowed.scope } : null);
+  const rightsSummary = (allowed) => (allowed ? { role: allowed.role, roleLabel: COMPANY_ROLE_LABELS[allowed.role] ?? allowed.role, modules: allowed.modules, agents: allowed.agents, scope: allowed.scope, exception: allowed.exception } : null);
+  // A person's rights: their role's, with the owner's exception for them.
+  const personRights = (state, principal) => rightsFor(state, principal.companyRole, { principal, today: isoDay(clock()) });
   // What one person held to « ses propres dossiers » owns (ownership.js);
   // null for a person who sees the whole company.
   // A person held to « son équipe ou service » owns what the people of their
   // services own.
   const ownershipFor = async (principal) => {
     const rightsState = principal?.companyRole ? await rights.state() : null;
-    const allowed = rightsState ? rightsFor(rightsState, principal.companyRole) : null;
+    const allowed = rightsState ? personRights(rightsState, principal) : null;
     if (!allowed?.ownOnly) {
       return null;
     }
@@ -608,7 +610,7 @@ export function buildApi({
     const allowed = await rightsOfPrincipal(principal);
     return (anomaly) => !allowed || allowed.can(anomalyModule(anomaly));
   };
-  const rightsOfPrincipal = async (principal) => (principal?.companyRole ? rightsFor(await rights.state(), principal.companyRole) : null);
+  const rightsOfPrincipal = async (principal) => (principal?.companyRole ? personRights(await rights.state(), principal) : null);
   const stock = stockBook ?? createMemoryStockBook({ clock });
   const privacy = privacyBook ?? createMemoryPrivacyBook({ clock });
   const budgets = budgetBook ?? createMemoryBudgetBook({ clock });
@@ -5114,6 +5116,7 @@ export function buildApi({
       agents: RIGHT_AGENTS,
       scopes: RIGHT_SCOPES,
       services: (await rights.state()).services ?? [],
+      people: (await rights.state()).people ?? [],
       updatedAt: (await rights.state()).updatedAt ?? null
     });
     app.get("/api/rights", decisionRouteOptions(), async (_request, reply) => {
@@ -5134,6 +5137,21 @@ export function buildApi({
           return reply.code(400).send({ error: error.message, details: { code: error.code } });
         }
         return sendDomainError(reply, "Services update failed.", error);
+      }
+    });
+    // The exceptions by person, above their role (cahier des charges WhatsApp,
+    // section 5): set by the owner and the administrators here only.
+    app.put("/api/rights/people", decisionRouteOptions(), async (request, reply) => {
+      try {
+        await rights.setExceptions(request.body?.people, { by: request.principal.userId ?? "direction" });
+        const people = (await rights.state()).people ?? [];
+        await auditSecurityEvent(repository, { type: "rights_changed", actorUserId: request.principal.userId, resourceType: "company", resourceId: companyId, metadata: { exceptions: people.map((entry) => entry.person) } });
+        return await rightsView();
+      } catch (error) {
+        if (error instanceof RightsError) {
+          return reply.code(400).send({ error: error.message, details: { code: error.code } });
+        }
+        return sendDomainError(reply, "Exceptions update failed.", error);
       }
     });
     app.put("/api/rights", decisionRouteOptions(), async (request, reply) => {

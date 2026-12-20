@@ -18,7 +18,7 @@ export const PLANS = Object.freeze({
 // of the rights matrix each one opens (security/rights.js). The steering,
 // the validations and the settings are every company's.
 export const PLAN_MODULE_RIGHTS = Object.freeze({
-  commercial: Object.freeze(["clients", "ventes"]),
+  commercial: Object.freeze(["clients", "ventes", "whatsapp"]),
   production: Object.freeze(["atelier"]),
   finance: Object.freeze(["finance"]),
   rh: Object.freeze(["rh"]),

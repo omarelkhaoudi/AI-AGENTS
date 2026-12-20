@@ -39,7 +39,7 @@ test("an offer names its modules and its storage; empty is all and no limit", ()
   const plan = planFromEnv({ HKIDS_PLAN: "starter", HKIDS_PLAN_MODULES: "commercial,production", HKIDS_PLAN_STORAGE_MB: "500" });
   assert.deepEqual(plan.modules, ["commercial", "production"]);
   assert.equal(plan.storageMb, 500);
-  assert.deepEqual([...planRightsModules(plan)].sort(), ["atelier", "clients", "ventes"]);
+  assert.deepEqual([...planRightsModules(plan)].sort(), ["atelier", "clients", "ventes", "whatsapp"]);
   assert.equal(planFromEnv({ HKIDS_PLAN: "starter", HKIDS_PLAN_MODULES: "all" }).modules, null);
   assert.equal(planFromEnv({ HKIDS_PLAN: "starter", HKIDS_PLAN_STORAGE_MB: "none" }).storageMb, null);
   assert.throws(() => planFromEnv({ HKIDS_PLAN: "starter", HKIDS_PLAN_MODULES: "compta" }), /inconnu/);

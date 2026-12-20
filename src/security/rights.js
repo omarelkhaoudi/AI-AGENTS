@@ -17,9 +17,17 @@ import { DATA_DIR, createFileJsonBook, createMemoryJsonBook } from "../agent/jso
 //
 // The salaries and the expenses marked confidential stay the direction's
 // whatever the matrix says (view_confidential).
+//
+// Above a person's role, the owner may set an exception for that person
+// (cahier des charges WhatsApp, section 5): actions or agents given, or taken
+// away, until a date if one is set. The company's WhatsApp conversations are
+// a module of their own, the direction's unless the owner opens it; the
+// messages the agents prepare stay in « Clients et messages ». Nothing read
+// in a message changes a right: only the owner, in the cockpit.
 
 export const MODULES = Object.freeze({
   clients: "Clients et messages",
+  whatsapp: "Messagerie WhatsApp de l'entreprise",
   ventes: "Devis, documents et ventes",
   atelier: "Commandes, atelier et stock",
   finance: "Caisse, budgets et comptabilité",
@@ -154,7 +162,8 @@ export const DEFAULT_RIGHTS = Object.freeze({
 // which carry their own checks.
 const ROUTE_MODULES = Object.freeze([
   ["/api/clients", "clients"],
-  ["/api/whatsapp", "clients"],
+  ["/api/whatsapp/drafts", "clients"],
+  ["/api/whatsapp", "whatsapp"],
   ["/api/documents", "ventes"],
   ["/api/commercial-files", "ventes"],
   ["/api/commercial", "ventes"],
@@ -288,11 +297,12 @@ function rightsOf(state, role) {
 // What one person may do: their company's role read against the matrix. A
 // person without a company role (an account of the cockpit itself) is not
 // held by it.
-export function rightsFor(state, companyRole) {
+export function rightsFor(state, companyRole, { principal = null, today = null } = {}) {
   if (!companyRole) {
     return null;
   }
-  const own = rightsOf(state, companyRole);
+  const exception = ADJUSTABLE_ROLES.includes(companyRole) ? exceptionFor(state, principal, today) : null;
+  const own = exception ? withException(rightsOf(state, companyRole), exception) : rightsOf(state, companyRole);
   // What the offer does not open is no one's.
   const rights = { ...own, modules: Object.fromEntries(Object.entries(own.modules).filter(([module]) => moduleInPlan(module))) };
   const can = (module, action = "consulter") => (rights.modules[module] ?? []).includes(action);
@@ -303,6 +313,8 @@ export function rightsFor(state, companyRole) {
     scope: rights.scope,
     // The largest discount granted without the direction; null: no limit.
     discountLimit: rights.discountLimit ?? null,
+    // The owner's exception for this person, if one applies.
+    exception: exception ? Object.freeze({ person: exception.person, note: exception.note, until: exception.until }) : null,
     // Held to its own clients, quotes, documents and orders, or to those of
     // its team or service.
     ownOnly: rights.scope === "propres" || rights.scope === "equipe",
@@ -358,8 +370,101 @@ function readRole(role, input) {
   return { modules, agents, scope: input?.scope ?? DEFAULT_RIGHTS[role].scope ?? "entreprise", discountLimit };
 }
 
+// --- Exceptions by person ----------------------------------------------------
+export const MAX_EXCEPTIONS = 100;
+const fold = (value) => String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+
+// The person an exception names: by e-mail, or by the whole name the portal
+// gave (never a first name alone: two Sara would share it).
+export function namesPerson(person, principal) {
+  const wanted = fold(person);
+  if (!wanted || !principal) {
+    return false;
+  }
+  return wanted.includes("@") ? wanted === fold(principal.email) : wanted === fold(principal.name);
+}
+
+function exceptionFor(state, principal, today) {
+  const day = today ?? new Date().toISOString().slice(0, 10);
+  return (state?.people ?? []).find((entry) => namesPerson(entry.person, principal) && (!entry.until || entry.until >= day)) ?? null;
+}
+
+// The role's rights with the exception: actions given (consulter with any),
+// actions taken (consulter taken closes the module), agents given or taken
+// (never the Director).
+function withException(base, exception) {
+  const modules = structuredClone(base.modules);
+  for (const [module, actions] of Object.entries(exception.grant?.modules ?? {})) {
+    const kept = new Set([...(modules[module] ?? []), "consulter", ...actions]);
+    modules[module] = ALL_ACTIONS.filter((action) => kept.has(action));
+  }
+  for (const [module, actions] of Object.entries(exception.revoke?.modules ?? {})) {
+    if (actions.includes("consulter")) {
+      delete modules[module];
+    } else if (modules[module]) {
+      modules[module] = modules[module].filter((action) => !actions.includes(action));
+    }
+  }
+  const agents = new Set([...base.agents, ...(exception.grant?.agents ?? [])]);
+  for (const agent of exception.revoke?.agents ?? []) {
+    if (agent !== "director") {
+      agents.delete(agent);
+    }
+  }
+  return { ...base, modules, agents: [...agents] };
+}
+
+function readModuleActions(input, what) {
+  const modules = {};
+  for (const [module, actions] of Object.entries(input ?? {})) {
+    if (!Object.hasOwn(MODULES, module)) {
+      throw new RightsError(`Module inconnu : ${module}.`, "EXCEPTION_INVALID");
+    }
+    const kept = [...new Set((Array.isArray(actions) ? actions : []).filter((action) => Object.hasOwn(ACTIONS, action)))];
+    if (kept.length > 0) {
+      modules[module] = ALL_ACTIONS.filter((action) => kept.includes(action));
+    }
+  }
+  if (what === "grant" && "parametres" in modules) {
+    throw new RightsError("Les paramètres de l'entreprise et des agents restent au propriétaire et aux administrateurs : ils ne se donnent pas par exception.", "RIGHTS_TOO_HIGH");
+  }
+  return modules;
+}
+
+export function readExceptions(input) {
+  const list = Array.isArray(input) ? input : [];
+  if (list.length > MAX_EXCEPTIONS) {
+    throw new RightsError(`${MAX_EXCEPTIONS} exceptions au plus.`, "EXCEPTION_INVALID");
+  }
+  const seen = new Set();
+  return list.map((entry, index) => {
+    const person = String(entry?.person ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
+    if (!person) {
+      throw new RightsError(`Exception ${index + 1} : dire à qui elle s'applique (son e-mail ou son nom complet).`, "EXCEPTION_INVALID");
+    }
+    if (!person.includes("@") && !person.includes(" ")) {
+      throw new RightsError(`Exception pour « ${person} » : écrire le nom complet ou l'e-mail, un prénom seul peut désigner deux personnes.`, "EXCEPTION_INVALID");
+    }
+    if (seen.has(fold(person))) {
+      throw new RightsError(`« ${person} » a deux exceptions : n'en garder qu'une.`, "EXCEPTION_INVALID");
+    }
+    seen.add(fold(person));
+    const until = String(entry?.until ?? "").trim();
+    if (until && !/^\d{4}-\d{2}-\d{2}$/.test(until)) {
+      throw new RightsError(`Exception pour « ${person} » : date de fin attendue AAAA-MM-JJ, ou vide.`, "EXCEPTION_INVALID");
+    }
+    const agents = (value) => [...new Set((Array.isArray(value) ? value : []).filter((agent) => Object.hasOwn(AGENT_LABELS, agent) && agent !== "director"))];
+    const grant = { modules: readModuleActions(entry?.grant?.modules, "grant"), agents: agents(entry?.grant?.agents) };
+    const revoke = { modules: readModuleActions(entry?.revoke?.modules, "revoke"), agents: agents(entry?.revoke?.agents) };
+    if (Object.keys(grant.modules).length + grant.agents.length + Object.keys(revoke.modules).length + revoke.agents.length === 0) {
+      throw new RightsError(`Exception pour « ${person} » : rien n'est donné ni retiré.`, "EXCEPTION_INVALID");
+    }
+    return { person, grant, revoke, until: until || null, note: String(entry?.note ?? "").trim().slice(0, 300) };
+  });
+}
+
 export const DEFAULT_RIGHTS_PATH = join(DATA_DIR, "droits.json");
-const EMPTY = Object.freeze({ roles: {}, services: [], updatedAt: null, updatedBy: null });
+const EMPTY = Object.freeze({ roles: {}, services: [], people: [], updatedAt: null, updatedBy: null });
 
 function rightsBook(book, clock) {
   return Object.freeze({
@@ -378,6 +483,23 @@ function rightsBook(book, clock) {
       return book.change((state) => {
         state.services = services;
         state.updatedAt = clock().toISOString();
+        state.updatedBy = String(by ?? "direction");
+        return structuredClone(state);
+      });
+    },
+
+    // The exceptions by person, replaced whole; each keeps who set it and when.
+    async setExceptions(input, { by = "direction" } = {}) {
+      const people = readExceptions(input);
+      return book.change((state) => {
+        const at = clock().toISOString();
+        const before = new Map((state.people ?? []).map((entry) => [fold(entry.person), entry]));
+        state.people = people.map((entry) => {
+          const kept = before.get(fold(entry.person));
+          const same = kept && JSON.stringify({ ...kept, setAt: undefined, setBy: undefined }) === JSON.stringify({ ...entry, setAt: undefined, setBy: undefined });
+          return same ? kept : { ...entry, setAt: at, setBy: String(by ?? "direction") };
+        });
+        state.updatedAt = at;
         state.updatedBy = String(by ?? "direction");
         return structuredClone(state);
       });

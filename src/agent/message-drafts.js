@@ -145,6 +145,12 @@ export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clo
     },
 
     // What waits, the most pressing first, and what was decided lately.
+    // Every message the book keeps (90 days of the decided ones), for the
+    // pilot's measure.
+    async all() {
+      return (await book.load()).drafts.map(shown);
+    },
+
     async list({ settled = 30 } = {}) {
       const all = (await book.load()).drafts.map(shown);
       const rank = (draft) => (draft.status === "reporte" ? 2 : draft.priority === "haute" ? 0 : 1);

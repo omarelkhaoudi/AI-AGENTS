@@ -4502,6 +4502,32 @@
   .task-client {
     @apply flex items-center gap-1.5;
   }
+  /* The measure of the WhatsApp pilot. */
+  .measure-banner {
+    @apply mb-3 rounded-xl border border-warn bg-warn-soft px-3 py-2 text-[13px];
+  }
+  .measure-banner[data-confirmed="1"] {
+    @apply border-line bg-surface-2;
+  }
+  .measure-more {
+    @apply mt-3 rounded-xl border border-line px-3 py-2 text-[13px];
+  }
+  .measure-more summary {
+    @apply cursor-pointer font-semibold text-brand;
+  }
+  .measure-settings {
+    @apply mt-3 flex flex-col gap-3;
+  }
+  .measure-grid {
+    @apply grid gap-3 sm:grid-cols-2 lg:grid-cols-3;
+  }
+  .measure-settings label {
+    @apply flex flex-col gap-1 font-semibold;
+  }
+  .measure-settings label small {
+    @apply font-normal text-muted;
+  }
+
   /* The company's WhatsApp numbers. */
   .wa-lines-list {
     @apply grid gap-2 md:grid-cols-2;

@@ -700,6 +700,49 @@
             <div id="pilot-tiles" class="pilot-tiles"></div>
             <div id="pilot-insights" class="view-insights mt-4" hidden></div>
           </section>
+          <section id="measure-panel" class="panel pilot-panel" aria-labelledby="measure-title" hidden>
+            <header class="pilot-head">
+              <div class="min-w-0 flex-[1_1_260px]">
+                <h3 id="measure-title">Mesure du pilote WhatsApp</h3>
+                <p class="muted text-[13px]">Temps gagné, tâches administratives en moins, suivi des clients et argent économisé. Les nombres sont comptés sur les carnets du cockpit ; les heures et les dirhams sont des estimations, calculées avec les hypothèses écrites à côté. Réservé à la direction.</p>
+              </div>
+              <form id="measure-period" class="pilot-period">
+                <label>Du<input name="from" type="date"></label>
+                <label>Au<input name="to" type="date"></label>
+                <button type="submit" class="secondary">Afficher</button>
+                <button type="button" class="secondary" id="measure-export"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Exporter</button>
+              </form>
+            </header>
+            <p id="measure-banner" class="measure-banner" hidden></p>
+            <div id="measure-tiles" class="pilot-tiles"></div>
+            <details class="measure-more">
+              <summary>Le détail, acte par acte</summary>
+              <div id="measure-acts"></div>
+            </details>
+            <details class="measure-more">
+              <summary>Les hypothèses de la direction</summary>
+              <form id="measure-settings" class="measure-settings">
+                <div id="measure-minutes" class="measure-grid"></div>
+                <div class="measure-grid">
+                  <label>Coût d'une heure de travail administratif (MAD) <small>salaire chargé d'une personne qui faisait ces tâches</small><input name="hourlyCostMad" inputmode="decimal"></label>
+                  <label>Heures administratives par semaine avant le pilote <small>déclarées par la direction, pour comparer</small><input name="adminHoursPerWeek" inputmode="decimal"></label>
+                  <label>Cours du dollar (MAD) <small>pour le coût de l'IA et de Meta</small><input name="usdToMad" inputmode="decimal"></label>
+                  <label>Tarif Meta d'un message de service ($) <small>tarif partenaire, à vérifier sur la facture</small><input name="serviceUsd" inputmode="decimal"></label>
+                  <label>Tarif Meta d'un modèle ($) <small>quand la fenêtre de 24 h est fermée</small><input name="templateUsd" inputmode="decimal"></label>
+                  <label>Messages de service offerts par mois <small>par numéro, selon Meta</small><input name="freeServicePerMonth" inputmode="numeric"></label>
+                </div>
+                <label>Comment le temps d'avant a été estimé <textarea name="note" rows="2" maxlength="500"></textarea></label>
+                <div class="flex flex-wrap gap-2">
+                  <button type="submit" class="secondary">Enregistrer</button>
+                  <button type="submit" class="primary" name="confirm" value="1">Enregistrer et confirmer les hypothèses</button>
+                </div>
+              </form>
+            </details>
+            <details class="measure-more">
+              <summary>Jour par jour</summary>
+              <div id="measure-daily"></div>
+            </details>
+          </section>
           <details id="commercial-rules" class="panel commercial-rules">
             <summary><strong>Règles commerciales</strong><small id="commercial-rules-summary" class="muted"></small></summary>
             <p class="muted text-[13px]">Elles déclenchent les alertes commerciales : devis expiré, remise au-delà du plafond, commande terminée sous la marge minimale. Une règle laissée vide ne donne aucune alerte. L'écart entre un devis et sa commande, et un client écrit de plusieurs façons, sont signalés dans tous les cas.</p>

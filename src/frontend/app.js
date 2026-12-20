@@ -4626,6 +4626,129 @@ const ANOMALY_KIND_LABELS = Object.freeze({
   rupture_stock: "rupture de stock"
 });
 
+// --- The measure of the WhatsApp pilot (agent/pilot-measure.js) --------------
+// Counted figures and estimates side by side, each estimate with its
+// hypothesis. The direction's only: the panel stays hidden for the others.
+const measurePanel = document.querySelector("#measure-panel");
+const measurePeriodForm = document.querySelector("#measure-period");
+const measureSettingsForm = document.querySelector("#measure-settings");
+const measureView = { data: null };
+const measureQuery = () => {
+  const read = (name) => measurePeriodForm.elements[name]?.value ?? "";
+  return new URLSearchParams(Object.entries({ from: read("from"), to: read("to") }).filter(([, value]) => value)).toString();
+};
+measurePeriodForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  refreshMeasure();
+});
+
+async function refreshMeasure() {
+  try {
+    const query = measureQuery();
+    const response = await fetch(`/api/pilot/measure${query ? `?${query}` : ""}`, { headers: await authHeaders() });
+    if (response.status === 403 || response.status === 401) {
+      measurePanel.hidden = true;
+      return;
+    }
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(payload.error ?? "La mesure du pilote n'a pas pu être calculée.");
+    }
+    measureView.data = payload;
+    measurePanel.hidden = false;
+    renderMeasure(payload);
+  } catch (error) {
+    measurePanel.hidden = false;
+    document.querySelector("#measure-tiles").innerHTML = `<p class="muted text-[13px]">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+function renderMeasure({ measure, settings, acts }) {
+  const { period, timeSaved, adminWork, clients, money } = measure;
+  if (!measurePeriodForm.elements.from.value) measurePeriodForm.elements.from.value = period.from;
+  if (!measurePeriodForm.elements.to.value) measurePeriodForm.elements.to.value = period.to;
+  const decimal = (value, unit = "") => (value === null || value === undefined ? "—" : `${String(value).replace(".", ",")}${unit}`);
+  const mad = (value) => (value === null || value === undefined ? "—" : `${Math.round(value).toLocaleString("fr-FR")} MAD`);
+  const delay = (minutes) => (minutes === null ? "—" : minutes < 60 ? `${Math.round(minutes)} min` : `${decimal(Math.round((minutes / 60) * 10) / 10)} h`);
+  const banner = document.querySelector("#measure-banner");
+  banner.hidden = false;
+  banner.dataset.confirmed = measure.confirmed ? "1" : "0";
+  banner.textContent = measure.confirmed
+    ? `Hypothèses confirmées par ${measure.confirmedBy} le ${formatIsoDay(measure.confirmedAt.slice(0, 10))}.`
+    : "Hypothèses proposées par le cockpit, pas encore confirmées par la direction : les heures et les dirhams sont indicatifs. Ouvrez « Les hypothèses de la direction » pour les ajuster et les confirmer.";
+  const tiles = [
+    ["Temps gagné", decimal(timeSaved.hours, " h"), [`${adminWork.acts} actes faits par les agents`, timeSaved.perWeek !== null ? `${decimal(timeSaved.perWeek, " h")} par semaine` : "", timeSaved.shareOfBaseline !== null ? `${decimal(timeSaved.shareOfBaseline, " %")} des ${decimal(timeSaved.baselineHoursPerWeek, " h")} déclarées avant` : "estimation : nombre × minutes par acte"].filter(Boolean).join(" · ")],
+    ["Tâches administratives en moins", String(adminWork.preparedByAgents), `messages préparés par les agents et envoyés après validation${adminWork.agentShare !== null ? ` (${decimal(adminWork.agentShare, " %")} des messages)` : ""}${adminWork.asIsShare !== null ? ` · ${decimal(adminWork.asIsShare, " %")} validés sans modification` : ""}${adminWork.refused > 0 ? ` · ${adminWork.refused} refusé${adminWork.refused > 1 ? "s" : ""}` : ""}`],
+    ["Suivi des clients", decimal(clients.answeredShare, " %"), `${clients.answered} répondu${clients.answered > 1 ? "s" : ""} sur ${clients.received} message${clients.received > 1 ? "s" : ""} de clients · délai médian ${delay(clients.medianReplyMinutes)} · ${clients.over24h} au-delà de 24 h${clients.quoteFollowUps > 0 ? ` · ${clients.quoteFollowUps} relance${clients.quoteFollowUps > 1 ? "s" : ""} de devis` : ""}`],
+    ["Tâches à temps", decimal(clients.onTimeShare, " %"), `${clients.tasksOnTime} sur ${clients.tasksDue} tâche${clients.tasksDue > 1 ? "s" : ""} à échéance`],
+    ["Argent économisé", money.netMad === null ? "—" : mad(money.netMad), money.netMad === null ? `coût d'une heure à renseigner · IA ${mad(money.aiMad)}, Meta ${mad(money.metaMad)}` : `temps gagné ${mad(money.timeValueMad)} − IA ${mad(money.aiMad)} − Meta ${mad(money.metaMad)}`]
+  ];
+  document.querySelector("#measure-tiles").innerHTML = tiles.map(([label, value, hint]) => `
+    <div class="pilot-tile">${tileIcon(label)}<span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong><small>${escapeHtml(hint)}</small></div>
+  `).join("") + `<p class="pilot-foot muted">Du ${escapeHtml(formatIsoDay(period.from))} au ${escapeHtml(formatIsoDay(period.to))} (${period.days} jours). Coût Meta : ${money.metaMessages.service} message${money.metaMessages.service > 1 ? "s" : ""} de service (${money.metaMessages.freePerMonth} offerts par mois) et ${money.metaMessages.templates} modèle${money.metaMessages.templates > 1 ? "s" : ""}.</p>`;
+  document.querySelector("#measure-acts").innerHTML = `<div class="answer-table"><table><thead><tr><th>Acte fait par les agents</th><th>Nombre</th><th>Minutes par acte</th><th>Heures</th></tr></thead><tbody>${timeSaved.acts.map((act) => `<tr><td>${escapeHtml(act.label)}</td><td>${act.count}</td><td>${decimal(act.minutes)}</td><td>${decimal(act.hours)}</td></tr>`).join("")}</tbody></table></div>`;
+  document.querySelector("#measure-daily").innerHTML = `<div class="answer-table"><table><thead><tr><th>Jour</th><th>Envoyés</th><th>Non partis</th><th>Validés</th><th>Refusés</th><th>Tâches</th><th>Terminées</th><th>Clients</th><th>IA ($)</th><th>Meta ($)</th></tr></thead><tbody>${measure.daily.map((day) => `<tr><td>${escapeHtml(formatIsoDay(day.day))}</td><td>${day.sent}</td><td>${day.failed}</td><td>${day.validated}</td><td>${day.refused}</td><td>${day.tasks}</td><td>${day.tasksFinished}</td><td>${day.clientMessages}</td><td>${decimal(day.aiUsd)}</td><td>${decimal(day.metaUsd)}</td></tr>`).join("")}</tbody></table></div>`;
+  if (!measureSettingsForm.contains(document.activeElement)) {
+    document.querySelector("#measure-minutes").innerHTML = Object.entries(acts).map(([id, act]) => `<label>${escapeHtml(act.label)} <small>minutes gagnées par acte</small><input name="minutes.${escapeHtml(id)}" inputmode="decimal" value="${escapeHtml(String(settings.minutes[id] ?? act.minutes))}"></label>`).join("");
+    const fields = measureSettingsForm.elements;
+    fields.hourlyCostMad.value = settings.hourlyCostMad ?? "";
+    fields.adminHoursPerWeek.value = settings.baseline?.adminHoursPerWeek ?? "";
+    fields.usdToMad.value = settings.usdToMad ?? "";
+    fields.serviceUsd.value = settings.meta?.serviceUsd ?? "";
+    fields.templateUsd.value = settings.meta?.templateUsd ?? "";
+    fields.freeServicePerMonth.value = settings.meta?.freeServicePerMonth ?? "";
+    fields.note.value = settings.baseline?.note ?? "";
+  }
+}
+
+measureSettingsForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const fields = measureSettingsForm.elements;
+  const minutes = Object.fromEntries([...measureSettingsForm.querySelectorAll("[name^='minutes.']")].map((input) => [input.name.slice(8), input.value]));
+  const body = {
+    minutes,
+    hourlyCostMad: fields.hourlyCostMad.value,
+    usdToMad: fields.usdToMad.value,
+    meta: { serviceUsd: fields.serviceUsd.value, templateUsd: fields.templateUsd.value, freeServicePerMonth: fields.freeServicePerMonth.value },
+    baseline: { adminHoursPerWeek: fields.adminHoursPerWeek.value, note: fields.note.value },
+    confirm: event.submitter?.name === "confirm"
+  };
+  try {
+    const response = await fetch("/api/pilot/measure/settings", { method: "PUT", headers: { "content-type": "application/json", ...(await authHeaders()) }, body: JSON.stringify(body) });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(payload.error ?? "Les hypothèses n'ont pas pu être enregistrées.");
+    }
+    showToast(body.confirm ? "Hypothèses enregistrées et confirmées : la mesure les reprend." : "Hypothèses enregistrées.");
+    document.activeElement?.blur?.();
+    await refreshMeasure();
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+});
+
+document.querySelector("#measure-export").addEventListener("click", async () => {
+  try {
+    const query = measureQuery();
+    const response = await fetch(`/api/pilot/measure/export${query ? `?${query}` : ""}`, { headers: await authHeaders() });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error ?? "La mesure n'a pas pu être exportée.");
+    }
+    const name = /filename="([^"]+)"/.exec(response.headers.get("content-disposition") ?? "")?.[1] ?? "mesure-pilote.csv";
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+});
+
 // The pilot's indicators (CDC V2 annex): each tile says what it counts.
 async function refreshPilot() {
   const read = (name) => pilotPeriodForm.querySelector(`[name='${name}']`)?.value ?? "";
@@ -4815,6 +4938,7 @@ improvementList.addEventListener("click", async (event) => {
 
 async function refreshImprovement() {
   refreshPilot();
+  refreshMeasure();
   refreshCommercialRules();
   try {
     const response = await fetch("/api/improvement", { headers: await authHeaders() });
@@ -9294,6 +9418,7 @@ const TILE_ICONS = Object.freeze({
   "Revenu mensuel": "trend", "Entreprises actives": "building", "À encaisser": "wallet", "En retard": "clock",
   "Commandes en retard": "clock", "Délai moyen de résolution": "gauge", "Anomalies détectées": "alert", "Procédures approuvées": "check-circle",
   "Incidents récurrents": "refresh", "Temps administratif économisé": "zap", "Fausses alertes": "shield",
+  "Temps gagné": "zap", "Tâches administratives en moins": "check-circle", "Suivi des clients": "user-check", "Tâches à temps": "clock", "Argent économisé": "coins",
   "À valider": "shield", "À analyser": "search", "Anomalies ouvertes": "alert", "Règles en vigueur": "scale",
   "Toutes": "layers", "À surveiller": "alert", "En atelier": "hammer", "À lancer": "clock", "Installées": "check-circle",
   "Devis émis": "file-pen", "Transformation": "target", "CA commandé": "receipt", "CA facturé": "file", "CA encaissé": "wallet", "Publicité": "megaphone"

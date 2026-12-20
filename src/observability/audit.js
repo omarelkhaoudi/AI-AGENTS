@@ -83,7 +83,9 @@ export const AUDIT_EVENT_TYPES = Object.freeze([
   // or made the main one (whatsapp-lines.js).
   "whatsapp_line_changed",
   // The journal itself taken out (GET /api/audit/export).
-  "audit_exported"
+  "audit_exported",
+  // The direction set or confirmed the hypotheses of the pilot's measure.
+  "pilot_settings_changed"
 ]);
 
 // The same, as the direction reads them in the cockpit's journal.
@@ -128,6 +130,7 @@ export const AUDIT_EVENT_LABELS = Object.freeze({
   voice_instruction_confirmed: "Vocal de la direction confirmé",
   whatsapp_line_changed: "Numéro WhatsApp modifié",
   audit_exported: "Journal exporté",
+  pilot_settings_changed: "Hypothèses de la mesure du pilote modifiées",
   request_created: "Demande reçue",
   request_duplicate_skipped: "Demande en double écartée",
   plan_created: "Plan créé",

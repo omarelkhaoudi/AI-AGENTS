@@ -59,6 +59,7 @@ import { ANOMALY_STATUSES, ImprovementError, RULE_STATUSES, SEVERITIES, TASK_STA
 import { createMemoryReceiptStore } from "../agent/receipt-store.js";
 import { TeamBookError, createMemoryTeamBook } from "../agent/team-book.js";
 import { minutesPerMissionFromEnv, pilotIndicators, pilotPeriod } from "../agent/pilot-indicators.js";
+import { PILOT_ACTS, PilotMeasureError, createMemoryPilotMeasureBook, createPilotMeasureSettings, pilotMeasure } from "../agent/pilot-measure.js";
 import { COMMERCIAL_RULE_LIMITS, commercialFacts, readCommercialRules } from "../agent/commercial-alerts.js";
 import { StockBookError, createMemoryStockBook, stockFacts } from "../agent/stock-book.js";
 import { PRIVACY_REQUEST_KINDS, PrivacyBookError, createMemoryPrivacyBook, processingRegister } from "../agent/privacy-book.js";
@@ -272,6 +273,8 @@ export function buildApi({
   // The company's WhatsApp numbers, their state (data/whatsapp-numeros.json
   // for the server process).
   whatsAppLineBook = null,
+  // The hypotheses of the pilot's measure (data/mesure-pilote.json).
+  pilotMeasureBook = null,
   // The tasks' proofs: photos and documents (data/preuves for the server).
   taskProofStore = null,
   // The day each validation of the repository put off comes back
@@ -3137,6 +3140,126 @@ export function buildApi({
       }
     });
 
+    // --- The measure of the WhatsApp pilot (pilot-measure.js) ----------------
+    // The direction's: it tells what an hour costs. Counted from the books,
+    // estimated from hypotheses the direction confirms.
+    const pilotSettings = createPilotMeasureSettings({ book: pilotMeasureBook ?? createMemoryPilotMeasureBook(), clock });
+    const measureOf = async (request) => {
+      const today = clock();
+      const period = pilotPeriod({ from: typeof request.query?.from === "string" ? request.query.from : "", to: typeof request.query?.to === "string" ? request.query.to : "", start: pilotStart, today });
+      const months = new Set();
+      for (let day = Date.parse(`${period.from}T00:00:00Z`); day <= Date.parse(`${period.to}T00:00:00Z`); day += 86_400_000) {
+        months.add(new Date(day).toISOString().slice(0, 7));
+      }
+      const summaries = await Promise.all([...months].map((month) => usage.summary({ month }).catch(() => null)));
+      const [settings, messages, drafts, { anomalies }] = await Promise.all([pilotSettings.get(), whatsAppInbox.messages({ limit: 1000 }), messageDrafts.all(), improvement.state()]);
+      return {
+        measure: pilotMeasure({ ...period, settings, messages, drafts, anomalies, aiDays: summaries.flatMap((summary) => summary?.byDay ?? []), today }),
+        settings,
+        acts: PILOT_ACTS,
+        pilotStart: pilotStart || null
+      };
+    };
+    const directionOnly = async (request, reply, what) => {
+      if (seesConfidential(request)) {
+        return true;
+      }
+      await auditSecurityEvent(repository, { type: "authorization_denied", actorUserId: request.principal.userId, resourceType: "pilot_measure", resourceId: what, metadata: { method: request.method } });
+      reply.code(403).send({ error: "Réservé à la direction : la mesure du pilote dit ce que coûte une heure de travail." });
+      return false;
+    };
+    app.get("/api/pilot/measure", readRouteOptions(), async (request, reply) => {
+      if (!(await directionOnly(request, reply, "measure"))) {
+        return reply;
+      }
+      try {
+        return await measureOf(request);
+      } catch (error) {
+        return sendDomainError(reply, "Mesure du pilote indisponible.", error);
+      }
+    });
+    app.put("/api/pilot/measure/settings", decisionRouteOptions(), async (request, reply) => {
+      if (!(await directionOnly(request, reply, "settings"))) {
+        return reply;
+      }
+      try {
+        const by = request.principal.name ?? request.principal.userId ?? "direction";
+        const body = request.body && typeof request.body === "object" ? request.body : {};
+        const settings = await pilotSettings.set(body, { by });
+        await auditSecurityEvent(repository, { type: "pilot_settings_changed", actorUserId: request.principal.userId ?? null, resourceType: "pilot_measure", resourceId: "settings", metadata: { fields: Object.keys(body), confirmed: body.confirm === true, hourlyCostMad: settings.hourlyCostMad, minutes: settings.minutes } });
+        return { settings };
+      } catch (error) {
+        if (error instanceof PilotMeasureError) {
+          return reply.code(400).send({ error: error.message, details: { code: error.code } });
+        }
+        return sendDomainError(reply, "Mesure du pilote : l'enregistrement a échoué.", error);
+      }
+    });
+    // The measure as a file, for Hiba's sales and investors: the summary,
+    // each hypothesis beside its figure, then day by day.
+    app.get("/api/pilot/measure/export", readRouteOptions(), async (request, reply) => {
+      if (!(await directionOnly(request, reply, "export"))) {
+        return reply;
+      }
+      try {
+        const { measure } = await measureOf(request);
+        const cell = (value) => {
+          const text = value === null || value === undefined ? "" : String(value).replace(/\r?\n/g, " ");
+          const safe = /^[=+\-@\t]/.test(text) ? `'${text}` : text;
+          return /[";]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+        };
+        const row = (...values) => values.map(cell).join(";");
+        const said = measure.confirmed ? `hypothèses confirmées par ${measure.confirmedBy} le ${measure.confirmedAt.slice(0, 10)}` : "hypothèses proposées par le cockpit, pas encore confirmées par la direction";
+        const lines = [
+          row("Mesure du pilote WhatsApp", `du ${measure.period.from} au ${measure.period.to}`, `${measure.period.days} jours`, said),
+          "",
+          row("Temps gagné (estimation)", "Nombre", "Minutes par acte (hypothèse)", "Heures"),
+          ...measure.timeSaved.acts.map((act) => row(act.label, act.count, act.minutes, act.hours)),
+          row("Total", measure.adminWork.acts, "", measure.timeSaved.hours),
+          row("Par semaine", "", "", measure.timeSaved.perWeek),
+          row("Heures administratives par semaine avant le pilote (déclarées)", "", "", measure.timeSaved.baselineHoursPerWeek),
+          row("Part du temps administratif d'avant", "", "", measure.timeSaved.shareOfBaseline === null ? "" : `${measure.timeSaved.shareOfBaseline} %`),
+          "",
+          row("Travail administratif (compté)", "Valeur"),
+          row("Messages préparés par les agents et envoyés après validation", measure.adminWork.preparedByAgents),
+          row("Messages écrits par une personne", measure.adminWork.writtenByPeople),
+          row("Part préparée par les agents (%)", measure.adminWork.agentShare),
+          row("Validés sans modification", measure.adminWork.validatedAsIs),
+          row("Part validée sans modification (%)", measure.adminWork.asIsShare),
+          row("Messages refusés", measure.adminWork.refused),
+          "",
+          row("Suivi des clients (compté)", "Valeur"),
+          row("Messages de clients reçus", measure.clients.received),
+          row("Répondus", measure.clients.answered),
+          row("Part répondue (%)", measure.clients.answeredShare),
+          row("Délai médian de réponse (minutes)", measure.clients.medianReplyMinutes),
+          row("Sans réponse en 24 h, ou répondus après 24 h", measure.clients.over24h),
+          row("Relances de devis envoyées", measure.clients.quoteFollowUps),
+          row("Tâches à échéance", measure.clients.tasksDue),
+          row("Terminées à temps", measure.clients.tasksOnTime),
+          row("Part à temps (%)", measure.clients.onTimeShare),
+          "",
+          row("Argent (estimation, MAD)", "Valeur"),
+          row("Coût d'une heure de travail administratif (hypothèse)", measure.money.hourlyCostMad),
+          row("Valeur du temps gagné", measure.money.timeValueMad),
+          row("Coût de l'IA (compté)", measure.money.aiMad),
+          row("Coût Meta (tarifs partenaires, à vérifier sur la facture)", measure.money.metaMad),
+          row("Économie nette", measure.money.netMad),
+          row("Cours du dollar (hypothèse)", measure.money.usdToMad),
+          "",
+          row("Jour", "Messages envoyés", "Non partis", "Validés", "dont modifiés", "Refusés", "Tâches données", "Tâches terminées", "Messages de clients", "Coût IA ($)", "Coût Meta ($)"),
+          ...measure.daily.map((day) => row(day.day, day.sent, day.failed, day.validated, day.editedValidated, day.refused, day.tasks, day.tasksFinished, day.clientMessages, day.aiUsd, day.metaUsd))
+        ];
+        return reply
+          .header("content-type", "text/csv; charset=utf-8")
+          .header("content-disposition", `attachment; filename="mesure-pilote-${measure.period.from}-au-${measure.period.to}.csv"`)
+          .header("cache-control", "private, no-store")
+          .send(`\uFEFF${lines.join("\r\n")}\r\n`);
+      } catch (error) {
+        return sendDomainError(reply, "Mesure du pilote indisponible.", error);
+      }
+    });
+
     // The pilot's indicators over a period (CDC V2 annex), from the books.
     app.get("/api/improvement/pilot", readRouteOptions(), async (request, reply) => {
       try {
@@ -5878,7 +6001,7 @@ const PUBLIC_API_ROUTES = Object.freeze([
 // the company's whole data in a ZIP and the accounting pack, heavy to build
 // for anyone who asks, and the audit log, which is nobody's to read there.
 const DEMO_OPEN_ROUTES = new Set(["POST /api/agent/chat"]);
-const DEMO_CLOSED_ROUTES = new Set(["GET /api/company/export", "GET /api/accounting/pack", "GET /api/audit", "GET /api/audit/export"]);
+const DEMO_CLOSED_ROUTES = new Set(["GET /api/company/export", "GET /api/accounting/pack", "GET /api/audit", "GET /api/audit/export", "GET /api/pilot/measure/export"]);
 export const DEMO_READ_ONLY_MESSAGE = "Démonstration : cette action n'est pas enregistrée. Créez votre entreprise pour l'essayer avec vos propres données.";
 // A question, not a file: the demonstration's conversation takes text only.
 const DEMO_CHAT_BODY_LIMIT_BYTES = 16 * 1024;

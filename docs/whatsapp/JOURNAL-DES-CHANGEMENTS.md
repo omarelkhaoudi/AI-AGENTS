@@ -1,0 +1,30 @@
+# Journal des changements — WhatsApp (cahier des charges du 17/12/2026)
+
+Ce qui a été livré pour le MVP WhatsApp (P0), dans l'ordre, avec le commit de chaque livraison. Chaque livraison est passée par la recherche de secrets, le contrôle du code et toute la suite de tests, puis a été mise en ligne sur les cinq cockpits du serveur. Les fonctionnalités qui existaient avant sont gardées.
+
+| Date | Commit | Ce qui change pour l'utilisateur | Section du cahier |
+| --- | --- | --- | --- |
+| 17/12 | `4795f85` | Un vocal de la direction sur WhatsApp est relu (« J'ai compris : … ») et attend « oui ». La direction peut aussi corriger par écrit, ou dire « non ». | 3, 16 |
+| 17/12 | `1125515` | **Tout arrêter** dans Équipe IA : plus rien ne part tout seul. Un bandeau le dit à toute l'équipe, et **Reprendre** relance. | 6, 12, 16 |
+| 18/12 | `a800b37` | Le centre de validation : chaque message préparé par un agent attend, avec son objectif. Il part une fois validé, et une seule fois (Valider, Modifier, Refuser, Reporter, validation groupée). | 7 |
+| 18/12 | `70ba08e` | Les actions retenues des agents et les documents rejoignent **Validations**, avec les mêmes quatre boutons. Avant d'agir, le cockpit vérifie que l'agent a toujours son outil. | 6, 7 |
+| 18/12 | `eb5d063` | Les tâches ont dix statuts, de « à valider » à « vérifiée ». « Terminée » demande une preuve, et un registre se filtre par statut, métier et retard. | 8 |
+| 18/12 | `8abc685` | Dans le cockpit, un vocal est relu avant de partir : on peut le corriger, le supprimer ou l'envoyer. Il ne part jamais seul. | 3 |
+| 18/12 | `11845bd` | Une instruction à plusieurs actions devient des tâches liées. Le message au client attend leurs réponses, puis la validation. | 3, 8 |
+| 20/12 | `d540ada` | La messagerie WhatsApp de l'entreprise appartient à la direction, sauf si le propriétaire l'ouvre. Il peut donner ou retirer des droits à une personne, jusqu'à une date. | 5 |
+| 20/12 | `a1d105f` | Plusieurs numéros par entreprise, chacun suspendu, déconnecté ou rebranché depuis le cockpit. On répond depuis le numéro auquel la personne a écrit. | 2 |
+| 20/12 | `7b3cb11` | Le journal suit chaque message, du début à la fin : envoyé, non parti ou refusé. On l'exporte, et chaque ligne porte une empreinte. Un envoi coupé en route n'est jamais renvoyé tout seul. | 11, 14 |
+| 20/12 | `0fcf562` | La mesure du pilote : temps gagné, tâches administratives faites par les agents, suivi des clients, argent économisé. Chaque chiffre est estimé à partir d'une hypothèse, que la direction confirme. | 13 |
+| 20/12 | à venir | Le plan de tests, les fiches par rôle, le guide de branchement et la matrice des droits (ce dossier). S'y ajoute le test de sécurité du message client qui se fait passer pour un ordre. | 17 |
+
+Pendant la même période, sans lien avec WhatsApp, le commit `3f53c61` (18/12) a ajouté au devis les unités, les lots avec sous-totaux et les lignes en option, comme Hiba l'avait demandé pour le devis de bureau de 70 m².
+
+## Ce qui reste pour le pilote
+
+- **Décisions de Hiba** :
+  - le paiement à réception et les échéances du plan de paiement ;
+  - le coût d'une heure administrative, les heures d'avant, et la confirmation des minutes par acte ;
+  - les dates du pilote et les deux collaborateurs.
+- **Chez Meta** : la vérification de l'entreprise et l'approbation des modèles de message (voir [GUIDE-BRANCHEMENT-WHATSAPP.md](GUIDE-BRANCHEMENT-WHATSAPP.md)).
+- **Le pilote H-KIDS** : deux semaines, suivies avec [PLAN-DE-TESTS.md](PLAN-DE-TESTS.md), puis le bilan.
+- **Après le pilote** : P1, puis P2 du cahier des charges.

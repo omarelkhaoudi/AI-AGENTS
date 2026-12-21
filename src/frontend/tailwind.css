@@ -5281,6 +5281,23 @@
     @apply mt-1 block text-[11px] text-muted;
   }
 
+  /* The file a client sent with a message, or why it was not kept. */
+  .wa-piece {
+    @apply mt-1 inline-flex items-center gap-1.5 text-[13px];
+  }
+
+  .wa-piece svg {
+    @apply size-4 shrink-0;
+  }
+
+  .wa-piece small {
+    @apply text-[11px] text-muted;
+  }
+
+  .wa-piece.is-missing {
+    @apply text-warn;
+  }
+
   /* An exchange whose document is to confirm: the reason, and the decision. */
   .wa-link {
     @apply grid gap-2 rounded-2xl border border-warn/40 bg-warn-soft px-3 py-2.5 text-[13px];

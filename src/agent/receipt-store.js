@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DATA_DIR } from "./json-book.js";
 
@@ -16,15 +16,20 @@ export function createMemoryReceiptStore() {
     },
     async get(id) {
       return files.has(id) ? Buffer.from(files.get(id)) : null;
+    },
+    async remove(id) {
+      files.delete(id);
     }
   });
 }
 
-export function createFileReceiptStore({ dir = DEFAULT_RECEIPTS_DIR } = {}) {
+// extensions: what may be kept (the WhatsApp pieces keep more than a receipt).
+export function createFileReceiptStore({ dir = DEFAULT_RECEIPTS_DIR, extensions = ["jpg", "png", "pdf"] } = {}) {
   // The id is made by the cash book (a UUID and an extension); anything else
   // never reaches the disk.
+  const allowed = new RegExp(`^[0-9a-f-]{36}\\.(${extensions.map((extension) => extension.replace(/[^a-z0-9]/g, "")).join("|")})$`);
   const path = (id) => {
-    if (!/^[0-9a-f-]{36}\.(jpg|png|pdf)$/.test(id)) {
+    if (!allowed.test(id)) {
       throw new Error("Invalid receipt id.");
     }
     return join(dir, id);
@@ -45,6 +50,9 @@ export function createFileReceiptStore({ dir = DEFAULT_RECEIPTS_DIR } = {}) {
         }
         throw error;
       }
+    },
+    async remove(id) {
+      await rm(path(id), { force: true });
     }
   });
 }

@@ -143,6 +143,7 @@ const messageDraftBook = createFileMessageDraftBook();
 const whatsAppLineBook = createFileWhatsAppLineBook();
 const pilotMeasureBook = createFilePilotMeasureBook();
 const whatsAppDossierBook = createFileWhatsAppDossierBook();
+const whatsAppPieceStore = createFileReceiptStore({ dir: join(DATA_DIR, "whatsapp-pieces"), extensions: ["jpg", "png", "webp", "pdf", "docx", "xlsx", "ogg", "mp3", "m4a", "aac", "amr", "mp4", "3gp"] });
 // The day each validation put off comes back.
 const validationLaterBook = createFileValidationLaterBook();
 // The tasks' proofs: the photos and PDFs sent when a task is finished.
@@ -184,7 +185,7 @@ const subscriptionBook = createFileSubscriptionBook();
 // DocumentsH-KIDS Administratif unless HKIDS_ARCHIVE_DIR says where.
 const archiveDir = process.env.HKIDS_ARCHIVE_DIR?.trim() || DEFAULT_ARCHIVE_DIR;
 
-const app = buildApi({ repository, companyId: process.env.HKIDS_COMPANY_ID?.trim() || "hkids", config, toolRegistry, planStore, conversationStore, workshopStore, designProfileBook, aiUsageBook, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, companySettingsBook, onboardingBook, rightsBook, restart: restartable ? () => app.close().catch(() => {}).finally(() => process.exit(0)) : null, stockBook, privacyBook: createFilePrivacyBook(), budgetBook, capacityBook, qualityGridBook, brandKitBook, reportBook, subscriptionBook, autoAnalyseAnomalies, whatsAppStore, emailOutbox, emailInbox, imapReader, booksInDatabase, socialStore, agentConfigStore, automationBook, messageDraftBook, whatsAppLineBook, pilotMeasureBook, whatsAppDossierBook, validationLaterBook, taskProofStore, archiveDir });
+const app = buildApi({ repository, companyId: process.env.HKIDS_COMPANY_ID?.trim() || "hkids", config, toolRegistry, planStore, conversationStore, workshopStore, designProfileBook, aiUsageBook, cashBook, improvementBook, teamBook, followUpBook, hrBook, adminBook, clientBook, companySettingsBook, onboardingBook, rightsBook, restart: restartable ? () => app.close().catch(() => {}).finally(() => process.exit(0)) : null, stockBook, privacyBook: createFilePrivacyBook(), budgetBook, capacityBook, qualityGridBook, brandKitBook, reportBook, subscriptionBook, autoAnalyseAnomalies, whatsAppStore, emailOutbox, emailInbox, imapReader, booksInDatabase, socialStore, agentConfigStore, automationBook, messageDraftBook, whatsAppLineBook, pilotMeasureBook, whatsAppDossierBook, whatsAppPieceStore, validationLaterBook, taskProofStore, archiveDir });
 
 // Every half hour, the workshop book is read for steps that became late, and
 // the quotes for follow-ups that became due.

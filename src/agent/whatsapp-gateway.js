@@ -186,7 +186,7 @@ function firstName(name) {
 // gets nothing.
 // clients: the clients' sheets (client-book.js); an unknown number that writes
 // gets its prospect sheet.
-export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, workshop = null, recordFollowUp = null, tasks = null, transcriber = null, documents = null, secondFactor = null, identity = null, clients = null, lines = null, audit = null, suspended = false, halted = async () => false, messageDrafts = null, draftCheck = null, clock = () => new Date(), log = () => {} }) {
+export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, pieces = null, workshop = null, recordFollowUp = null, tasks = null, transcriber = null, documents = null, secondFactor = null, identity = null, clients = null, lines = null, audit = null, suspended = false, halted = async () => false, messageDrafts = null, draftCheck = null, clock = () => new Date(), log = () => {} }) {
   const wrongCodes = new Map();
   // One number's messages are handled in the order they came.
   const lanes = new Map();
@@ -836,6 +836,22 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     }
   }
 
+  // A photo, a document or a voice note from a client, a supplier or a
+  // stranger (cahier des charges WhatsApp, section 10): downloaded at once —
+  // Meta's link lasts a few days — and kept with the exchange's file. What
+  // cannot be kept is said on the message, never lost in silence.
+  async function keepContactPiece(message, line) {
+    try {
+      const file = await client.downloadMedia(message.media.id, { maxBytes: pieces.maxBytes });
+      await pieces.keep(line.id, { bytes: file.bytes, mimeType: file.mimeType || message.media.mimeType, name: message.media.filename ?? "", type: message.type });
+    } catch (error) {
+      if (!(error instanceof WhatsAppCloudError)) {
+        throw error;
+      }
+      await pieces.keep(line.id, { error: error.message, type: message.type });
+    }
+  }
+
   async function handle(message) {
     // The company's number it came to: one disconnected, or unknown to the
     // cockpit, keeps nothing (only counted); one suspended keeps it, and
@@ -869,6 +885,10 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       line: line?.id ?? null,
       held: lineHeld
     }));
+    // Its file first, even on a suspended number: Meta's link does not wait.
+    if (recorded && sender === "contact" && message.media?.id && message.type !== "sticker" && pieces) {
+      await keepContactPiece(message, recorded).catch(log);
+    }
     // A suspended company keeps what it receives; nothing is written nor asked
     // of the agents from there, as in its cockpit. So does a suspended number.
     if (!recorded || suspended || lineHeld) {

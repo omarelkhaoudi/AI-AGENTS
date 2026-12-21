@@ -276,8 +276,10 @@ export function buildApi({
   whatsAppLineBook = null,
   // The hypotheses of the pilot's measure (data/mesure-pilote.json).
   pilotMeasureBook = null,
-  // Which file each WhatsApp exchange belongs to (data/whatsapp-dossiers.json).
+  // Which file each WhatsApp exchange belongs to (data/whatsapp-dossiers.json),
+  // and the files the clients send there (data/whatsapp-pieces).
   whatsAppDossierBook = null,
+  whatsAppPieceStore = null,
   // The tasks' proofs: photos and documents (data/preuves for the server).
   taskProofStore = null,
   // The day each validation of the repository put off comes back
@@ -1119,14 +1121,32 @@ export function buildApi({
   // Every line the inbox keeps is linked to the document it is about
   // (whatsapp-dossiers.js): the documents issued, the workshop's orders and
   // the client sheet of the number tell how sure the link is.
+  const whatsAppPieces = whatsAppPieceStore ?? createMemoryReceiptStore();
   const whatsAppDossiers = createWhatsAppDossiers({
     ...(whatsAppDossierBook ? { book: whatsAppDossierBook } : {}),
+    pieces: whatsAppPieces,
     clock,
     issued: () => hkidsDocuments.listIssued(),
     orders: async () => (await workshop.book()) ?? [],
     clientOf: async (number) => (await clients.list()).find((sheet) => sheet.phone === number) ?? null
   });
   const whatsAppInbox = withDossiers(whatsAppStore ?? createMemoryWhatsAppInbox({ clock }), whatsAppDossiers, { log: (error) => app.log.error(error) });
+  // A client's file received on WhatsApp, kept as it came, by its type.
+  const keepWhatsAppPiece = async (messageId, file) => {
+    const fallback = { image: "photo", audio: "vocal", document: "document", video: "video" }[file.type] ?? "fichier";
+    if (file.error) {
+      return whatsAppDossiers.attach(messageId, { error: file.error, kind: file.type ?? null });
+    }
+    const mimeType = String(file.mimeType ?? "").split(";")[0].trim().toLowerCase();
+    const extension = WHATSAPP_PIECE_TYPES[mimeType];
+    if (!extension || !file.bytes?.length) {
+      return whatsAppDossiers.attach(messageId, { error: `type non pris en charge (${mimeType || "inconnu"}) ; le cockpit garde les photos, les PDF, les fichiers Word et Excel, les vocaux et les vidéos.`, kind: file.type ?? null });
+    }
+    const id = `${randomUUID()}.${extension}`;
+    await whatsAppPieces.put(id, file.bytes);
+    const name = String(file.name ?? "").replace(/[\u0000-\u001f"\\/]/g, " ").trim().slice(0, 120) || `${fallback}.${extension}`;
+    return whatsAppDossiers.attach(messageId, { id, name, mimeType, size: file.bytes.length, kind: file.type ?? null });
+  };
   // Who a number is, read again each time: a client sheet, a supplier of the
   // register, or nobody the books know.
   const whatsAppContacts = async (numbers) => {
@@ -1285,6 +1305,7 @@ export function buildApi({
     // proves who validates (CDC section 4). A code is used once, here or at
     // sign-in; a recovery code is not accepted on WhatsApp.
     clients,
+    pieces: { maxBytes: WHATSAPP_PIECE_MAX_BYTES, keep: keepWhatsAppPiece },
     // The account linked to a number of the direction, and what its role
     // opens: on WhatsApp the Director reads and does what that person may in
     // the cockpit, no more (CDC section 4). Null for a number linked to none.
@@ -4963,6 +4984,23 @@ export function buildApi({
       const links = await whatsAppDossiers.list({ numbers, dossiers, status: LINK_STATUSES[query.status] ? query.status : null, limit: Number(query.limit) || 100 });
       return { links, contacts: await whatsAppContacts(links.map((link) => link.number)), statuses: LINK_STATUSES };
     });
+    // A file a client sent, read as the conversations are. Only an image, a
+    // PDF or a voice note opens in the browser; the others are downloaded.
+    app.get("/api/whatsapp/pieces/:id", readRouteOptions(), async (request, reply) => {
+      const found = await whatsAppDossiers.pieceOf(request.params.id);
+      const bytes = found ? await whatsAppPieces.get(found.piece.id).catch(() => null) : null;
+      if (!bytes) {
+        return reply.code(404).send({ error: "Fichier introuvable : il a peut-être été supprimé au terme de la conservation." });
+      }
+      const inline = /^(image\/(jpeg|png|webp)|application\/pdf|audio\/|video\/)/.test(found.piece.mimeType);
+      return reply
+        .code(200)
+        .header("content-type", found.piece.mimeType || "application/octet-stream")
+        .header("content-disposition", `${inline ? "inline" : "attachment"}; filename="${found.piece.name.replace(/[^\w.\- ]/g, "_")}"`)
+        .header("x-content-type-options", "nosniff")
+        .header("cache-control", "private, no-store")
+        .send(bytes);
+    });
     app.post("/api/whatsapp/links/:id", writeRouteOptions(), async (request, reply) => {
       const action = String(request.body?.action ?? "");
       try {
@@ -6215,6 +6253,25 @@ function isApiRoute(request) {
 function isPublicApiRoute(request) {
   return PUBLIC_API_ROUTES.includes(routeIdentifier(request));
 }
+
+// What a client may send on WhatsApp that the cockpit keeps (whatsapp-dossiers.js),
+// and how big: Meta allows more, the cockpit keeps what a file is read as.
+const WHATSAPP_PIECE_MAX_BYTES = 10 * 1024 * 1024;
+const WHATSAPP_PIECE_TYPES = Object.freeze({
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "application/pdf": "pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+  "audio/ogg": "ogg",
+  "audio/mpeg": "mp3",
+  "audio/mp4": "m4a",
+  "audio/aac": "aac",
+  "audio/amr": "amr",
+  "video/mp4": "mp4",
+  "video/3gpp": "3gp"
+});
 
 function readRouteOptions() {
   return {

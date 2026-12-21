@@ -82,8 +82,10 @@ export function createFileWhatsAppDossierBook(path = DEFAULT_WHATSAPP_DOSSIERS_P
 
 // issued: the documents issued (document-service listIssued: type, number,
 // client's name); orders: the workshop's orders (number, client, finished);
-// clientOf(number): the client sheet of a WhatsApp number, or null.
-export function createWhatsAppDossiers({ book = createMemoryWhatsAppDossierBook(), clock = () => new Date(), issued = async () => [], orders = async () => [], clientOf = async () => null }) {
+// clientOf(number): the client sheet of a WhatsApp number, or null; pieces:
+// where the photos, documents and voice notes received are kept
+// (receipt-store.js), removed with their link.
+export function createWhatsAppDossiers({ book = createMemoryWhatsAppDossierBook(), clock = () => new Date(), issued = async () => [], orders = async () => [], clientOf = async () => null, pieces = null }) {
   async function find(dossier) {
     const documents = await issued();
     return documents.find((entry) => entry.type === dossier.type && String(Number(entry.number)) === String(dossier.number)) ?? null;
@@ -164,6 +166,25 @@ export function createWhatsAppDossiers({ book = createMemoryWhatsAppDossierBook(
       });
     },
 
+    // The file received with a message (a photo, a document, a voice note):
+    // { id, name, mimeType, size }, or { error } when it could not be kept.
+    async attach(id, piece) {
+      return book.change((state) => {
+        const link = state.links.find((entry) => entry.id === id);
+        if (!link) {
+          return null;
+        }
+        link.piece = { ...piece };
+        return { ...link };
+      });
+    },
+
+    // A piece kept, by its id, with the link it came with.
+    async pieceOf(pieceId) {
+      const link = (await book.load()).links.find((entry) => entry.piece?.id === pieceId);
+      return link ? { piece: link.piece, link } : null;
+    },
+
     // The links of some lines of the inbox, by their id.
     async of(ids) {
       const wanted = new Set(ids);
@@ -229,11 +250,15 @@ export function createWhatsAppDossiers({ book = createMemoryWhatsAppDossierBook(
 
     // The company's retention (retention.js): what is older leaves for good.
     async purgeBefore(before) {
-      return book.change((state) => {
-        const count = state.links.length;
+      const gone = await book.change((state) => {
+        const old = state.links.filter((link) => link.at < before);
         state.links = state.links.filter((link) => link.at >= before);
-        return count - state.links.length;
+        return old;
       });
+      for (const link of gone.filter((entry) => entry.piece?.id)) {
+        await pieces?.remove(link.piece.id);
+      }
+      return gone.length;
     }
   });
 }

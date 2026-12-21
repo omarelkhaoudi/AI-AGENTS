@@ -6704,6 +6704,50 @@ function exchangeTag(link) {
   return ` <span class="tag ${sure ? "ok" : "warning"}" title="${escapeHtml(link.reason ?? "")}">${escapeHtml(link.dossier.label)}${sure ? "" : " · à confirmer"}</span>`;
 }
 
+// The file a client sent with the message: a button that opens it, or why it
+// was not kept.
+const PIECE_WORDS = Object.freeze({ image: ["image", "la photo"], audio: ["mic", "le vocal"], document: ["file", "le document"], video: ["eye", "la vidéo"] });
+function pieceButton(link) {
+  const piece = link?.piece;
+  if (!piece) {
+    return "";
+  }
+  if (piece.error) {
+    return `<span class="wa-piece is-missing">${icon("alert")}Fichier non gardé : ${escapeHtml(piece.error)}</span>`;
+  }
+  const [iconName, word] = PIECE_WORDS[piece.kind] ?? ["paperclip", "le fichier"];
+  const size = piece.size >= 1024 * 1024 ? `${(piece.size / 1024 / 1024).toFixed(1).replace(".", ",")} Mo` : `${Math.max(1, Math.round(piece.size / 1024))} Ko`;
+  return `<button type="button" class="link-button wa-piece" data-wa-piece="${escapeHtml(piece.id)}" title="${escapeHtml(piece.name)}">${icon(iconName)}Ouvrir ${word} <small>${escapeHtml(size)}</small></button>`;
+}
+
+// A piece needs the session token: fetched, then shown from memory.
+async function openWhatsAppPiece(id) {
+  try {
+    const response = await fetch(`/api/whatsapp/pieces/${encodeURIComponent(id)}`, { headers: await authHeaders() });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error ?? "Fichier introuvable.");
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (error) {
+    showToast(error.message, "warn");
+  }
+}
+document.addEventListener?.("click", (event) => {
+  const piece = event.target.closest?.("[data-wa-piece]");
+  if (piece) {
+    openWhatsAppPiece(piece.dataset.waPiece);
+  }
+});
+
 function exchangeDecision(link) {
   return `
     <div class="wa-link" data-wa-link="${escapeHtml(link.id)}">
@@ -6720,7 +6764,7 @@ function exchangeDecision(link) {
 }
 
 function exchangeItem(link) {
-  return `<li><small class="muted">${escapeHtml(formatStamp(link.at))} · ${link.direction === "in" ? "reçu" : "envoyé"}</small> ${link.excerpt ? escapeHtml(link.excerpt) : `<em>(${escapeHtml(WHATSAPP_TYPES[link.type] ?? "message")} sans texte)</em>`}${exchangeTag(link)}</li>`;
+  return `<li><small class="muted">${escapeHtml(formatStamp(link.at))} · ${link.direction === "in" ? "reçu" : "envoyé"}</small> ${link.excerpt ? escapeHtml(link.excerpt) : `<em>(${escapeHtml(WHATSAPP_TYPES[link.type] ?? "message")} sans texte)</em>`}${exchangeTag(link)} ${pieceButton(link)}</li>`;
 }
 
 // The exchanges of a client's sheet or of an order, read by those who open
@@ -6782,6 +6826,7 @@ function whatsAppThread(number, messages) {
         ${messages.slice(0, 8).reverse().map((message) => `
           <li class="wa-msg ${message.direction === "in" ? "is-in" : "is-out"} ${message.status === "failed" ? "is-failed" : ""}">
             <p>${message.text ? escapeHtml(message.text) : `<em>(${escapeHtml(WHATSAPP_TYPES[message.type] ?? "message")} sans texte)</em>`}</p>
+            ${pieceButton(links[message.id])}
             <small>${escapeHtml(formatStamp(message.at))}${exchangeTag(links[message.id])}${message.transcribed ? " · vocal transcrit" : ""}${message.held ? " · reçu pendant la suspension du numéro" : ""}${message.direction === "out" ? ` · ${escapeHtml(message.by === "director" ? "Le Gérant" : message.by ?? "")}` : ""}${message.status === "failed" ? ` · non parti : ${escapeHtml(message.error ?? "")}` : ""}${message.status === "waiting" ? " · en attente : part dès sa réponse au modèle WhatsApp" : ""}</small>
           </li>`).join("")}
       </ol>

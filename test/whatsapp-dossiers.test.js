@@ -148,3 +148,83 @@ test("the cockpit shows which sheet and which document each WhatsApp message is 
   assert.equal((await inject({ method: "GET", url: "/api/whatsapp/links?client=C-404" })).statusCode, 404);
   assert.deepEqual([routeRight("GET", "/api/whatsapp/links"), routeRight("POST", "/api/whatsapp/links/x")], [{ module: "whatsapp", action: "consulter" }, { module: "whatsapp", action: "modifier" }], "the links are read as the conversations: the direction's unless the owner opens them");
 });
+
+test("a client's photo, document or voice note is kept with the exchange, opened in the cockpit, and what is not kept says why", async (t) => {
+  const SECRET = "test-secret";
+  const media = {
+    "media-photo": { mime: "image/jpeg", bytes: Buffer.from("une photo") },
+    "media-plan": { mime: "application/pdf", bytes: Buffer.from("%PDF-1.4 plan") },
+    "media-gros": { mime: "application/pdf", bytes: Buffer.alloc(11 * 1024 * 1024, 1) },
+    "media-exe": { mime: "application/x-msdownload", bytes: Buffer.from("MZ") }
+  };
+  const repository = new InMemoryRepository();
+  const clientBook = createMemoryClientBook({ clock: () => new Date("2026-12-21T09:00:00Z") });
+  await clientBook.add({ name: "Mme Alami", phone: "0661000007" });
+  const { app, inject } = await buildAuthenticatedApi({
+    repository,
+    clientBook,
+    clock: () => new Date("2026-12-21T10:00:00Z"),
+    whatsAppConfig: loadWhatsAppCloudConfig({ WHATSAPP_ACCESS_TOKEN: "a", WHATSAPP_PHONE_NUMBER_ID: "1", WHATSAPP_VERIFY_TOKEN: "v", WHATSAPP_APP_SECRET: SECRET, WHATSAPP_OWNER_NUMBERS: "0661000001" }),
+    whatsAppFetch: async (url, init = {}) => {
+      if (init.body) {
+        return { ok: true, status: 200, json: async () => ({ messages: [{ id: "out" }] }) };
+      }
+      const file = /lookaside\.example\/(.+)$/.exec(url)?.[1];
+      if (file) {
+        return { ok: true, status: 200, arrayBuffer: async () => media[file].bytes };
+      }
+      const id = /\/(media-[\w-]+)$/.exec(url)?.[1];
+      return media[id]
+        ? { ok: true, status: 200, json: async () => ({ url: `https://lookaside.example/${id}`, mime_type: media[id].mime, file_size: media[id].bytes.length }) }
+        : { ok: false, status: 404, json: async () => ({ error: { code: 100 } }) };
+    },
+    whatsAppTranscriber: null
+  });
+  t.after(() => app.close());
+  let count = 0;
+  const post = async (from, type, content) => {
+    count += 1;
+    const raw = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { contacts: [{ wa_id: from, profile: { name: "" } }], messages: [{ from, id: `wamid.p${count}`, timestamp: "1766311200", type, [type]: content }] } }] }] });
+    await app.inject({ method: "POST", url: "/webhooks/whatsapp", payload: raw, headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${createHmac("sha256", SECRET).update(raw).digest("hex")}` } });
+    await app.whatsApp.idle();
+  };
+  await post(ALAMI, "image", { id: "media-photo", mime_type: "image/jpeg", caption: "Le mur de la chambre, pour le devis 172" });
+  await post(ALAMI, "document", { id: "media-plan", mime_type: "application/pdf", filename: "plan chambre.pdf" });
+  await post(ALAMI, "document", { id: "media-gros", mime_type: "application/pdf", filename: "scan.pdf" });
+  await post(STRANGER, "document", { id: "media-exe", mime_type: "application/x-msdownload", filename: "facture.exe" });
+  await post("212661000001", "image", { id: "media-photo", mime_type: "image/jpeg" });
+
+  const view = (await inject({ method: "GET", url: "/api/whatsapp" })).json();
+  const pieceOf = (predicate) => view.links[view.messages.find(predicate).id]?.piece;
+  const photo = pieceOf((message) => message.number === ALAMI && message.type === "image");
+  assert.deepEqual([photo.name, photo.mimeType, photo.size, photo.kind], ["photo.jpg", "image/jpeg", 9, "image"]);
+  const plan = pieceOf((message) => message.number === ALAMI && message.id === view.messages.filter((entry) => entry.number === ALAMI && entry.type === "document").at(-1).id);
+  assert.equal(plan.name, "plan chambre.pdf", "the client's name for the file is kept");
+  const heavy = pieceOf((message) => message.number === ALAMI && message.type === "document" && view.links[message.id]?.piece?.error);
+  assert.match(heavy.error, /dépasse 10 Mo/);
+  assert.match(pieceOf((message) => message.number === STRANGER).error, /^type non pris en charge \(application\/x-msdownload\)/);
+  assert.equal(pieceOf((message) => message.number === "212661000001"), undefined, "the direction's photos go to Le Gérant, as before, not here");
+
+  const opened = await inject({ method: "GET", url: `/api/whatsapp/pieces/${photo.id}` });
+  assert.equal(opened.statusCode, 200);
+  assert.equal(opened.headers["content-type"], "image/jpeg");
+  assert.equal(opened.headers["x-content-type-options"], "nosniff");
+  assert.equal(opened.rawPayload.toString(), "une photo");
+  assert.equal((await inject({ method: "GET", url: "/api/whatsapp/pieces/inconnu.jpg" })).statusCode, 404);
+  assert.deepEqual(routeRight("GET", `/api/whatsapp/pieces/${photo.id}`), { module: "whatsapp", action: "consulter" }, "read as the conversations are");
+});
+
+test("the retention removes a piece's file with its link", async () => {
+  const pieces = (await import("../src/agent/receipt-store.js")).createMemoryReceiptStore();
+  let now = new Date("2026-01-01T10:00:00Z");
+  const dossiers = createWhatsAppDossiers({ clock: () => now, pieces });
+  const inbox = withDossiers(createMemoryWhatsAppInbox({ clock: () => now }), dossiers);
+  const line = await inbox.receive({ metaId: "wamid.old", number: ALAMI, sender: "contact", type: "image", text: "" });
+  await pieces.put("old.jpg", Buffer.from("x"));
+  await dossiers.attach(line.id, { id: "old.jpg", name: "photo.jpg", mimeType: "image/jpeg", size: 1, kind: "image" });
+  assert.equal((await dossiers.pieceOf("old.jpg")).link.id, line.id);
+  now = new Date("2026-06-01T10:00:00Z");
+  await inbox.purgeBefore("2026-03-01T00:00:00.000Z");
+  assert.equal(await pieces.get("old.jpg"), null);
+  assert.equal(await dossiers.pieceOf("old.jpg"), null);
+});

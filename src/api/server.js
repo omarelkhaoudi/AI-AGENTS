@@ -70,7 +70,8 @@ import { BUDGET_CATEGORIES, BudgetBookError, budgetFacts, budgetStatus, createMe
 import { QUALITY_GRID_MODELS, QualityError, createMemoryQualityGridBook } from "../agent/quality-control.js";
 import { BRAND_FORMATS, BrandKitError, MAX_BRAND_IMAGES, createMemoryBrandKitBook } from "../company/brand-kit.js";
 import { CapacityError, stepLabels as capacityStepLabels, capacityFacts, createMemoryCapacityBook, workshopSchedule } from "../agent/workshop-capacity.js";
-import { orderMargins } from "../agent/business-analysis.js";
+import { orderMargins, receivables } from "../agent/business-analysis.js";
+import { FOLLOW_UP_FIELDS, FOLLOW_UP_MODES, FOLLOW_UP_RULE_KINDS, FollowUpRuleError, createClientFollowUps, createMemoryClientFollowUpBook, followUpCandidates } from "../agent/client-follow-ups.js";
 import { SPECIALISTS, SPECIALIST_IDS } from "../agent/agent-team.js";
 import { createMemoryWhatsAppInbox } from "../agent/whatsapp-inbox.js";
 import { DOSSIER_LABELS, LINK_STATUSES, WhatsAppDossierError, createWhatsAppDossiers, withDossiers } from "../agent/whatsapp-dossiers.js";
@@ -280,6 +281,8 @@ export function buildApi({
   // and the files the clients send there (data/whatsapp-pieces).
   whatsAppDossierBook = null,
   whatsAppPieceStore = null,
+  // The clients' follow-ups the direction authorises (data/regles-relance.json).
+  clientFollowUpBook = null,
   // The tasks' proofs: photos and documents (data/preuves for the server).
   taskProofStore = null,
   // The day each validation of the repository put off comes back
@@ -1412,6 +1415,75 @@ export function buildApi({
   // From the 1st of each month, the month's subscription invoices are
   // prepared, waiting for the direction to issue them.
   app.decorate("sweepSubscriptions", async () => (sellsSubscriptions ? subscriptions.prepareMonth(isoDay(clock()).slice(0, 7)) : []));
+
+  // The clients' follow-ups by the direction's rules (client-follow-ups.js):
+  // in working hours, never under the general stop. One authorised in
+  // advance leaves alone within its cap of the day, journaled with that
+  // authorisation; any other waits in « Validations », one per client and kind.
+  const clientFollowUps = createClientFollowUps({ book: clientFollowUpBook ?? createMemoryClientFollowUpBook(), clock });
+  const followUpCandidatesNow = async () => {
+    const issued = await hkidsDocuments.listIssued();
+    const pipeline = quotePipeline(issued, await followUps.state(), { today: clock(), days: followUps.days });
+    const owed = receivables(await workshop.book(), await cashRecords.entries());
+    const heard = {};
+    for (const message of await whatsAppInbox.messages({ limit: 5000 })) {
+      if (message.direction === "in" && message.sender === "contact" && !heard[message.number]) {
+        heard[message.number] = String(message.at).slice(0, 10);
+      }
+    }
+    return followUpCandidates({ state: await clientFollowUps.state(), pipeline, receivables: owed.lines, issued, sheets: await clients.list(), heard, today: clock(), company: COMPANY.name ?? "" });
+  };
+  app.decorate("sweepClientFollowUps", async () => {
+    if (!workingHours(clock()) || await stoppedNow()) {
+      return [];
+    }
+    const done = [];
+    const waiting = (await messageDrafts.list({ settled: 0 })).waiting;
+    for (const candidate of (await followUpCandidatesNow()).filter((entry) => entry.status === "a_relancer")) {
+      const rule = (await clientFollowUps.rules())[candidate.kind];
+      const { label, agent, document } = FOLLOW_UP_RULE_KINDS[candidate.kind];
+      if (waiting.some((draft) => draft.kind === candidate.kind && draft.recipient.toLowerCase() === candidate.sheet.name.toLowerCase())) {
+        continue;
+      }
+      const instruction = `${label} : ${document} n° ${candidate.number}, sans nouvelles depuis ${candidate.silent} jours (relance ${candidate.count + 1} sur ${rule.maxCount}).`;
+      const alone = candidate.mode === "preautorise" && whatsApp.configured && (await clientFollowUps.sentToday(candidate.kind)) < rule.dailyCap;
+      if (alone) {
+        let line = null;
+        let error = null;
+        try {
+          line = await whatsApp.send({ to: candidate.sheet.phone, text: candidate.text, name: candidate.sheet.name, by: "regle", kind: candidate.kind });
+        } catch (failure) {
+          error = failure.message;
+        }
+        await auditSecurityEvent(repository, {
+          type: error ? "message_send_failed" : "message_sent",
+          resourceType: "message",
+          resourceId: candidate.key,
+          metadata: {
+            agent, recipient: candidate.sheet.name, phone: candidate.sheet.phone, kind: candidate.kind, origin: "regle", instruction,
+            prepared: candidate.text, sent: error ? null : candidate.text, validator: rule.setBy ?? "direction",
+            permission: `relance préautorisée par ${rule.setBy ?? "la direction"} le ${String(rule.setAt ?? "").slice(0, 10).split("-").reverse().join("/")}, jusqu'au ${rule.until.split("-").reverse().join("/")}`,
+            result: error ? "echec" : "envoye", via: line?.status === "waiting" ? "modèle Meta : part à la réponse du client" : "WhatsApp", metaId: line?.metaId ?? null, error
+          }
+        });
+        if (!error) {
+          await clientFollowUps.mark(candidate, { how: "envoye" });
+          if (candidate.kind === "relance_devis") {
+            await followUps.record(candidate.number, { channel: "whatsapp", note: "Relance envoyée par la règle préautorisée", by: "regle de relance" }).catch(() => {});
+          }
+          await teamFeed.log({ agent, kind: "relance", text: `Relance envoyée à ${candidate.sheet.name} (règle préautorisée) : ${document} n° ${candidate.number}.`, by: "regle de relance" }).catch(() => {});
+          done.push({ key: candidate.key, how: "envoye" });
+          continue;
+        }
+      }
+      // To validate, as any message an agent prepares; a failed send too.
+      await messageDrafts.record([{ agent, recipient: candidate.sheet.name, phone: candidate.sheet.phone, kind: candidate.kind, message: candidate.text }], { origin: "regle", objective: instruction, by: "regle de relance" });
+      await clientFollowUps.mark(candidate, { how: "a_valider" });
+      waiting.push({ kind: candidate.kind, recipient: candidate.sheet.name });
+      done.push({ key: candidate.key, how: "a_valider" });
+    }
+    return done;
+  });
 
   app.decorate("sweepFollowUps", async () => {
     if (!whatsApp.configured || !workingHours(clock()) || await stoppedNow()) {
@@ -3209,6 +3281,38 @@ export function buildApi({
         pilotStart: pilotStart || null
       };
     };
+    // --- The clients' follow-ups by rule (client-follow-ups.js) ------------
+    // Read with the sales; set by the direction only: a rule authorised in
+    // advance speaks for the company without anyone reading each message.
+    app.get("/api/commercial/follow-up-rules", readRouteOptions(), async (request) => {
+      // A person held to their own records does not read the others' clients.
+      const own = await ownershipFor(request.principal);
+      const candidates = own ? [] : (await followUpCandidatesNow()).filter((entry) => entry.status !== "regle_inactive" || entry.count > 0);
+      return { rules: await clientFollowUps.rules(), modes: FOLLOW_UP_MODES, fields: FOLLOW_UP_FIELDS, candidates: candidates.slice(0, 60), canEdit: seesConfidential(request), stopped: await stoppedNow() };
+    });
+    app.put("/api/commercial/follow-up-rules/:kind", decisionRouteOptions(), async (request, reply) => {
+      if (!seesConfidential(request)) {
+        await auditSecurityEvent(repository, { type: "authorization_denied", actorUserId: request.principal.userId, resourceType: "follow_up_rule", resourceId: request.params.kind, metadata: { method: request.method } });
+        return reply.code(403).send({ error: "Réservé à la direction : une règle de relance parle au nom de l'entreprise." });
+      }
+      try {
+        const { before, rule } = await clientFollowUps.set(request.params.kind, request.body ?? {}, { by: request.principal.name ?? request.principal.userId ?? "direction" });
+        await auditSecurityEvent(repository, {
+          type: "follow_up_rule_changed",
+          actorUserId: request.principal.userId ?? null,
+          resourceType: "follow_up_rule",
+          resourceId: request.params.kind,
+          metadata: { active: rule.active, mode: rule.mode, until: rule.until, before: { active: before.active, mode: before.mode, until: before.until }, textChanged: before.text !== rule.text, afterDays: rule.afterDays, everyDays: rule.everyDays, maxCount: rule.maxCount, dailyCap: rule.dailyCap }
+        });
+        return { rule };
+      } catch (error) {
+        if (error instanceof FollowUpRuleError) {
+          return reply.code(error.code === "FOLLOW_UP_RULE_UNKNOWN" ? 404 : 400).send({ error: error.message, details: { code: error.code } });
+        }
+        return sendDomainError(reply, "Règle de relance : l'enregistrement a échoué.", error);
+      }
+    });
+
     const directionOnly = async (request, reply, what) => {
       if (seesConfidential(request)) {
         return true;

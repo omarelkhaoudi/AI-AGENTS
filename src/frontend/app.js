@@ -4594,6 +4594,82 @@ async function refreshCommercialRules() {
   }
 }
 
+// The clients' follow-ups the direction authorises (client-follow-ups.js).
+const followUpRulesList = document.querySelector("#follow-up-rules-list");
+const followUpRulesSummary = document.querySelector("#follow-up-rules-summary");
+const FOLLOW_UP_STATUS_LABELS = Object.freeze({ a_relancer: "à relancer", plus_tard: "plus tard", plafond: "nombre maximal atteint", sans_numero: "pas de numéro sur la fiche", regle_inactive: "règle arrêtée" });
+const frenchDay = (day) => (day ? String(day).split("-").reverse().join("/") : "");
+
+function followUpRuleForm(rule, canEdit) {
+  const off = canEdit ? "" : " disabled";
+  return `<form class="follow-up-rule" data-follow-up-rule="${escapeHtml(rule.kind)}">
+    <h3>${escapeHtml(rule.label)} <small class="muted">${rule.active ? (rule.preauthorised ? `préautorisée jusqu'au ${escapeHtml(frenchDay(rule.until))}` : "à valider à chaque fois") : "arrêtée"}</small></h3>
+    <div class="commercial-rules-form">
+      <label class="follow-up-on"><span><input type="checkbox" name="active"${rule.active ? " checked" : ""}${off}> Relancer</span></label>
+      <label>Première relance après<span class="input-unit"><input name="afterDays" type="number" min="1" max="90" step="1" inputmode="numeric" value="${rule.afterDays}"${off}><small>jours</small></span></label>
+      <label>Puis tous les<span class="input-unit"><input name="everyDays" type="number" min="1" max="60" step="1" inputmode="numeric" value="${rule.everyDays}"${off}><small>jours</small></span></label>
+      <label>Au plus<span class="input-unit"><input name="maxCount" type="number" min="1" max="5" step="1" inputmode="numeric" value="${rule.maxCount}"${off}><small>relances</small></span></label>
+      <label>Envoi<select name="mode"${off}><option value="valider"${rule.mode === "valider" ? " selected" : ""}>à valider à chaque fois</option><option value="preautorise"${rule.mode === "preautorise" ? " selected" : ""}>préautorisé</option></select></label>
+      <label>Jusqu'au<input name="until" type="date" value="${escapeHtml(rule.until ?? "")}"${off}></label>
+      <label>Au plus par jour<span class="input-unit"><input name="dailyCap" type="number" min="1" max="30" step="1" inputmode="numeric" value="${rule.dailyCap}"${off}><small>envois</small></span></label>
+    </div>
+    <label class="follow-up-text">Texte envoyé<textarea name="text" rows="3" maxlength="1000"${off}>${escapeHtml(rule.text)}</textarea><small class="muted">Champs : {client}, {numero}, {date}, {objet}, {montant}, {entreprise}. Rien d'autre n'est ajouté.</small></label>
+    ${canEdit ? '<button type="submit" class="secondary">Enregistrer</button>' : ""}
+  </form>`;
+}
+
+function renderFollowUpRules({ rules, candidates, canEdit, stopped }) {
+  const list = Object.values(rules);
+  followUpRulesSummary.textContent = list.filter((rule) => rule.active).map((rule) => `${rule.label.toLowerCase()} : ${rule.preauthorised ? "préautorisée" : "à valider"}`).join(" · ") || "aucune relance automatique";
+  const due = candidates.filter((entry) => entry.status !== "regle_inactive");
+  followUpRulesList.innerHTML = `${stopped ? '<p class="follow-up-stopped">Arrêt général en cours : aucune relance ne part ni n\'est préparée.</p>' : ""}
+    ${list.map((rule) => followUpRuleForm(rule, canEdit)).join("")}
+    <h3>Prochaines relances</h3>
+    ${due.length === 0 ? '<p class="muted">Aucune pour l\'instant.</p>' : `<ul class="follow-up-next">${due.map((entry) => `<li><span><strong>${escapeHtml(entry.sheet?.name ?? entry.client)}</strong> · ${entry.kind === "relance_devis" ? "devis" : "facture"} n° ${escapeHtml(entry.number)}</span><small>${escapeHtml(FOLLOW_UP_STATUS_LABELS[entry.status] ?? entry.status)}${entry.status === "plus_tard" && entry.nextOn ? ` : le ${escapeHtml(frenchDay(entry.nextOn))}` : ""} · ${entry.count} faite${entry.count > 1 ? "s" : ""}${entry.status === "a_relancer" ? ` · ${entry.mode === "preautorise" ? "partira seule" : "attendra la validation"}` : ""}</small></li>`).join("")}</ul>`}`;
+}
+
+async function refreshFollowUpRules() {
+  try {
+    const response = await fetch("/api/commercial/follow-up-rules", { headers: await authHeaders() });
+    if (!response.ok) {
+      document.querySelector("#follow-up-rules").hidden = true;
+      return;
+    }
+    if (followUpRulesList.contains(document.activeElement)) {
+      return;
+    }
+    renderFollowUpRules(await response.json());
+  } catch {
+    // The panel stays as it is.
+  }
+}
+
+followUpRulesList.addEventListener("submit", async (event) => {
+  const form = event.target.closest("[data-follow-up-rule]");
+  if (!form) {
+    return;
+  }
+  event.preventDefault();
+  const field = (name) => form.querySelector(`[name='${name}']`);
+  const body = { active: field("active").checked, mode: field("mode").value, until: field("until").value || null, text: field("text").value };
+  for (const name of ["afterDays", "everyDays", "maxCount", "dailyCap"]) {
+    body[name] = Number(field(name).value);
+  }
+  try {
+    const response = await fetch(`/api/commercial/follow-up-rules/${encodeURIComponent(form.dataset.followUpRule)}`, { method: "PUT", headers: { "content-type": "application/json", ...(await authHeaders()) }, body: JSON.stringify(body) });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(payload.error ?? "La règle n'a pas été enregistrée.");
+    }
+    showToast(payload.rule.active ? (payload.rule.preauthorised ? `Relance préautorisée jusqu'au ${frenchDay(payload.rule.until)}.` : "Relance enregistrée : chacune attendra dans « Validations ».") : "Relance arrêtée.");
+    document.activeElement?.blur?.();
+  } catch (error) {
+    showToast(error.message, "warn");
+    return;
+  }
+  await refreshFollowUpRules();
+});
+
 // What each kind of anomaly is called in the cards.
 const ANOMALY_SOURCE_LABELS = Object.freeze({ commercial: "Alerte commerciale", stock: "Alerte de stock", budget: "Alerte budgétaire", planning: "Alerte de planning", rh: "Alerte RH", administratif: "Alerte administrative" });
 const ANOMALY_KIND_LABELS = Object.freeze({
@@ -4942,6 +5018,7 @@ async function refreshImprovement() {
   refreshPilot();
   refreshMeasure();
   refreshCommercialRules();
+  refreshFollowUpRules();
   try {
     const response = await fetch("/api/improvement", { headers: await authHeaders() });
     if (!response.ok) {
@@ -8783,7 +8860,7 @@ function draftCard(draft) {
         <label class="draft-pick" title="Choisir pour une validation groupée"><input type="checkbox" data-draft-pick="${draft.number}" ${draftView.selected.has(draft.number) ? "checked" : ""} ${later || !draft.phone || !draftView.configured ? "disabled" : ""}><span class="visually-hidden">Choisir le message n° ${draft.number}</span></label>
         <div class="min-w-0 flex-1">
           <h3>${escapeHtml(draft.recipient)} <small class="muted">n° ${draft.number}</small></h3>
-          <p>${escapeHtml(MESSAGE_KIND_LABELS[draft.kind] ?? "Message")} · ${draft.origin === "whatsapp" ? "demandé sur WhatsApp" : "demandé dans le cockpit"} · ${escapeHtml(formatStamp(draft.createdAt))}</p>
+          <p>${escapeHtml(MESSAGE_KIND_LABELS[draft.kind] ?? "Message")} · ${draft.origin === "whatsapp" ? "demandé sur WhatsApp" : draft.origin === "regle" ? "préparé par une règle de relance" : "demandé dans le cockpit"} · ${escapeHtml(formatStamp(draft.createdAt))}</p>
         </div>
         <span class="tag ${draft.priority === "haute" ? "danger" : "warning"}">Priorité ${draft.priority === "haute" ? "haute" : "normale"}</span>
       </header>

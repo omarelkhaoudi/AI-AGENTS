@@ -960,6 +960,15 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       if (!client) {
         return;
       }
+      // Under the general stop nothing leaves on its own: the anomalies stay
+      // in the cockpit, and the team feed says they were not sent.
+      if (await halted()) {
+        const told = anomalies.filter((entry) => entry.source === "atelier");
+        if (told.length > 0) {
+          await teamBook.log({ agent: "director", kind: "atelier", text: `Arrêt général : ${told.length} alerte${told.length > 1 ? "s" : ""} d'atelier non envoyée${told.length > 1 ? "s" : ""} aux chefs de charge ; à voir dans Amélioration.`, by: "director" }).catch(log);
+        }
+        return;
+      }
       for (const anomaly of anomalies.filter((entry) => entry.source === "atelier")) {
         const order = orders.find((candidate) => String(candidate.number) === anomaly.orderNumber);
         if (!order) {

@@ -4667,6 +4667,44 @@
     @apply mt-3;
   }
 
+  /* The clients' follow-ups by rule. */
+  #follow-up-rules-list > h3,
+  .follow-up-rule h3 {
+    @apply mt-5 mb-1 text-[13.5px] font-semibold text-ink;
+  }
+
+  .follow-up-rule {
+    @apply border-t border-line pt-1 first:border-t-0;
+  }
+
+  .follow-up-rule .follow-up-on > span {
+    @apply flex items-center gap-2 pb-2 text-[13px] text-ink;
+  }
+
+  .follow-up-text {
+    @apply mt-3 mb-3 flex flex-col gap-1 text-[12.5px] text-ink-2;
+  }
+
+  .follow-up-text textarea {
+    @apply w-full;
+  }
+
+  .follow-up-next {
+    @apply flex flex-col gap-2 text-[13px];
+  }
+
+  .follow-up-next li {
+    @apply flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5;
+  }
+
+  .follow-up-next small {
+    @apply text-[12.5px] text-ink-2;
+  }
+
+  .follow-up-stopped {
+    @apply mt-3 rounded-md bg-warn/10 px-3 py-2 text-[13px] text-ink;
+  }
+
   .budgets-panel h3 {
     @apply mt-4 mb-2 text-[13px] font-semibold text-ink first:mt-0;
   }

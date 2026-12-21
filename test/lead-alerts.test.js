@@ -129,3 +129,12 @@ test("an alert Meta refuses is written to the team feed and the book is still re
   const failed = (await teamBook.activity({ agent: "production" })).find((entry) => entry.text.startsWith("Alerte non envoyée à Samir (chef de charge) : "));
   assert.ok(failed, "the direction sees in the team feed that the chef de charge was not reached");
 });
+
+test("under the general stop, no alert leaves for the chef de charge, and the team feed says so", async (t) => {
+  const { inject, workshop, meta, teamBook } = await setUp(t);
+  assert.equal((await inject({ method: "PUT", url: "/api/agents/stop", payload: { stopped: true } })).statusCode, 200);
+  await workshop.advance("171", "assemblage", { status: "bloquee", note: "Charnières en rupture" });
+  await inject({ method: "GET", url: "/api/workshop" });
+  assert.equal(meta.sent.filter((message) => message.to === LEAD).length, 0);
+  assert.ok((await teamBook.activity({ agent: "director" })).some((entry) => /^Arrêt général : 1 alerte d'atelier non envoyée aux chefs de charge/.test(entry.text)));
+});

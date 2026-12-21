@@ -15,7 +15,15 @@ Ce qui a été livré pour le MVP WhatsApp (P0), dans l'ordre, avec le commit de
 | 20/12 | `a1d105f` | Plusieurs numéros par entreprise, chacun suspendu, déconnecté ou rebranché depuis le cockpit. On répond depuis le numéro auquel la personne a écrit. | 2 |
 | 20/12 | `7b3cb11` | Le journal suit chaque message, du début à la fin : envoyé, non parti ou refusé. On l'exporte, et chaque ligne porte une empreinte. Un envoi coupé en route n'est jamais renvoyé tout seul. | 11, 14 |
 | 20/12 | `0fcf562` | La mesure du pilote : temps gagné, tâches administratives faites par les agents, suivi des clients, argent économisé. Chaque chiffre est estimé à partir d'une hypothèse, que la direction confirme. | 13 |
-| 20/12 | à venir | Le plan de tests, les fiches par rôle, le guide de branchement et la matrice des droits (ce dossier). S'y ajoute le test de sécurité du message client qui se fait passer pour un ordre. | 17 |
+| 20/12 | `977f77a` | Le plan de tests, les fiches par rôle, le guide de branchement et la matrice des droits (ce dossier). S'y ajoute le test de sécurité du message client qui se fait passer pour un ordre. | 17 |
+
+Puis le début de P1 :
+
+| Date | Commit | Ce qui change pour l'utilisateur | Section du cahier |
+| --- | --- | --- | --- |
+| 21/12 | `7c36612` | Chaque échange WhatsApp est rattaché à son dossier : la fiche du client et le devis, la commande, la facture… qu'il nomme. Le lien est sûr ou « à confirmer », avec sa raison ; la direction peut le rattacher, le changer ou le détacher. | 2, 10 |
+| 21/12 | `1146bfb` | Une photo, un document, un vocal ou une vidéo d'un client est gardé dès réception avec l'échange, et s'ouvre depuis WhatsApp, la fiche du client et la commande. Ce qui n'est pas gardé dit pourquoi. | 2, 10 |
+| 21/12 | à venir | Les relances des clients : un devis sans réponse, une facture non réglée. La direction fixe le délai, le rythme, le nombre maximal et le texte exact. Chaque relance attend dans « Validations », ou part seule si la direction l'a préautorisée, jusqu'à une date (90 jours au plus). L'arrêt général bloque aussi les alertes aux chefs de charge. | 6, 9, 12 |
 
 Pendant la même période, sans lien avec WhatsApp, le commit `3f53c61` (18/12) a ajouté au devis les unités, les lots avec sous-totaux et les lignes en option, comme Hiba l'avait demandé pour le devis de bureau de 70 m².
 

@@ -68,7 +68,7 @@ function books() {
 const NAMES = { commercial: "Yasmine", finance: "Finance", production: "Production", purchasing: "Achats", after_sales: "SAV" };
 const compose = (given = books()) => composeDayBrief(given, { today: TODAY, agentLabel: (id) => NAMES[id] ?? id });
 
-test("the brief says the day in a few sentences and in four figures the tiles do not carry", () => {
+test("the brief says the day in a few sentences and in the figures the tiles do not carry", () => {
   const brief = compose();
   assert.equal(brief.day, "2026-12-15");
   assert.deepEqual(brief.summary.map(plain), [
@@ -82,7 +82,9 @@ test("the brief says the day in a few sentences and in four figures the tiles do
     ["a-encaisser", "60 500 DH", "sur 3 commandes", "orders", "warn"],
     ["a-facturer", "18 500 DH", "1 commande installée", "orders", "warn"],
     ["devis-ouverts", "66 800 DH", "3 devis · 2 à relancer", "quotes", "warn"],
-    ["livraisons", "1", "la prochaine : BC n° 121, le 18/12/2026", "orders", "info"]
+    ["livraisons", "1", "la prochaine : BC n° 121, le 18/12/2026", "orders", "info"],
+    ["taches", "2", "dont 1 en retard", "improvement", "warn"],
+    ["actions-agents", "2", "depuis hier : Finance 1 · Production 1", "team", "info"]
   ]);
   assert.equal(plain(briefMoney(1250.5)), "1 250,50 DH");
   assert.equal(plain(briefMoney(-300)), "-300 DH");
@@ -266,4 +268,30 @@ test("the page carries the brief's card and Le Gérant's button, and asks the br
   const script = await readFile(new URL("../src/frontend/app.js", import.meta.url), "utf8");
   assert.match(script, /\/api\/director\/brief/);
   assert.match(script, /function openGerant\(\)/);
+});
+
+test("the WhatsApp side of the brief: messages to validate, contacts waiting for an answer, and the time saved as an estimate", () => {
+  const brief = compose({
+    ...books(),
+    drafts: [
+      { number: 4, kind: "relance_devis", recipient: "Mme Alami", agent: "commercial", origin: "regle", priority: "normale" },
+      { number: 5, kind: "retard", recipient: "M. Bennani", agent: "production", origin: "cockpit", priority: "haute" }
+    ],
+    waitingClients: [
+      { number: "212661000007", name: "Mme Alami", reference: "C-001", since: new Date(TODAY.getTime() - 30 * 3_600_000).toISOString() },
+      { number: "212661000008", name: "+212661000008", reference: null, since: new Date(TODAY.getTime() - 20 * 60_000).toISOString() }
+    ],
+    measure: { period: { from: "2026-12-01" }, confirmed: false, timeSaved: { hours: 6.5 } }
+  });
+  const messages = brief.priorities.find((entry) => entry.id === "p:messages");
+  assert.deepEqual([plain(messages.title), plain(messages.detail), messages.view, messages.tone], ["Valider 2 messages préparés pour WhatsApp", "Relance de devis à Mme Alami, et 1 autre. Rien ne part sans vous.", "approvals", "danger"]);
+  const clients = brief.priorities.find((entry) => entry.id === "p:clients");
+  assert.deepEqual([plain(clients.title), plain(clients.detail), clients.view, clients.tone], ["Répondre à 2 contacts qui attendent sur WhatsApp", "Mme Alami attend depuis 30 heures, et 1 autre.", "whatsapp", "danger"]);
+  assert.ok(brief.decisions.some((entry) => entry.id === "message:4" && /préparé par une règle de relance/.test(entry.detail)));
+  const figures = Object.fromEntries(brief.figures.map((figure) => [figure.id, [plain(figure.value), plain(figure.hint), figure.view]]));
+  assert.deepEqual(figures["clients-attente"], ["2", "le plus ancien : 30 heures", "whatsapp"]);
+  assert.deepEqual(figures["temps-gagne"], ["6,5 h", "depuis le 01/12/2026 · hypothèses à confirmer", "improvement"]);
+  const none = compose({ ...books(), drafts: [], waitingClients: [], measure: { period: { from: "2026-12-01" }, confirmed: true, timeSaved: { hours: 0 } } });
+  assert.deepEqual(none.figures.filter((figure) => ["clients-attente", "temps-gagne"].includes(figure.id)), [], "zero says nothing");
+  assert.equal(none.priorities.some((entry) => ["p:messages", "p:clients"].includes(entry.id)), false);
 });

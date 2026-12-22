@@ -768,6 +768,23 @@ export function buildApi({
   // person's role opens its module; a person held to their own records reads
   // their own orders and quotes, never the company's figures; the actions the
   // agents left for validation are the direction's.
+  // The contacts whose last WhatsApp message is still unanswered, the
+  // longest waiting first (day-brief.js).
+  const whatsAppWaiting = async () => {
+    const last = new Map();
+    for (const message of await whatsAppInbox.messages({ limit: 2000 })) {
+      if (!last.has(message.number)) {
+        last.set(message.number, message);
+      }
+    }
+    const waiting = [...last.values()].filter((message) => message.direction === "in" && message.sender === "contact");
+    const contacts = await whatsAppContacts(waiting.map((message) => message.number));
+    return waiting
+      .map((message) => ({ number: message.number, name: contacts[message.number]?.name || message.name || `+${message.number}`, reference: contacts[message.number]?.reference ?? null, since: message.at }))
+      .sort((a, b) => String(a.since).localeCompare(String(b.since)));
+  };
+  // The pilot's measure, set once its routes are registered.
+  let pilotMeasureNow = null;
   const readDayBrief = async (request) => {
     const principal = request.principal;
     const allowed = await rightsOfPrincipal(principal);
@@ -796,6 +813,11 @@ export function buildApi({
       orders && whole ? quiet(capacity.state()) : null,
       typeof agentSettings.personas === "function" ? quiet(agentSettings.personas()) : null
     ]);
+    const [drafts, waitingClients, measure] = await Promise.all([
+      can("clients") && whole ? quiet(messageDrafts.list({ settled: 0 }).then((list) => list.waiting.filter((draft) => draft.status !== "reporte"))) : null,
+      can("whatsapp") && whole ? quiet(whatsAppWaiting()) : null,
+      direction && pilotMeasureNow ? quiet(pilotMeasureNow()) : null
+    ]);
     const quotes = issued && salesState ? quotePipeline(own ? issued.filter((entry) => own.ownDocument(entry)) : issued, salesState, { today: clock(), days: followUps.days }) : null;
     const schedule = orders && settings ? workshopSchedule(orders, settings, { today: clock(), holidays: team?.holidays ?? [] }) : null;
     return composeDayBrief({
@@ -810,7 +832,10 @@ export function buildApi({
       rules: records?.rules ?? null,
       stockAlerts: overview ? overview.alerts ?? [] : null,
       plans: activePlans,
-      activity: feed ? feed.filter((entry) => can(activityModule(entry.kind))) : null
+      activity: feed ? feed.filter((entry) => can(activityModule(entry.kind))) : null,
+      drafts,
+      waitingClients,
+      measure
     }, {
       today: clock(),
       agentLabel: (id) => personas?.[id]?.name || (id === "director" ? "Le Gérant" : SPECIALISTS[id]?.label ?? id)
@@ -3313,6 +3338,7 @@ export function buildApi({
       }
     });
 
+    pilotMeasureNow = async () => (await measureOf({ query: {} })).measure;
     const directionOnly = async (request, reply, what) => {
       if (seesConfidential(request)) {
         return true;

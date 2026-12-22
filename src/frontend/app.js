@@ -1522,7 +1522,7 @@ const BRIEF_TABS = Object.freeze([
   { id: "advice", label: "Recommandations", icon: "bulb", empty: "Rien à recommander pour l'instant." },
   { id: "done", label: "Réalisé", icon: "check-circle", empty: "Rien de noté par l'équipe depuis hier.", more: "team" }
 ]);
-const BRIEF_FIGURE_ICONS = Object.freeze({ "a-encaisser": "coins", "a-facturer": "receipt", "devis-ouverts": "file-pen", livraisons: "truck" });
+const BRIEF_FIGURE_ICONS = Object.freeze({ "a-encaisser": "coins", "a-facturer": "receipt", "devis-ouverts": "file-pen", livraisons: "truck", taches: "check-circle", "clients-attente": "chat", "actions-agents": "bot", "temps-gagne": "clock" });
 const briefView = { data: null, at: null, tab: null, stale: false, timer: 0 };
 
 function briefLine(entry, mark) {

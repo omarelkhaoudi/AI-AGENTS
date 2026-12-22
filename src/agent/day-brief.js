@@ -38,6 +38,8 @@ const APPROVAL_LABELS = Object.freeze({ publish_social_publication: "Publication
 const approvalLabel = (approval) => APPROVAL_LABELS[approval.requestedAction] ?? (approval.requestedAction || "Action à autoriser");
 const firstLine = (value) => String(value ?? "").split(/\r?\n/).map((part) => part.trim()).find(Boolean) ?? "";
 const SOURCE_LABELS = Object.freeze({ atelier: "Atelier", commercial: "Commercial", stock: "Stock", budget: "Budget", planning: "Planning", rh: "RH", administratif: "Administratif", signalee: "Signalée par l'équipe", instruction: "Tâche de la direction" });
+// The kinds of message the agents prepare (whatsapp.js MESSAGE_KINDS).
+const DRAFT_KINDS = Object.freeze({ relance_devis: "Relance de devis", relance_paiement: "Relance de paiement", retard: "Message de retard", commande_fournisseur: "Commande fournisseur", sav: "Message SAV", tache_equipe: "Tâche d'équipe", autre: "Message" });
 const SEVERITY_RANK = Object.freeze({ haute: 0, moyenne: 1, faible: 2 });
 // Shown with the delays, when the orders can be read: not twice.
 const DELAY_KINDS = Object.freeze(["retard", "date_promise_intenable"]);
@@ -78,8 +80,20 @@ function line(id, fields) {
 // company calls it (its own name when the direction gave one).
 export function composeDayBrief(books = {}, { today = new Date(), agentLabel = (id) => id } = {}) {
   const { approvals = null, held = null, orders = null, schedule = null, entries = null, pending = null, pipeline = null, anomalies = null, rules = null, stockAlerts = null, plans = null, activity = null } = books;
+  // The WhatsApp side (cahier des charges WhatsApp, section 13): the messages
+  // waiting in « Validations », the contacts whose last word is still
+  // unanswered, and the pilot's measure of the time saved (the direction's).
+  const { drafts = null, waitingClients = null, measure = null } = books;
   const day = localDay(today);
   const named = (id) => (id ? agentLabel(id) : "");
+  const waiting = waitingClients ?? [];
+  const waitedHours = (entry) => Math.max(0, Math.floor((today.getTime() - Date.parse(entry.since)) / 3_600_000));
+  const waited = (entry) => {
+    const hours = waitedHours(entry);
+    return hours < 1 ? "moins d'une heure" : hours < 48 ? count(hours, "heure") : count(Math.floor(hours / 24), "jour");
+  };
+  const longWait = waiting.some((entry) => waitedHours(entry) >= 24);
+  const draftKind = (draft) => DRAFT_KINDS[draft.kind] ?? "Message";
   const board = anomalies ? taskBoard(anomalies, today) : null;
 
   // --- The orders: late, blocked, promised too early, to invoice, to collect --
@@ -137,6 +151,11 @@ export function composeDayBrief(books = {}, { today = new Date(), agentLabel = (
     ...heldWaiting.map((action) => line(`action:${action.number}`, {
       title: `Action n°${NBSP}${action.number} de ${named(action.agent)} à valider`,
       detail: short(action.mission || action.tool), tone: "warn", view: "team", agent: action.agent
+    })),
+    ...(drafts ?? []).map((draft) => line(`message:${draft.number}`, {
+      title: `${draftKind(draft)} à ${short(draft.recipient, 60)} à valider`,
+      detail: [draft.origin === "regle" ? "préparé par une règle de relance" : draft.agent ? `préparé par ${named(draft.agent)}` : "", "rien ne part sans vous"].filter(Boolean).join(" · "),
+      tone: draft.priority === "haute" ? "danger" : "warn", view: "approvals", agent: draft.agent ?? null
     })),
     ...cncToValidate.map(({ order, file }) => line(`cnc:${order.number}:${file.id}`, {
       title: `Fichier CNC « ${short(file.name, 60)} » à valider`,
@@ -265,6 +284,11 @@ export function composeDayBrief(books = {}, { today = new Date(), agentLabel = (
     .sort((a, b) => String(b.at).localeCompare(String(a.at)))
     .map((entry) => Object.freeze({ id: `fil:${entry.id ?? entry.at}`, title: short(entry.text, 180), detail: "", at: entry.at, kind: entry.kind, agent: entry.agent ?? null, tone: "good", view: null, filter: null, prompt: null }));
 
+  // The work of each agent since yesterday, the busiest first.
+  const doneByAgent = [...done.filter((entry) => entry.agent).reduce((map, entry) => map.set(entry.agent, (map.get(entry.agent) ?? 0) + 1), new Map())]
+    .map(([agent, total]) => ({ agent, count: total }))
+    .sort((a, b) => b.count - a.count);
+
   // --- What to do first: one line per matter, the most pressing first -----------------
   const ranked = [
     cash && cash.closing < 0 ? { score: 99, entry: line("p:caisse", { title: `Renflouer la caisse : le solde est à ${briefMoney(cash.closing)}`, detail: "Le journal de caisse est sous zéro aujourd'hui.", tone: "danger", view: "cash", agent: "finance" }) } : null,
@@ -272,6 +296,16 @@ export function composeDayBrief(books = {}, { today = new Date(), agentLabel = (
       title: `Décider de ${count(approvals.length, "action")} en attente de votre accord`,
       detail: `${enumerate(approvals.map((approval) => short(approvalLabel(approval), 70)), 2)}. Rien ne s'exécute sans vous.`,
       tone: "warn", view: "approvals", agent: approvals[0].requestingAgent ?? null
+    }) } : null,
+    (drafts ?? []).length > 0 ? { score: 90, entry: line("p:messages", {
+      title: `Valider ${count(drafts.length, "message préparé", "messages préparés")} pour WhatsApp`,
+      detail: `${draftKind(drafts[0])} à ${short(drafts[0].recipient, 60)}${drafts.length > 1 ? `, et ${count(drafts.length - 1, "autre")}` : ""}. Rien ne part sans vous.`,
+      tone: drafts.some((draft) => draft.priority === "haute") ? "danger" : "warn", view: "approvals", agent: drafts[0].agent ?? null
+    }) } : null,
+    waiting.length > 0 ? { score: longWait ? 89 : 76, entry: line("p:clients", {
+      title: `Répondre à ${count(waiting.length, "contact qui attend", "contacts qui attendent")} sur WhatsApp`,
+      detail: `${short(waiting[0].name, 60)} attend depuis ${waited(waiting[0])}${waiting.length > 1 ? `, et ${count(waiting.length - 1, "autre")}` : ""}.`,
+      tone: longWait ? "danger" : "warn", view: "whatsapp", agent: null
     }) } : null,
     blocked.length > 0 ? { score: 93, entry: line("p:blocages", {
       title: `Débloquer ${count(blocked.length, "commande bloquée", "commandes bloquées")}`,
@@ -335,7 +369,11 @@ export function composeDayBrief(books = {}, { today = new Date(), agentLabel = (
     hasOrders ? { id: "a-encaisser", label: "Reste à encaisser", value: briefMoney(sum(owing, owedBy)), hint: owing.length > 0 ? `sur ${count(owing.length, "commande")}` : "tout est réglé", tone: due.length > 0 ? "warn" : "info", view: "orders", filter: null } : null,
     hasOrders ? { id: "a-facturer", label: "Reste à facturer", value: briefMoney(sum(toInvoice, (order) => order.remaining)), hint: toInvoice.length > 0 ? count(toInvoice.length, "commande installée", "commandes installées") : "rien d'installé à facturer", tone: toInvoice.length > 0 ? "warn" : "info", view: "orders", filter: toInvoice.length > 0 ? "done" : null } : null,
     pipeline && pipeline.length > 0 ? { id: "devis-ouverts", label: "Devis ouverts", value: briefMoney(sum(openQuotes, (quote) => quote.totalTtc)), hint: openQuotes.length > 0 ? `${count(openQuotes.length, "devis", "devis")}${silent.length > 0 ? ` · ${silent.length} à relancer` : ""}` : "aucun devis en attente", tone: silent.length > 0 ? "warn" : "info", view: "quotes", filter: null } : null,
-    hasOrders ? { id: "livraisons", label: "Livraisons cette semaine", value: String(deliveries.length), hint: deliveries.length > 0 ? `la prochaine : BC n°${NBSP}${deliveries[0].order.number}, le ${french(deliveries[0].step.plannedDate)}` : "aucune prévue d'ici dimanche", tone: "info", view: "orders", filter: "active" } : null
+    hasOrders ? { id: "livraisons", label: "Livraisons cette semaine", value: String(deliveries.length), hint: deliveries.length > 0 ? `la prochaine : BC n°${NBSP}${deliveries[0].order.number}, le ${french(deliveries[0].step.plannedDate)}` : "aucune prévue d'ici dimanche", tone: "info", view: "orders", filter: "active" } : null,
+    board && board.open.some((anomaly) => anomaly.task) ? { id: "taches", label: "Tâches en cours", value: String(board.open.filter((anomaly) => anomaly.task).length), hint: board.late.length > 0 ? `dont ${board.late.length} en retard` : "aucune en retard", tone: board.late.length > 0 ? "warn" : "info", view: "improvement" } : null,
+    waiting.length > 0 ? { id: "clients-attente", label: "Contacts en attente", value: String(waiting.length), hint: `le plus ancien : ${waited(waiting[0])}`, tone: longWait ? "warn" : "info", view: "whatsapp" } : null,
+    doneByAgent.length > 0 ? { id: "actions-agents", label: "Actions des agents", value: String(doneByAgent.reduce((sum, entry) => sum + entry.count, 0)), hint: `depuis hier : ${doneByAgent.slice(0, 3).map((entry) => `${named(entry.agent)} ${entry.count}`).join(" · ")}`, tone: "info", view: "team" } : null,
+    measure && measure.timeSaved.hours > 0 ? { id: "temps-gagne", label: "Temps économisé (estimation)", value: `${String(measure.timeSaved.hours).replace(".", ",")}${NBSP}h`, hint: `depuis le ${french(measure.period.from)} · hypothèses ${measure.confirmed ? "confirmées" : "à confirmer"}`, tone: "info", view: "improvement" } : null
   ].filter(Boolean).map((figure) => Object.freeze(figure));
 
   // --- The brief in a few sentences -----------------------------------------------------
@@ -344,7 +382,7 @@ export function composeDayBrief(books = {}, { today = new Date(), agentLabel = (
     delays.length > 0 ? `${count(delays.length, "retard")} à rattraper` : "",
     alerts.length > 0 ? `${count(alerts.length, "alerte")} à suivre` : ""
   ].filter(Boolean);
-  const readsSomething = [approvals, orders, entries, pipeline, anomalies, plans].some((book) => book !== null);
+  const readsSomething = [approvals, orders, entries, pipeline, anomalies, plans, drafts, waitingClients].some((book) => book !== null);
   const summary = [
     pressing.length > 0 ? `Aujourd'hui : ${sentence(pressing)}.` : readsSomething ? "Rien ne presse aujourd'hui : aucune décision en attente, aucun retard, aucune alerte." : "",
     cash ? `La caisse est à ${briefMoney(cash.closing)}${cash.totalIn > 0 || cash.totalOut > 0 ? ` (+${NBSP}${briefMoney(cash.totalIn)}, −${NBSP}${briefMoney(cash.totalOut)} aujourd'hui)` : ""}${owing.length > 0 ? ` ; ${briefMoney(sum(owing, owedBy))} restent à encaisser sur ${count(owing.length, "commande")}` : ""}.`

@@ -6906,8 +6906,53 @@ function exchangeDecision(link) {
 }
 
 function exchangeItem(link) {
-  return `<li><small class="muted">${escapeHtml(formatStamp(link.at))} · ${link.direction === "in" ? "reçu" : "envoyé"}</small> ${link.excerpt ? escapeHtml(link.excerpt) : `<em>(${escapeHtml(WHATSAPP_TYPES[link.type] ?? "message")} sans texte)</em>`}${exchangeTag(link)} ${pieceButton(link)}</li>`;
+  return `<li><small class="muted">${escapeHtml(formatStamp(link.at))} · ${link.direction === "in" ? "reçu" : "envoyé"}</small> ${link.excerpt ? escapeHtml(link.excerpt) : `<em>(${escapeHtml(WHATSAPP_TYPES[link.type] ?? "message")} sans texte)</em>`}${exchangeTag(link)}${readingTag(link.reading)} ${pieceButton(link)}</li>`;
 }
+
+// What a client's message seems to say (analyse des réponses): a tag on the
+// message, and under the newest one its reading with what may be done —
+// always to confirm, nothing is done from it on its own.
+const READING_TONES = Object.freeze({ accord: "ok", refus: "danger", paiement: "warning", delai: "info", reclamation: "danger", question: "info" });
+function readingTag(reading) {
+  return reading ? ` <span class="tag ${READING_TONES[reading.intent] ?? "info"}" title="Lu dans le message : « ${escapeHtml(reading.words)} ». À confirmer.">${escapeHtml(reading.label)}</span>` : "";
+}
+function readingBlock(message, name) {
+  const { reading } = message;
+  if (!reading) {
+    return "";
+  }
+  const also = (reading.also ?? []).length > 0 ? ` · aussi : ${reading.also.map((intent) => escapeHtml(READING_LABELS[intent] ?? intent)).join(", ")}` : "";
+  return `
+    <div class="wa-reading" data-reading-tone="${escapeHtml(reading.intent)}">
+      <p>${icon("sparkles")}<span>Le message semble dire : <b>${escapeHtml(reading.label)}</b>${reading.dossier ? ` sur ${escapeHtml(reading.dossier.label)}` : ""} (« ${escapeHtml(reading.words)} »)${also}. À confirmer : rien n'est fait sans vous.</span></p>
+      ${(reading.actions ?? []).length > 0 ? `<div class="wa-reading-actions">${reading.actions.map((action) => `<button type="button" class="secondary" data-wa-reading="${escapeHtml(action.id)}" data-wa-reading-quote="${escapeHtml(reading.dossier?.number ?? "")}" data-wa-reading-name="${escapeHtml(name)}" data-wa-reading-text="${escapeHtml(String(message.text ?? message.excerpt ?? "").slice(0, 300))}">${escapeHtml(action.label)}</button>`).join("")}</div>` : ""}
+    </div>`;
+}
+const READING_LABELS = Object.freeze({ accord: "accord", refus: "refus", paiement: "paiement annoncé", delai: "demande de délai", reclamation: "réclamation", question: "question" });
+document.addEventListener?.("click", async (event) => {
+  const button = event.target.closest?.("[data-wa-reading]");
+  if (!button) {
+    return;
+  }
+  const { waReading: action, waReadingQuote: quote, waReadingName: name, waReadingText: said } = button.dataset;
+  if (action === "bon_de_commande") {
+    writeToGerant(`${name} accepte le devis ${quote} sur WhatsApp (« ${said} »). Prépare le bon de commande de ce devis.`);
+  } else if (action === "sav") {
+    writeToGerant(`Réclamation de ${name} sur WhatsApp : « ${said} ». Signale-la et confie-la au SAV.`);
+  } else if (action === "verifier_caisse") {
+    showView("cash");
+  } else if (action === "devis_perdu") {
+    if (globalThis.confirm?.(`Noter le devis ${quote} perdu ? Le motif gardé sera le message du client.`) === false) {
+      return;
+    }
+    try {
+      await companyRequest("POST", `/api/commercial/quotes/${encodeURIComponent(quote)}/follow-ups`, { channel: "whatsapp", note: said, lost: true, reason: said });
+      showToast(`Devis ${quote} noté perdu.`);
+    } catch (error) {
+      showToast(error.message, "warn");
+    }
+  }
+});
 
 // The exchanges of a client's sheet or of an order, read by those who open
 // the company's WhatsApp.
@@ -6969,10 +7014,11 @@ function whatsAppThread(number, messages) {
           <li class="wa-msg ${message.direction === "in" ? "is-in" : "is-out"} ${message.status === "failed" ? "is-failed" : ""}">
             <p>${message.text ? escapeHtml(message.text) : `<em>(${escapeHtml(WHATSAPP_TYPES[message.type] ?? "message")} sans texte)</em>`}</p>
             ${pieceButton(links[message.id])}
-            <small>${escapeHtml(formatStamp(message.at))}${exchangeTag(links[message.id])}${message.transcribed ? " · vocal transcrit" : ""}${message.held ? " · reçu pendant la suspension du numéro" : ""}${message.direction === "out" ? ` · ${escapeHtml(message.by === "director" ? "Le Gérant" : message.by ?? "")}` : ""}${message.status === "failed" ? ` · non parti : ${escapeHtml(message.error ?? "")}` : ""}${message.status === "waiting" ? " · en attente : part dès sa réponse au modèle WhatsApp" : ""}</small>
+            <small>${escapeHtml(formatStamp(message.at))}${exchangeTag(links[message.id])}${readingTag(message.reading)}${message.transcribed ? " · vocal transcrit" : ""}${message.held ? " · reçu pendant la suspension du numéro" : ""}${message.direction === "out" ? ` · ${escapeHtml(message.by === "director" ? "Le Gérant" : message.by ?? "")}` : ""}${message.status === "failed" ? ` · non parti : ${escapeHtml(message.error ?? "")}` : ""}${message.status === "waiting" ? " · en attente : part dès sa réponse au modèle WhatsApp" : ""}</small>
           </li>`).join("")}
       </ol>
       ${pending ? exchangeDecision(pending) : ""}
+      ${awaiting ? readingBlock(messages[0], name || `+${number}`) : ""}
       ${whatsAppView.configured ? `
         <form class="wa-reply" data-wa-reply="${escapeHtml(number)}" data-wa-name="${escapeHtml(name)}" data-wa-line="${escapeHtml(lineId)}">
           <textarea rows="2" placeholder="Votre réponse…" required aria-label="Réponse à ${escapeHtml(name || `+${number}`)}"></textarea>

@@ -1,6 +1,6 @@
 import { SPECIALISTS } from "./agent-team.js";
 import { TranscriptionError } from "./transcriber.js";
-import { taskWords } from "./languages.js";
+import { taskIntent, taskWords } from "./languages.js";
 import { MAX_CNC_FILE_BYTES, WorkshopError, isCncFileName } from "./workshop-book.js";
 import { DOCUMENT_LABELS } from "./document-register.js";
 import { MAX_TEXT_LENGTH, WhatsAppCloudError, parseWebhookMessages, parseWebhookStatuses } from "../integrations/whatsapp-cloud.js";
@@ -101,6 +101,10 @@ export function decisionWord(text) {
 // « valide 172 K7QM-4XPA »: a recovery code, which only opens the cockpit.
 const RECOVERY_LIKE = /\b[A-Za-z0-9]{4}-[A-Za-z0-9]{4}\b/g;
 const VALIDATION_START = /^\W*(?:(?:ok|oui)\W+)?(?:je\s+)?valid/i;
+// A document named in a team member's words: devis, BC, commande, facture,
+// BL, avoir, with its number.
+const OTHER_DOCUMENT = /\b(?:devis|bc|bon de commande|commande|facture|bl|bon de livraison|avoir|chantier)\s*(?:n\s*[°o.]?\s*)?\d{2,6}\b/i;
+
 async function keptFor(write, waits = [500, 2000, 5000]) {
   for (const wait of waits) {
     try {
@@ -766,7 +770,14 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
   // « terminée » needs one: what was done, or the photo; reading a message
   // proves nothing. Only the person the task was given to moves it.
   async function fromTaskWords(said, by, message) {
-    const word = tasks ? taskWords(said) : null;
+    let word = tasks ? taskWords(said) : null;
+    if (!word && tasks) {
+      const free = await freeTaskAnswer(said, by, message);
+      if (typeof free?.answer === "string") {
+        return free.answer;
+      }
+      word = free?.word ?? null;
+    }
     if (!word) {
       return null;
     }
@@ -799,6 +810,45 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       bloquee: `Tâche n° ${number} notée bloquée : la direction est prévenue.`,
       terminee: `Tâche n° ${number} notée terminée${proof ? ", avec la pièce jointe" : ""} : la direction va la vérifier.`
     }[action];
+  }
+
+  // An answer about a task that does not name it (cahier des charges
+  // WhatsApp, P1 « analyse des réponses »): the task is the one whose message
+  // was answered with « Répondre », or the person's only task still worked.
+  // Sure of it, the status its words say moves it, a question is told to the
+  // direction, and anything else is kept on its history. Not sure, a status
+  // word asks which task is meant; nothing moves.
+  async function freeTaskAnswer(said, by, message) {
+    if (typeof tasks.openOf !== "function") {
+      return null;
+    }
+    const replied = message.replyTo && typeof tasks.ofMessage === "function" ? await tasks.ofMessage(message.replyTo) : null;
+    const open = await tasks.openOf(message.from);
+    // Without « Répondre », words about another document (« commande 165
+    // terminée ») are a report, not an answer to the task.
+    const elsewhere = !replied && OTHER_DOCUMENT.test(said);
+    const sure = replied ?? (open.length === 1 && !elsewhere ? open[0].number : null);
+    const intent = taskIntent(said);
+    if (!sure) {
+      if (intent && open.length > 1 && !elsewhere) {
+        const words = { acceptee: "acceptée", en_cours: "en cours", bloquee: "bloquée : …", terminee: "terminée : ce qui a été fait" }[intent.action];
+        return { answer: `C'est pour quelle tâche : ${open.slice(0, 4).map((task) => `n° ${task.number} (${task.fact.slice(0, 60)})`).join(" ou ")} ? Répondez par exemple « tâche ${open[0].number} ${words} ».` };
+      }
+      return null;
+    }
+    if (intent) {
+      return { word: { number: String(sure), action: intent.action, note: intent.note } };
+    }
+    if (!said) {
+      return null;
+    }
+    const question = said.includes("?");
+    await tasks.noteReply(sure, `${question ? "Question" : "Réponse"} de ${by} par WhatsApp : « ${said.slice(0, 500)} »`, { by });
+    if (question) {
+      await toDirection(`${by} pose une question sur la tâche n° ${sure} : « ${said.slice(0, 300)} ». Répondez-lui dans la vue WhatsApp du cockpit.`);
+      return { answer: `Votre question sur la tâche n° ${sure} est transmise à la direction.` };
+    }
+    return { answer: `Réponse rattachée à la tâche n° ${sure}.` };
   }
 
   // The direction's own word on a task: « clôture tâche 4 », « rouvrir tâche

@@ -107,6 +107,27 @@ const STARTED = /en cours|commenc[ée]e?|d[ée]marr[ée]e?|\bbdit\b|\bbdina\b|ka
 const BLOCKED = /bloqu[ée]e?|emp[êe]ch|\bwa9fa\b|\bw9eft\b|\bm7bous(?:a|sa)\b|محبوسة|واقفة|بلوكي/i;
 const TASK_WORDS = Object.freeze([["terminee", RESOLVED], ["bloquee", BLOCKED], ["en_cours", STARTED], ["acceptee", TAKEN]]);
 
+// A team member's answer about a task without its number (« c'est fini,
+// livraison le 22 », « bloqué : la pièce n'est pas arrivée », « je m'en
+// occupe »): the status its words say, and what follows as the note. Null when
+// no status word is said, or when it is denied (« pas fini », « mazal ma
+// kmeltch »). The gateway uses it only once it knows which task is meant.
+const DENIED = /(?:\bpas\s+(?:encore\s+)?|\bplus\s+|\bjamais\s+|\bmazal\s+(?:ma\s+)?|\bma\s+|ماشي\s+|مازال\s+(?:ما\s+)?|ما\s+)$/i;
+export function taskIntent(said) {
+  const text = String(said ?? "").trim();
+  if (!text) {
+    return null;
+  }
+  const colon = text.indexOf(":");
+  const head = colon >= 0 ? text.slice(0, colon) : text;
+  const found = TASK_WORDS.map(([action, words]) => ({ action, match: words.exec(head) })).filter((entry) => entry.match).sort((a, b) => a.match.index - b.match.index)[0];
+  if (!found || DENIED.test(head.slice(Math.max(0, found.match.index - 16), found.match.index))) {
+    return null;
+  }
+  const after = colon >= 0 ? text.slice(colon + 1) : head.slice(found.match.index + found.match[0].length);
+  return { action: found.action, note: after.replace(/^[\s,;.!:\-–—]+|[\s,;]+$/g, "").trim() };
+}
+
 export function taskWords(said) {
   const text = String(said ?? "").replace(/[٠-٩]/g, (digit) => DIGITS[digit]);
   const number = TASK_NUMBER.exec(text)?.[1] ?? null;

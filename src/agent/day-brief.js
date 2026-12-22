@@ -70,6 +70,11 @@ const dayOf = (at) => {
   return Number.isNaN(date.getTime()) ? "" : localDay(date);
 };
 
+// The readings of a client's message that the direction decides on, and how
+// the day's brief says them.
+const DECIDED_READINGS = Object.freeze(["accord", "refus", "paiement", "reclamation"]);
+const READING_TITLES = Object.freeze({ accord: "accord", refus: "refus", paiement: "paiement annoncé", reclamation: "réclamation" });
+
 function line(id, fields) {
   return Object.freeze({ id, title: "", detail: "", tone: "info", view: null, filter: null, agent: null, prompt: null, ...fields });
 }
@@ -174,6 +179,14 @@ export function composeDayBrief(books = {}, { today = new Date(), agentLabel = (
     ...proposed.map((rule) => line(`regle:${rule.number}`, {
       title: `Règle n°${NBSP}${rule.number} à valider : « ${short(rule.title, 90)} »`,
       detail: rule.owner ? `Proposée par ${named(rule.owner)} après une anomalie` : "Proposée après une anomalie", tone: "info", view: "improvement", agent: rule.owner ?? null
+    })),
+    // What a waiting client's last message seems to say, when it calls for a
+    // decision: an agreement, a refusal, a payment announced, a complaint.
+    // Always to confirm: nothing was done from it.
+    ...waiting.filter((entry) => DECIDED_READINGS.includes(entry.reading?.intent)).map((entry) => line(`lecture:${entry.number}`, {
+      title: `${short(entry.name, 60)} : ${READING_TITLES[entry.reading.intent]}${entry.reading.dossier ? ` (${entry.reading.dossier.label})` : ""}, à confirmer`,
+      detail: `« ${short(entry.reading.words, 60)} » · ${entry.reading.intent === "paiement" ? "à vérifier dans la caisse, rien n'est enregistré" : "lu dans son message WhatsApp, rien n'est fait sans vous"}`,
+      tone: entry.reading.intent === "reclamation" ? "danger" : "warn", view: entry.reading.intent === "paiement" ? "cash" : "whatsapp", agent: entry.reading.intent === "paiement" ? "finance" : entry.reading.intent === "reclamation" ? "after_sales" : "commercial"
     })),
     ...heldLinked.map(({ anomaly, troubles }) => line(`lien:${anomaly.number}`, {
       title: `Tâche n°${NBSP}${anomaly.number} retenue : elle attend la tâche n°${NBSP}${troubles[0].number}, ${short(troubles[0].reason, 80)}`,

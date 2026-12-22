@@ -55,6 +55,7 @@ import { SubscriptionError, createMemorySubscriptionBook } from "../agent/subscr
 import { CASH_CATEGORIES, CASH_METHODS, CONFIDENTIAL_CATEGORIES, CashBookError, EXPENSE_STATUSES, OPENING_CATEGORY, createMemoryCashBook, describeEntry } from "../agent/cash-book.js";
 
 export const DEFAULT_COMPANY_ID = "hkids";
+import { readClientReply, readingActions } from "../agent/reply-reading.js";
 import { ANOMALY_STATUSES, ImprovementError, LINKED_CHOICES, RULE_STATUSES, SEVERITIES, TASK_STATUSES, createMemoryImprovementBook, instructionGroups, linkedTroubles, taskBoard, taskMessageText, taskStatus } from "../agent/improvement-book.js";
 import { createMemoryReceiptStore } from "../agent/receipt-store.js";
 import { TeamBookError, createMemoryTeamBook } from "../agent/team-book.js";
@@ -770,6 +771,20 @@ export function buildApi({
   // agents left for validation are the direction's.
   // The contacts whose last WhatsApp message is still unanswered, the
   // longest waiting first (day-brief.js).
+  // A client's message read (reply-reading.js): what it seems to say, the
+  // document it is linked to, and what the direction may do from it. Always
+  // to confirm; nothing is done from it on its own.
+  const readingOf = (message, link = null) => {
+    if (message.direction !== "in" || message.sender !== "contact") {
+      return null;
+    }
+    const reading = readClientReply(message.text ?? message.excerpt);
+    if (!reading) {
+      return null;
+    }
+    const dossier = link?.dossier && link.status !== "detache" ? link.dossier : null;
+    return { ...reading, dossier: dossier ? { type: dossier.type, number: dossier.number, label: dossier.label } : null, actions: readingActions(reading, dossier) };
+  };
   const whatsAppWaiting = async () => {
     const last = new Map();
     for (const message of await whatsAppInbox.messages({ limit: 2000 })) {
@@ -779,8 +794,9 @@ export function buildApi({
     }
     const waiting = [...last.values()].filter((message) => message.direction === "in" && message.sender === "contact");
     const contacts = await whatsAppContacts(waiting.map((message) => message.number));
+    const links = await whatsAppDossiers.of(waiting.map((message) => message.id)).catch(() => ({}));
     return waiting
-      .map((message) => ({ number: message.number, name: contacts[message.number]?.name || message.name || `+${message.number}`, reference: contacts[message.number]?.reference ?? null, since: message.at }))
+      .map((message) => ({ number: message.number, name: contacts[message.number]?.name || message.name || `+${message.number}`, reference: contacts[message.number]?.reference ?? null, since: message.at, reading: readingOf(message, links[message.id]) }))
       .sort((a, b) => String(a.since).localeCompare(String(b.since)));
   };
   // The pilot's measure, set once its routes are registered.
@@ -1359,6 +1375,18 @@ export function buildApi({
         const found = (await improvementRecords.state()).anomalies.find((anomaly) => anomaly.task?.phone === number && !["a_valider", "verifiee"].includes(anomaly.task.status));
         return found ? { name: found.task.person || "Équipe", agent: SPECIALIST_IDS.includes(found.task.agent) ? found.task.agent : found.owner } : null;
       },
+      // A free answer (analyse des réponses): the tasks still worked by this
+      // number, the task whose message was answered with « Répondre », and a
+      // line on a task's history.
+      async openOf(number) {
+        return (await improvementRecords.state()).anomalies
+          .filter((anomaly) => anomaly.task?.phone === number && ["a_envoyer", "envoyee", "recue", "acceptee", "en_cours", "bloquee"].includes(anomaly.task.status))
+          .map((anomaly) => ({ number: anomaly.number, fact: anomaly.fact }));
+      },
+      async ofMessage(metaId) {
+        return (await improvementRecords.state()).anomalies.find((anomaly) => metaId && anomaly.task?.messageId === metaId)?.number ?? null;
+      },
+      noteReply: (number, line, { by }) => improvementRecords.taskNote(number, line, { by }),
       released: (lineId, messageId) => improvementRecords.taskSent(null, { lineId, messageId, by: "WhatsApp" }),
       receipt: ({ metaId, status, at }) => improvementRecords.taskReceipt(metaId, { status, ...(at ? { at } : {}) }),
       keepProof: keepTaskProof
@@ -5188,7 +5216,8 @@ export function buildApi({
       template: whatsAppSettings.template?.name ?? null,
       ...(await (async () => {
         const messages = await whatsAppInbox.messages({ limit: 200 });
-        return { messages, links: await whatsAppDossiers.of(messages.map((message) => message.id)), contacts: await whatsAppContacts(messages.map((message) => message.number)) };
+        const links = await whatsAppDossiers.of(messages.map((message) => message.id));
+        return { messages: messages.map((message) => { const reading = readingOf(message, links[message.id]); return reading ? { ...message, reading } : message; }), links, contacts: await whatsAppContacts(messages.map((message) => message.number)) };
       })())
     }));
 
@@ -5209,7 +5238,7 @@ export function buildApi({
         ? query.dossiers.split(",").slice(0, 20).map((pair) => pair.split(":")).filter(([type, number]) => DOSSIER_LABELS[type] && /^\d{1,6}$/.test(number ?? "")).map(([type, number]) => ({ type, number: String(Number(number)) }))
         : null;
       const links = await whatsAppDossiers.list({ numbers, dossiers, status: LINK_STATUSES[query.status] ? query.status : null, limit: Number(query.limit) || 100 });
-      return { links, contacts: await whatsAppContacts(links.map((link) => link.number)), statuses: LINK_STATUSES };
+      return { links: links.map((link) => { const reading = readingOf(link, link); return reading ? { ...link, reading } : link; }), contacts: await whatsAppContacts(links.map((link) => link.number)), statuses: LINK_STATUSES };
     });
     // A file a client sent, read as the conversations are. Only an image, a
     // PDF or a voice note opens in the browser; the others are downloaded.

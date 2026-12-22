@@ -331,6 +331,8 @@ export function parseWebhookMessages(body) {
           type: typeof message.type === "string" ? message.type : "unknown",
           text: messageText(message),
           media: mediaOf(message),
+          // The company's message it answers, when the person used « Répondre ».
+          replyTo: typeof message.context?.id === "string" ? message.context.id : null,
           // The company's number it was written to (several numbers).
           line: typeof value.metadata?.phone_number_id === "string" ? value.metadata.phone_number_id : null,
           at: Number.isFinite(Number(message.timestamp)) ? new Date(Number(message.timestamp) * 1000).toISOString() : null

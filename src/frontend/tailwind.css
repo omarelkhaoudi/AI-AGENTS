@@ -5393,6 +5393,26 @@
     @apply w-40 py-1 text-[13px];
   }
 
+  .wa-reading {
+    @apply grid gap-2 rounded-2xl border border-line bg-brand-soft px-3 py-2.5 text-[13px];
+  }
+
+  .wa-reading[data-reading-tone="reclamation"], .wa-reading[data-reading-tone="refus"] {
+    @apply border-danger/40;
+  }
+
+  .wa-reading p {
+    @apply flex items-start gap-2 text-ink;
+  }
+
+  .wa-reading p svg {
+    @apply mt-0.5 size-4 shrink-0 text-brand;
+  }
+
+  .wa-reading-actions {
+    @apply flex flex-wrap items-center gap-2;
+  }
+
   .wa-reply {
     @apply flex items-end gap-2;
   }

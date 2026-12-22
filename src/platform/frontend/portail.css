@@ -330,6 +330,13 @@ button.secondary, a.button.secondary {
 
 button.secondary:hover, a.button.secondary:hover { border-color: var(--muted); background: var(--surface-2); }
 
+/* « Continuer avec Google », above the e-mail and the password. */
+.google-way { margin-top: 18px; }
+a.button.google-button { width: 100%; gap: 10px; }
+.google-logo { width: 18px; height: 18px; flex: none; }
+.google-or { display: flex; align-items: center; gap: 12px; margin: 16px 0 0; font-size: 13px; color: var(--muted); }
+.google-or::before, .google-or::after { content: ""; flex: 1; border-top: 1px solid var(--line-strong); }
+
 button.link {
   justify-content: flex-start;
   min-height: 0;

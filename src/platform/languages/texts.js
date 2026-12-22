@@ -261,6 +261,9 @@ export const PAGE_TEXTS = Object.freeze([
   ["Ces informations servent à ouvrir et à gérer votre compte.", "This information is used to open and manage your account.", "تُستعمل هذه المعلومات لفتح حسابك وتدبيره."],
   ["Créer mon compte", "Create my account", "إنشاء حسابي"],
   ["J'ai déjà un compte", "I already have an account", "لديّ حساب بالفعل"],
+  ["Continuer avec Google", "Continue with Google", "المتابعة باستخدام Google"],
+  ["S'inscrire avec Google", "Sign up with Google", "التسجيل باستخدام Google"],
+  ["ou", "or", "أو"],
   ["Vérifiez votre boîte e-mail", "Check your inbox", "تحقّق من بريدك الإلكتروني"],
   ["Si l'adresse est correcte, un lien vient de vous être envoyé.", "If the address is correct, a link has just been sent to you.", "إذا كان العنوان صحيحًا، فقد أُرسل إليك رابط للتو."],
   ["Retour à la connexion", "Back to sign in", "العودة إلى تسجيل الدخول"],
@@ -326,6 +329,13 @@ export const PAGE_TEXTS = Object.freeze([
 // What portail.js writes by itself: its t("…") calls, the platform's own
 // administration apart, which stays in French.
 export const SCRIPT_TEXTS = Object.freeze([
+  // Back from Google without a session.
+  ["La connexion avec Google a été annulée.", "Signing in with Google was cancelled.", "أُلغي تسجيل الدخول باستخدام Google."],
+  ["La connexion avec Google a pris trop de temps. Recommencez.", "Signing in with Google took too long. Please start again.", "استغرق تسجيل الدخول باستخدام Google وقتًا طويلًا. أعد المحاولة."],
+  ["Google n'a pas confirmé cette adresse e-mail. Créez votre compte avec l'e-mail et un mot de passe.", "Google has not confirmed this e-mail address. Create your account with your e-mail and a password.", "لم تؤكّد Google عنوان البريد الإلكتروني هذا. أنشئ حسابك بالبريد الإلكتروني وكلمة مرور."],
+  ["Ce compte est suspendu. Contactez le responsable de votre entreprise.", "This account is suspended. Contact your company's manager.", "هذا الحساب موقوف. اتصل بمسؤول شركتك."],
+  ["Google n'a pas confirmé la connexion. Réessayez dans un instant.", "Google did not confirm the sign-in. Try again in a moment.", "لم تؤكّد Google تسجيل الدخول. أعد المحاولة بعد لحظة."],
+  ["La connexion avec Google n'a pas abouti. Recommencez depuis le portail.", "Signing in with Google did not go through. Start again from the portal.", "لم ينجح تسجيل الدخول باستخدام Google. أعد المحاولة من البوابة."],
   ["Le portail ne répond pas. Réessayez dans un instant.", "The portal is not responding. Try again in a moment.", "البوابة لا تستجيب. أعد المحاولة بعد لحظات."],
   ["Vous êtes hors connexion. Vérifiez votre réseau, puis réessayez.", "You are offline. Check your network, then try again.", "أنت غير متصل بالإنترنت. تحقّق من الشبكة ثم أعد المحاولة."],
   ["Une erreur est survenue.", "Something went wrong.", "حدث خطأ."],
@@ -441,6 +451,7 @@ export const SCRIPT_TEXTS = Object.freeze([
 
 // What the server answers: its labels and its refusals, word for word.
 export const SERVER_TEXTS = Object.freeze([
+  ["Le compte n'a pas pu être ouvert. Réessayez.", "The account could not be opened. Please try again.", "تعذّر فتح الحساب. أعد المحاولة."],
   ["Propriétaire", "Owner", "المالك"],
   ["Administrateur entreprise", "Company administrator", "مسؤول إداري للشركة"],
   ["Commercial", "Sales", "المبيعات"],

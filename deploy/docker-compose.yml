@@ -123,6 +123,11 @@ services:
       PLATFORM_BILLING_KEY: ${PLATFORM_BILLING_KEY:-}
       # Where « Voir la démonstration » leads: the demo service below.
       PLATFORM_DEMO_URL: https://demo.${PORTAL_DOMAIN}
+      # « Continuer avec Google »: the portal's OAuth client in Google Cloud,
+      # PORTAL_GOOGLE_CLIENT_ID and PORTAL_GOOGLE_CLIENT_SECRET in deploy/.env.
+      # Empty: the e-mail and the password only.
+      GOOGLE_CLIENT_ID: ${PORTAL_GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${PORTAL_GOOGLE_CLIENT_SECRET:-}
       # The mail server the portal sends from (confirmation, new password,
       # invitations), its own and not the cockpit's SMTP_*: PORTAL_SMTP_* in
       # deploy/.env. Without PORTAL_SMTP_HOST, the e-mails go to its test inbox.

@@ -118,6 +118,45 @@ export function createAccountService({ store, mailer, clock = () => new Date(), 
       return { ok: true };
     },
 
+    // Google said who it is and that it verified the address
+    // (google-signin.js): the account of that address, opened if new. An
+    // account never confirmed had a password nobody proved to own the
+    // address: it is dropped, with its sessions, before Google's person comes
+    // in. They may choose one later with « Mot de passe oublié ».
+    async signInWithGoogle({ email, name, language, source }) {
+      const cleanedEmail = cleanEmail(email);
+      let account = await store.findAccountByEmail(cleanedEmail);
+      let created = false;
+      if (!account) {
+        const shown = typeof name === "string" && name.replace(/\s+/g, " ").trim() ? name.replace(/\s+/g, " ").trim().slice(0, MAX_NAME) : cleanedEmail.split("@")[0].slice(0, MAX_NAME);
+        account = await store.createAccount({ email: cleanedEmail, name: shown, passwordHash: await newHash(newSecret()) });
+        if (account) {
+          created = true;
+          await store.record({ type: "account_created", accountId: account.id, metadata: { language: siteLanguage(language).code, source: cleanSource(source), method: "google" } });
+        } else {
+          account = await store.findAccountByEmail(cleanedEmail);
+        }
+      }
+      if (!account) {
+        throw new AccountError("Le compte n'a pas pu être ouvert. Réessayez.", "GOOGLE_ACCOUNT");
+      }
+      if (account.status !== "active") {
+        await store.record({ type: "login_refused_suspended", accountId: account.id, metadata: { method: "google" } });
+        throw new AccountError("Ce compte est suspendu. Contactez le responsable de votre entreprise.", "ACCOUNT_SUSPENDED", 403);
+      }
+      if (!account.emailVerifiedAt) {
+        if (!created) {
+          await store.setPasswordHash(account.id, await newHash(newSecret()));
+          await store.deleteSessions(account.id);
+        }
+        account = await store.markEmailVerified(account.id);
+        await store.record({ type: "email_verified", accountId: account.id, metadata: { method: "google" } });
+      }
+      const session = await openSession(account);
+      await store.record({ type: "login_succeeded", accountId: account.id, metadata: { method: "google" } });
+      return { account: publicAccount(account), session, created };
+    },
+
     async verifyEmail({ token }) {
       const accountId = typeof token === "string" && token ? await store.consumeToken({ kind: VERIFY_EMAIL, hash: hashSecret(token) }) : null;
       if (!accountId) {

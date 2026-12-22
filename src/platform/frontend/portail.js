@@ -1126,6 +1126,16 @@ async function signedInAccount() {
   return account;
 }
 
+// Why the way through Google did not end in a session (platform/server.js).
+const GOOGLE_FAILURES = Object.freeze({
+  annule: "La connexion avec Google a été annulée.",
+  expire: "La connexion avec Google a pris trop de temps. Recommencez.",
+  adresse: "Google n'a pas confirmé cette adresse e-mail. Créez votre compte avec l'e-mail et un mot de passe.",
+  suspendu: "Ce compte est suspendu. Contactez le responsable de votre entreprise.",
+  refuse: "Google n'a pas confirmé la connexion. Réessayez dans un instant.",
+  erreur: "La connexion avec Google n'a pas abouti. Recommencez depuis le portail."
+});
+
 async function render() {
   const { path, params } = route();
   if (path === "offre") {
@@ -1212,7 +1222,17 @@ async function render() {
     }
     return;
   }
+  // Back from Google with a session: on to the invitation waiting, or home.
+  if (path === "connecte") {
+    hasSession = true;
+    account = (await askMe())?.account ?? null;
+    location.hash = account ? (pendingInvitation() ? "#/invitation" : "#/accueil") : "#/connexion?google=erreur";
+    return;
+  }
   show(views.some((view) => view.dataset.view === path) ? path : "connexion");
+  if (path === "connexion" && params.get("google")) {
+    message(loginForm, t(GOOGLE_FAILURES[params.get("google")] ?? GOOGLE_FAILURES.erreur));
+  }
   if (path === "inscription") {
     countOnce("signup_form");
   }
@@ -1241,6 +1261,16 @@ async function start() {
     }
   }
   hasSession = config?.session !== false;
+  // « Continuer avec Google », when the platform has its Google client: the
+  // language and where the visit came from go with it, for the account.
+  if (config?.google === true) {
+    for (const way of document.querySelectorAll("[data-google]")) {
+      way.hidden = false;
+    }
+    for (const link of document.querySelectorAll("[data-google-link]")) {
+      link.href = `/api/auth/google?${new URLSearchParams({ langue: language, source: visitSource() })}`;
+    }
+  }
   if (config?.minPasswordLength) {
     minPasswordLength = config.minPasswordLength;
     for (const hint of document.querySelectorAll("[data-password-hint]")) {

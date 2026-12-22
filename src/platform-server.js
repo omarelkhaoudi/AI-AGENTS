@@ -3,6 +3,7 @@ import { createMemoryPlatformStore } from "./platform/memory-store.js";
 import { createPostgresPlatformStore } from "./platform/postgres-store.js";
 import { createPlatformMailer } from "./platform/mailer.js";
 import { buildPlatform } from "./platform/server.js";
+import { googleConfigFrom } from "./platform/google-signin.js";
 import { adminEmailsFrom } from "./platform/administration.js";
 import { applyRetention } from "./platform/retention.js";
 import { readFileSync } from "node:fs";
@@ -23,6 +24,9 @@ import { generatePortalKeys, privateKeyFrom, publicBase64Of } from "./security/p
 //                     inbox (npm run platform:emails)
 // PLATFORM_DEMO_URL   the public demonstration's address (src/demo-server.js):
 //                     « Voir la démonstration » leads there
+// GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET  the portal's OAuth client in Google
+//                     Cloud (« Continuer avec Google »); without both, the
+//                     e-mail and the password only
 loadDotEnvIfPresent();
 
 const port = Number.parseInt(process.env.PLATFORM_PORT ?? "3100", 10);
@@ -52,6 +56,7 @@ const app = buildPlatform({
   adminEmails: adminEmailsFrom(process.env.PLATFORM_ADMIN_EMAILS),
   billingKey: process.env.PLATFORM_BILLING_KEY?.trim() || null,
   demoUrl: process.env.PLATFORM_DEMO_URL?.trim() || null,
+  google: googleConfigFrom(process.env),
   logger: process.env.NODE_ENV === "production"
 });
 

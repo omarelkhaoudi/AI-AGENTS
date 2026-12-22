@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import { AccountError, createAccountService } from "./accounts.js";
+import { GOOGLE_RETURN_PATH, GoogleSignInError, createGoogleSignIn, googleCookieName } from "./google-signin.js";
+import { homeAddress } from "./languages/index.js";
 import { createCompanyService, publicMembership } from "./companies.js";
 import { createMemberService } from "./members.js";
 import { createAdministration } from "./administration.js";
@@ -106,10 +108,15 @@ export function buildPlatform({
   billingKey = null,
   // The public demonstration's address (PLATFORM_DEMO_URL): « Voir la
   // démonstration » leads there. Null: the page shows its own examples.
-  demoUrl = null
+  demoUrl = null,
+  // « Continuer avec Google » (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET): null,
+  // the portal offers the e-mail and the password only.
+  google = null
 }) {
   const demoAddress = typeof demoUrl === "string" && /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(demoUrl.trim()) ? demoUrl.trim() : null;
   const accounts = createAccountService({ store, mailer, clock, baseUrl });
+  const googleSignIn = google ? createGoogleSignIn({ ...google, baseUrl, fetchImpl, clock }) : null;
+  const googleCookie = googleCookieName(secureCookies);
   const companies = createCompanyService({ store, clock });
   // A notice signed for that company and person, posted to its cockpit: true
   // once the cockpit says it closed the access.
@@ -138,7 +145,7 @@ export function buildPlatform({
 
   // What anyone may send without being signed in is counted apart, and less
   // of it is taken: the sign-in routes, and the public page's question.
-  const guarded = (request) => request.method === "POST" && (request.url.startsWith("/api/auth/") || request.url === "/api/contact");
+  const guarded = (request) => (request.method === "POST" && (request.url.startsWith("/api/auth/") || request.url === "/api/contact")) || request.url.startsWith("/api/auth/google");
   app.register(rateLimit, {
     global: true,
     max: (request) => (guarded(request) ? rateLimits.auth : rateLimits.other),
@@ -294,6 +301,50 @@ export function buildPlatform({
       return { account };
     });
 
+    // « Continuer avec Google »: to Google, and back with a session. Whatever
+    // goes wrong comes back to the sign-in page with a word of why, never
+    // with Google's own message.
+    app.get("/api/auth/google", async (request, reply) => {
+      if (!googleSignIn) {
+        throw new AccountError("Introuvable.", "NOT_FOUND", 404);
+      }
+      const language = typeof request.query?.langue === "string" ? request.query.langue : "fr";
+      const source = typeof request.query?.source === "string" ? request.query.source : "";
+      const { url, cookie } = googleSignIn.start({ language, source });
+      reply.header("Set-Cookie", [`${googleCookie}=${cookie}`, "Path=/", "HttpOnly", "SameSite=Lax", "Max-Age=600", ...(secureCookies ? ["Secure"] : [])].join("; "));
+      return reply.redirect(url, 302);
+    });
+    app.get(GOOGLE_RETURN_PATH, async (request, reply) => {
+      if (!googleSignIn) {
+        throw new AccountError("Introuvable.", "NOT_FOUND", 404);
+      }
+      const kept = readCookie(request.headers.cookie, googleCookie);
+      let language = "fr";
+      try {
+        language = JSON.parse(Buffer.from(kept, "base64url").toString("utf8")).language ?? "fr";
+      } catch {
+        // The sign-in page in French.
+      }
+      const cleared = [`${googleCookie}=`, "Path=/", "HttpOnly", "SameSite=Lax", "Max-Age=0", ...(secureCookies ? ["Secure"] : [])].join("; ");
+      const back = (hash) => reply.header("Set-Cookie", cleared).redirect(`${homeAddress(baseUrl, language)}#/${hash}`, 302);
+      if (typeof request.query?.error === "string") {
+        return back("connexion?google=annule");
+      }
+      try {
+        const person = await googleSignIn.finish({ code: request.query?.code, state: request.query?.state, cookie: kept });
+        const { session } = await accounts.signInWithGoogle(person);
+        reply.header("Set-Cookie", [cleared, sessionCookie(session.secret, { secure: secureCookies, maxAge: SESSION_MAX_AGE })]);
+        return reply.redirect(`${homeAddress(baseUrl, language)}#/connecte`, 302);
+      } catch (error) {
+        if (error instanceof GoogleSignInError || error instanceof AccountError) {
+          await store.record({ type: "google_signin_failed", accountId: null, metadata: { code: error.code } }).catch(() => {});
+          const word = { GOOGLE_EXPIRED: "expire", GOOGLE_EMAIL_UNVERIFIED: "adresse", ACCOUNT_SUSPENDED: "suspendu", GOOGLE_REFUSED: "refuse" }[error.code] ?? "erreur";
+          return back(`connexion?google=${word}`);
+        }
+        throw error;
+      }
+    });
+
     app.post("/api/auth/logout", async (request, reply) => {
       await accounts.logOut(sessionOf(request));
       reply.header("Set-Cookie", sessionCookie("", { secure: secureCookies, maxAge: 0 }));
@@ -407,7 +458,7 @@ export function buildPlatform({
 
     // « session »: a session's cookie came with the request. The page then asks
     // who it is, and asks nothing for a visitor who never signed in.
-    app.get("/api/config", async (request) => ({ session: Boolean(sessionOf(request)), minPasswordLength: accounts.minPasswordLength, mail: mailer.mode, demoUrl: demoAddress, ...(await companies.choices()) }));
+    app.get("/api/config", async (request) => ({ session: Boolean(sessionOf(request)), minPasswordLength: accounts.minPasswordLength, google: Boolean(googleSignIn), mail: mailer.mode, demoUrl: demoAddress, ...(await companies.choices()) }));
   });
 
   return app;

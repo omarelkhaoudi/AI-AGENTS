@@ -3,7 +3,7 @@ import { HKIDS_DOCUMENT_TYPES } from "../documents/document-schema.js";
 import { SPECIALISTS, SPECIALIST_IDS } from "./agent-team.js";
 import { brandKitBriefing } from "../company/brand-kit.js";
 import { CASH_CATEGORIES, CASH_METHODS, CONFIDENTIAL_CATEGORIES, CashBookError, OPENING_CATEGORY } from "./cash-book.js";
-import { ANOMALY_STATUSES, ImprovementError, RULE_STATUSES, SEVERITIES, TASK_STATUSES, rulesInstruction, taskBoard, taskMessageText, taskStatus } from "./improvement-book.js";
+import { ANOMALY_STATUSES, ImprovementError, RULE_STATUSES, SEVERITIES, TASK_STATUSES, instructionGroups, rulesInstruction, taskBoard, taskMessageText, taskStatus } from "./improvement-book.js";
 import { normalizeWhatsAppNumber, whatsAppLink } from "./whatsapp.js";
 import { TeamBookError } from "./team-book.js";
 import { quantityText as stockQuantity } from "./stock-book.js";
@@ -101,7 +101,7 @@ export const RECEIPT_TOOL = Object.freeze({
 export const ANOMALIES_TOOL = Object.freeze({
   type: "function",
   name: "lister_anomalies",
-  description: "Les anomalies de l'entreprise (étapes d'atelier bloquées ou en retard, problèmes signalés), leur cause quand elles sont analysées, et les règles d'amélioration : actives, à valider par la direction.",
+  description: "Les anomalies de l'entreprise (étapes d'atelier bloquées ou en retard, problèmes signalés), leur cause quand elles sont analysées, les règles d'amélioration (actives, à valider par la direction), et les instructions de la direction découpées en tâches liées : T1, T2, T3… avec où en est chacune, ce qu'elle attend et ce qui la retient.",
   parameters: {
     type: "object",
     additionalProperties: false,
@@ -816,7 +816,28 @@ export async function listAnomalies(args, { books }) {
     ok: true,
     anomalies: anomalies.filter(wanted).slice(-20).map(describeAnomaly),
     regles_actives: rules.filter((rule) => rule.status === "active").map(describeRule),
-    regles_a_valider: rules.filter((rule) => rule.status === "proposee").map(describeRule)
+    regles_a_valider: rules.filter((rule) => rule.status === "proposee").map(describeRule),
+    instructions: instructionGroups(anomalies).filter((group) => args.statut === "toutes" || group.open).slice(0, 10).map(describeInstruction)
+  };
+}
+
+// An instruction of the direction as Le Gérant tells it: each task with its
+// label, where it stands, what it waits for, and what holds it back.
+function describeInstruction(group) {
+  return {
+    instruction: group.instruction,
+    bc: group.orderNumber || null,
+    en_cours: group.open,
+    taches: group.tasks.map((task) => ({
+      etiquette: task.label,
+      numero: task.number,
+      fait: task.fact,
+      pour: task.client ? `${task.person || "le client"} (message au client)` : task.person || task.agent,
+      statut: task.status === "annulee" ? "annulée" : TASK_STATUSES[task.status] ?? task.status,
+      ...(task.waitingFor.length > 0 ? { attend: task.waitingFor } : {}),
+      ...(task.dropped.length > 0 ? { preparee_sans: task.dropped } : {}),
+      ...(task.troubles.length > 0 ? { retenue_par: task.troubles.map((entry) => `${entry.label} ${entry.reason}${entry.acknowledged ? " (la direction attend)" : ""}`), decision: "à prendre dans Amélioration : attendre, préparer sans elle ou annuler" } : {})
+    }))
   };
 }
 

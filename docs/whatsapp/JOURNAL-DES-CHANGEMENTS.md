@@ -23,7 +23,9 @@ Puis le début de P1 :
 | --- | --- | --- | --- |
 | 21/12 | `7c36612` | Chaque échange WhatsApp est rattaché à son dossier : la fiche du client et le devis, la commande, la facture… qu'il nomme. Le lien est sûr ou « à confirmer », avec sa raison ; la direction peut le rattacher, le changer ou le détacher. | 2, 10 |
 | 21/12 | `1146bfb` | Une photo, un document, un vocal ou une vidéo d'un client est gardé dès réception avec l'échange, et s'ouvre depuis WhatsApp, la fiche du client et la commande. Ce qui n'est pas gardé dit pourquoi. | 2, 10 |
-| 21/12 | à venir | Les relances des clients : un devis sans réponse, une facture non réglée. La direction fixe le délai, le rythme, le nombre maximal et le texte exact. Chaque relance attend dans « Validations », ou part seule si la direction l'a préautorisée, jusqu'à une date (90 jours au plus). L'arrêt général bloque aussi les alertes aux chefs de charge. | 6, 9, 12 |
+| 21/12 | `ae8c0c3` | Les relances des clients : un devis sans réponse, une facture non réglée. La direction fixe le délai, le rythme, le nombre maximal et le texte exact. Chaque relance attend dans « Validations », ou part seule si la direction l'a préautorisée, jusqu'à une date (90 jours au plus). L'arrêt général bloque aussi les alertes aux chefs de charge. | 6, 9, 12 |
+| 22/12 | `ad05010` | Le point du jour devient le tableau de bord WhatsApp : messages à valider, clients qui attendent une réponse (urgent après 24 h), tâches en cours et en retard, actions de chaque agent, et pour la direction le temps gagné, estimé avec ses hypothèses. | 13 |
+| 22/12 | à venir | La coordination des agents : une tâche qui attend une tâche refusée, bloquée ou en retard est signalée à la direction (fil de l'équipe, point du jour), qui choisit d'attendre, de la préparer sans elle ou de l'annuler. Une tâche rouverte retire le message préparé avec son ancienne réponse. Chaque instruction se lit en un bloc T1, T2, T3. | 3, 9, 13 |
 
 Pendant la même période, sans lien avec WhatsApp, le commit `3f53c61` (18/12) a ajouté au devis les unités, les lots avec sous-totaux et les lignes en option, comme Hiba l'avait demandé pour le devis de bureau de 70 m².
 

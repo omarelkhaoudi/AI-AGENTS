@@ -1,6 +1,6 @@
 import { owedOn } from "./business-analysis.js";
 import { dayBalance, localDay } from "./cash-book.js";
-import { taskBoard } from "./improvement-book.js";
+import { linkedTroubles, taskBoard } from "./improvement-book.js";
 import { DELIVERY_STEP } from "./workshop-capacity.js";
 
 // The day's brief (cahier des charges de refonte, section 7, « tableau de bord
@@ -95,6 +95,12 @@ export function composeDayBrief(books = {}, { today = new Date(), agentLabel = (
   const longWait = waiting.some((entry) => waitedHours(entry) >= 24);
   const draftKind = (draft) => DRAFT_KINDS[draft.kind] ?? "Message";
   const board = anomalies ? taskBoard(anomalies, today) : null;
+  // The tasks held back by a task they wait for that went wrong (refused,
+  // blocked, late): the direction decides — wait, go on without it, cancel.
+  const heldLinked = (anomalies ?? []).flatMap((anomaly) => {
+    const troubles = linkedTroubles(anomalies, anomaly.number, today);
+    return troubles.length > 0 ? [{ anomaly, troubles }] : [];
+  });
 
   // --- The orders: late, blocked, promised too early, to invoice, to collect --
   const open = (orders ?? []).filter((order) => !order.finished);
@@ -168,6 +174,11 @@ export function composeDayBrief(books = {}, { today = new Date(), agentLabel = (
     ...proposed.map((rule) => line(`regle:${rule.number}`, {
       title: `Règle n°${NBSP}${rule.number} à valider : « ${short(rule.title, 90)} »`,
       detail: rule.owner ? `Proposée par ${named(rule.owner)} après une anomalie` : "Proposée après une anomalie", tone: "info", view: "improvement", agent: rule.owner ?? null
+    })),
+    ...heldLinked.map(({ anomaly, troubles }) => line(`lien:${anomaly.number}`, {
+      title: `Tâche n°${NBSP}${anomaly.number} retenue : elle attend la tâche n°${NBSP}${troubles[0].number}, ${short(troubles[0].reason, 80)}`,
+      detail: [anomaly.task.client ? "message au client" : short(anomaly.fact, 80), "attendre, préparer sans elle ou annuler"].join(" · "),
+      tone: anomaly.task.client ? "danger" : "warn", view: "improvement", agent: anomaly.task.agent || null
     })),
     ...(board?.toConfirm ?? []).map((anomaly) => line(`cloture:${anomaly.number}`, {
       title: `Tâche n°${NBSP}${anomaly.number} résolue : clôture à confirmer`,
@@ -353,6 +364,11 @@ export function composeDayBrief(books = {}, { today = new Date(), agentLabel = (
       tone: "warn", view: "orders", filter: "done", agent: "finance", prompt: advice.find((entry) => entry.id === "encaisser")?.prompt ?? null
     }) } : null,
     toApprove.length > 0 ? { score: 64, entry: line("p:depenses", { title: `Approuver ${count(toApprove.length, "dépense")} justifiée${toApprove.length > 1 ? "s" : ""}`, detail: `Au-delà de ${briefMoney(pending.threshold)}, elles attendent votre accord.`, tone: "warn", view: "cash", agent: "finance" }) } : null,
+    heldLinked.length > 0 ? { score: heldLinked.some(({ anomaly }) => anomaly.task.client) ? 84 : 68, entry: line("p:liens", {
+      title: `Décider pour ${count(heldLinked.length, "tâche retenue", "tâches retenues")} par une autre`,
+      detail: `Tâche n°${NBSP}${heldLinked[0].anomaly.number}${heldLinked[0].anomaly.task.client ? " (message au client)" : ""} attend la tâche n°${NBSP}${heldLinked[0].troubles[0].number}, ${short(heldLinked[0].troubles[0].reason, 80)}${heldLinked.length > 1 ? `, et ${count(heldLinked.length - 1, "autre")}` : ""}.`,
+      tone: heldLinked.some(({ anomaly }) => anomaly.task.client) ? "danger" : "warn", view: "improvement", agent: heldLinked[0].anomaly.task.agent || null
+    }) } : null,
     (board?.late ?? []).length > 0 ? { score: 62, entry: line("p:taches", { title: `Relancer ${count(board.late.length, "tâche")} en retard`, detail: `Tâche n°${NBSP}${board.late[0].number} : échéance le ${french(board.late[0].task.dueDate)}${board.late.length > 1 ? `, et ${count(board.late.length - 1, "autre")}` : ""}.`, tone: "warn", view: "improvement", agent: board.late[0].task.agent || null }) } : null,
     proposed.length > 0 ? { score: 60, entry: line("p:regles", { title: `Valider ${count(proposed.length, "règle proposée", "règles proposées")} par vos agents`, detail: `« ${short(proposed[0].title, 100)} »${proposed.length > 1 ? `, et ${count(proposed.length - 1, "autre")}` : ""}. Une règle validée s'applique à chaque mission.`, tone: "info", view: "improvement", agent: proposed[0].owner ?? null }) } : null,
     overdueSteps.length > 0 ? { score: 56, entry: line("p:plans", { title: `Faire avancer ${count(overdueSteps.length, "étape")} de plan en retard`, detail: `Plan n°${NBSP}${overdueSteps[0].plan.number} : « ${short(overdueSteps[0].step.task, 90)} »${overdueSteps.length > 1 ? `, et ${count(overdueSteps.length - 1, "autre")}` : ""}.`, tone: "warn", view: "plans", agent: overdueSteps[0].step.agent ?? null }) } : null,

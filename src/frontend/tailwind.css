@@ -4567,6 +4567,38 @@
     @apply text-danger;
   }
 
+  .task-held {
+    @apply flex w-full flex-col gap-2 rounded-2xl bg-surface-2 p-3 text-[13px];
+  }
+  .task-held > p {
+    @apply flex items-start gap-1.5 text-danger;
+  }
+  .task-held.is-acknowledged > p {
+    @apply text-muted;
+  }
+
+  .instruction-blocks .instruction-block {
+    @apply mt-3 rounded-2xl border border-line p-3;
+  }
+  .instruction-block.is-held {
+    @apply border-danger;
+  }
+  .instruction-text {
+    @apply text-[14px] font-medium;
+  }
+  .instruction-tasks {
+    @apply mt-2 flex flex-col gap-1.5 text-[13px];
+  }
+  .instruction-tasks > li {
+    @apply flex flex-wrap items-center gap-x-2 gap-y-1;
+  }
+  .instruction-fact {
+    @apply min-w-0 flex-1;
+  }
+  .instruction-trouble {
+    @apply w-full text-danger;
+  }
+
   .task-finish {
     @apply mt-3 flex flex-col gap-2.5 rounded-2xl bg-surface-2 p-3;
   }

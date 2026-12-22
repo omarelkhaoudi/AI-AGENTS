@@ -338,6 +338,80 @@ function createImprovementBook({ book: stored, clock }) {
       });
     },
 
+    // The direction's choice on a task waiting for a task that will not finish
+    // as planned (linkedTroubles): « attendre » keeps waiting and stops the
+    // alert; « sans » prepares it without the tasks in trouble, with what the
+    // others found; « annuler » drops it. Returns the task, and whether it is
+    // ready to be prepared.
+    async decideLinked(reference, choice, { by = "direction", note = "" } = {}) {
+      if (!LINKED_CHOICES.includes(choice)) {
+        throw new ImprovementError(`Choix attendu : ${LINKED_CHOICES.join(", ")}.`, "IMPROVEMENT_LINKED_CHOICE_UNKNOWN");
+      }
+      return book.change((state) => {
+        const anomaly = find(state.anomalies, reference, "Tâche", "IMPROVEMENT_ANOMALY_NOT_FOUND");
+        const task = anomaly.task;
+        if (task?.status !== "a_valider" || !(task.waitingFor?.length > 0)) {
+          throw new ImprovementError(`La tâche n° ${anomaly.number} n'attend aucune autre tâche.`, "IMPROVEMENT_LINKED_NOT_WAITING");
+        }
+        const troubles = linkedTroubles(state.anomalies, anomaly.number, clock(), { all: true });
+        const at = now();
+        const why = text(note) ? ` (${text(note)})` : "";
+        const told = (entries) => entries.map((entry) => `n° ${entry.number} ${entry.reason}`).join(" ; ");
+        if (choice === "annuler") {
+          delete anomaly.task;
+          anomaly.status = "levee";
+          anomaly.liftedAt = at;
+          anomaly.journal.push({ at, by, text: `Tâche annulée par la direction${why}${troubles.length > 0 ? `, les tâches attendues n'ayant pas abouti : ${told(troubles)}` : ""}.` });
+          return { anomaly: Object.freeze({ ...anomaly }), ready: false };
+        }
+        if (troubles.length === 0) {
+          throw new ImprovementError(`Les tâches attendues par la tâche n° ${anomaly.number} suivent leur cours : rien à décider.`, "IMPROVEMENT_LINKED_NO_TROUBLE");
+        }
+        if (choice === "attendre") {
+          task.waitAck = [...new Set([...(task.waitAck ?? []), ...troubles.map((entry) => entry.key)])];
+          anomaly.journal.push({ at, by, text: `La direction attend : ${told(troubles)}${why}.` });
+          return { anomaly: Object.freeze({ ...anomaly, task: Object.freeze({ ...task }) }), ready: false };
+        }
+        const dropped = troubles.map((entry) => entry.number);
+        const kept = (task.dependsOn ?? []).filter((number) => !dropped.includes(number) && !(task.dropped ?? []).includes(number));
+        if (task.client && kept.length === 0) {
+          throw new ImprovementError("Un message au client s'écrit avec au moins une réponse : attendez, ou annulez la tâche.", "IMPROVEMENT_LINKED_CLIENT_NEEDS_ANSWER");
+        }
+        task.dropped = [...new Set([...(task.dropped ?? []), ...dropped])];
+        task.waitingFor = task.waitingFor.filter((number) => !dropped.includes(number));
+        anomaly.journal.push({ at, by, text: `Préparée sans ${dropped.length === 1 ? "la tâche" : "les tâches"} ${told(troubles)}${why}${task.waitingFor.length > 0 ? ` ; elle attend encore les tâches n° ${task.waitingFor.join(", ")}` : ""}.` });
+        return { anomaly: linkedView(state.anomalies, anomaly.number), ready: task.waitingFor.length === 0 };
+      });
+    },
+
+    // A task finished then reopened: the tasks that waited for it wait for it
+    // again. Not yet validated, they lose what was prepared with its old
+    // answer; already gone, they are told so the direction checks them.
+    async reopenLinked(reference) {
+      return book.change((state) => {
+        const reopened = find(state.anomalies, reference, "Tâche", "IMPROVEMENT_ANOMALY_NOT_FOUND");
+        const at = now();
+        const touched = [];
+        for (const anomaly of state.anomalies) {
+          const task = anomaly.task;
+          if (!task?.dependsOn?.includes(reopened.number) || (task.dropped ?? []).includes(reopened.number)) {
+            continue;
+          }
+          if (task.status === "a_valider") {
+            const wasPrepared = task.prepared === true;
+            task.waitingFor = [...new Set([...(task.waitingFor ?? []), reopened.number])];
+            delete task.prepared;
+            anomaly.journal.push({ at, by: "cockpit", text: `La tâche n° ${reopened.number} est rouverte : ${wasPrepared ? "ce qui avait été préparé avec son ancienne réponse est retiré, et la" : "la"} tâche sera préparée quand elle sera de nouveau terminée.` });
+            touched.push(Object.freeze({ number: anomaly.number, state: "reprise", wasPrepared, client: task.client === true }));
+          } else {
+            anomaly.journal.push({ at, by: "cockpit", text: `La tâche n° ${reopened.number} est rouverte alors que cette tâche est déjà partie : elle reposait sur son ancienne réponse, à vérifier.` });
+            touched.push(Object.freeze({ number: anomaly.number, state: "partie", client: task.client === true, fact: anomaly.fact }));
+          }
+        }
+        return touched;
+      });
+    },
+
     // A task waiting for nothing, with what the tasks it depended on found.
     async linked(reference) {
       const state = await book.load();
@@ -711,12 +785,111 @@ function workshopFacts(orders) {
 // words of their proofs.
 function linkedView(anomalies, number) {
   const anomaly = anomalies.find((entry) => entry.number === number);
-  const answers = (anomaly.task?.dependsOn ?? []).map((needed) => {
+  const dropped = anomaly.task?.dropped ?? [];
+  const answers = (anomaly.task?.dependsOn ?? []).filter((needed) => !dropped.includes(needed)).map((needed) => {
     const before = anomalies.find((entry) => entry.number === needed);
     const said = [before?.task?.resolution, ...(before?.task?.proofs ?? []).map((proof) => proof.text)].map((part) => String(part ?? "").trim()).filter(Boolean);
     return Object.freeze({ number: needed, fact: before?.fact ?? "", person: before?.task?.person ?? "", result: [...new Set(said)].join(" ; ") || "terminée sans précision" });
   });
-  return Object.freeze({ ...anomaly, task: Object.freeze({ ...anomaly.task }), answers: Object.freeze(answers) });
+  // The tasks the direction chose to do without: what they were to find.
+  const without = dropped.map((needed) => Object.freeze({ number: needed, fact: anomalies.find((entry) => entry.number === needed)?.fact ?? "" }));
+  return Object.freeze({ ...anomaly, task: Object.freeze({ ...anomaly.task }), answers: Object.freeze(answers), without: Object.freeze(without) });
+}
+
+// What the direction may choose on a task waiting for a task in trouble.
+export const LINKED_CHOICES = Object.freeze(["attendre", "sans", "annuler"]);
+export const LINKED_TROUBLES = Object.freeze({ refusee: "refusée", annulee: "annulée", bloquee: "bloquée", en_retard: "en retard", en_suspens: "en suspens" });
+
+// A task waiting for others (CDC section 9: detect what blocks, escalate the
+// exceptions): the tasks it waits for that will not finish as planned —
+// refused or cancelled, blocked, late, or themselves waiting for one of those
+// — and why. Those the direction chose to wait for are left out, unless all.
+export function linkedTroubles(anomalies, reference, today = new Date(), { all = false } = {}, seen = new Set()) {
+  const anomaly = anomalies.find((entry) => entry.number === Number(reference));
+  const task = anomaly?.task;
+  if (!task || task.status !== "a_valider" || !(task.waitingFor?.length > 0) || seen.has(anomaly.number)) {
+    return [];
+  }
+  seen.add(anomaly.number);
+  const acknowledged = new Set(task.waitAck ?? []);
+  const troubles = [];
+  for (const number of task.waitingFor) {
+    const before = anomalies.find((entry) => entry.number === number);
+    const other = before?.task;
+    let trouble = null;
+    let reason = "";
+    if (!other) {
+      const last = [...(before?.journal ?? [])].reverse().find((entry) => /refusée|annulée/i.test(entry.text ?? ""));
+      trouble = /annulée/i.test(last?.text ?? "") ? "annulee" : "refusee";
+      const said = trouble === "refusee" ? String(last?.text ?? "").split(" : ").slice(1).join(" : ").replace(/\.$/, "").trim() : "";
+      reason = trouble === "annulee" ? "annulée par la direction" : `refusée${said ? ` : ${said}` : ""}`;
+    } else if (other.status === "bloquee") {
+      trouble = "bloquee";
+      reason = `bloquée${other.blockedReason ? ` : ${other.blockedReason}` : ""}`;
+    } else if (taskStatus(other, today) === "en_retard") {
+      trouble = "en_retard";
+      reason = `en retard, échéance le ${frenchDay(other.dueDate)}`;
+    } else {
+      const chain = linkedTroubles(anomalies, number, today, { all: true }, seen);
+      if (chain.length > 0) {
+        trouble = "en_suspens";
+        reason = `en suspens, elle attend la tâche n° ${chain[0].number}, ${chain[0].reason}`;
+      }
+    }
+    if (!trouble) {
+      continue;
+    }
+    const key = `${number}:${trouble}`;
+    if (all || !acknowledged.has(key)) {
+      troubles.push(Object.freeze({ number, fact: before?.fact ?? "", person: other?.person ?? "", trouble, reason, key, acknowledged: acknowledged.has(key) }));
+    }
+  }
+  return troubles;
+}
+
+// The instructions of the direction as one block each (CDC section 3): the
+// sentence, its tasks T1, T2… with where each stands, what each waits for,
+// and what holds one back. The instructions still open come first.
+export function instructionGroups(anomalies, today = new Date()) {
+  const groups = new Map();
+  for (const anomaly of anomalies) {
+    if (anomaly.source !== "instruction" || !anomaly.group?.id) {
+      continue;
+    }
+    if (!groups.has(anomaly.group.id)) {
+      groups.set(anomaly.group.id, []);
+    }
+    groups.get(anomaly.group.id).push(anomaly);
+  }
+  const finished = ["terminee", "verifiee", "annulee"];
+  return [...groups.entries()].map(([id, members]) => {
+    const sorted = [...members].sort((a, b) => a.number - b.number);
+    const labels = new Map(sorted.map((anomaly, index) => [anomaly.number, `T${index + 1}`]));
+    const tasks = sorted.map((anomaly) => Object.freeze({
+      number: anomaly.number,
+      label: labels.get(anomaly.number),
+      fact: anomaly.fact,
+      agent: anomaly.task?.agent ?? anomaly.owner ?? "",
+      person: anomaly.task?.person ?? "",
+      client: anomaly.task?.client === true,
+      status: anomaly.task ? taskStatus(anomaly.task, today) : "annulee",
+      dueDate: anomaly.task?.dueDate ?? "",
+      waitingFor: Object.freeze((anomaly.task?.waitingFor ?? []).map((number) => labels.get(number) ?? `n° ${number}`)),
+      dependsOn: Object.freeze((anomaly.task?.dependsOn ?? []).map((number) => labels.get(number) ?? `n° ${number}`)),
+      dropped: Object.freeze((anomaly.task?.dropped ?? []).map((number) => labels.get(number) ?? `n° ${number}`)),
+      troubles: Object.freeze(linkedTroubles(anomalies, anomaly.number, today, { all: true }).map((entry) => Object.freeze({ ...entry, label: labels.get(entry.number) ?? `n° ${entry.number}` })))
+    }));
+    const open = tasks.some((task) => !finished.includes(task.status));
+    return Object.freeze({
+      id,
+      instruction: sorted.find((anomaly) => anomaly.group?.instruction)?.group.instruction ?? "",
+      orderNumber: sorted.find((anomaly) => anomaly.orderNumber)?.orderNumber ?? "",
+      createdAt: sorted[0].detectedAt,
+      open,
+      held: tasks.filter((task) => task.troubles.some((entry) => !entry.acknowledged)).map((task) => task.number),
+      tasks: Object.freeze(tasks)
+    });
+  }).sort((a, b) => Number(b.open) - Number(a.open) || String(b.createdAt).localeCompare(String(a.createdAt)));
 }
 
 export function taskBoard(anomalies, today = new Date()) {

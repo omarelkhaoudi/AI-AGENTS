@@ -4931,8 +4931,25 @@ improvementList.addEventListener("submit", async (event) => {
   await refreshImprovement();
 });
 improvementList.addEventListener("click", async (event) => {
-  const target = event.target.closest?.("[data-rule-decision], [data-analyse], [data-lift], [data-task-move], [data-closure], [data-false-alarm], [data-task-proof], [data-task-finish-cancel], [data-task-prepare]");
+  const target = event.target.closest?.("[data-rule-decision], [data-analyse], [data-lift], [data-task-move], [data-closure], [data-false-alarm], [data-task-proof], [data-task-finish-cancel], [data-task-prepare], [data-linked]");
   if (!target) {
+    return;
+  }
+  // A task held back by one it waits for: wait, go on without it, or cancel.
+  if (target.dataset.linked) {
+    const [number, choice] = target.dataset.linked.split(":");
+    if (choice === "annuler" && globalThis.confirm?.(`Annuler la tâche n° ${number} ? Elle ne sera ni préparée ni envoyée.`) === false) {
+      return;
+    }
+    target.disabled = true;
+    target.classList.add("is-loading");
+    try {
+      const result = await postJson(`/api/improvement/anomalies/${number}/linked`, { choice });
+      showToast(choice === "attendre" ? "Noté : la tâche attend, l'alerte est retirée." : choice === "annuler" ? `Tâche n° ${number} annulée.` : result.prepared ? "Préparée sans la tâche retenue : elle attend dans « Validations »." : result.ready ? "Rien n'est préparé : voir l'historique de la tâche." : "Noté : elle attend encore d'autres tâches.", choice === "sans" && result.ready && !result.prepared ? "warn" : undefined);
+    } catch (error) {
+      showToast(error.message, "warn");
+    }
+    await refreshImprovement();
     return;
   }
   if (target.dataset.taskPrepare) {
@@ -5084,7 +5101,10 @@ function renderImprovement(data) {
     sections.push(improvementSection(improvementView.filter === "analyse" ? "À analyser" : "Anomalies ouvertes", "Un retard ou un blocage du carnet d'atelier, une alerte commerciale, de stock, budgétaire ou de planning, ou un problème signalé au Gérant.", listed.map((anomaly) => anomalyCard(anomaly, data.analysis)).join("")));
   }
   if (improvementView.filter === "tasks") {
+    sections.push(instructionBlocks(data.groups));
     sections.push(taskRegister(anomalies));
+  } else if (improvementView.filter === null) {
+    sections.unshift(instructionBlocks(data.groups, { heldOnly: true }));
   }
   if (show("rules") && inForce.length > 0) {
     sections.push(improvementSection("Règles en vigueur", "Données à leur agent, et au Gérant, à chaque mission.", inForce.map((rule) => ruleCard(rule, anomalyOf)).join("")));
@@ -5177,7 +5197,8 @@ function taskActions(anomaly) {
   // A linked task waiting for others has no message yet; freed but not
   // prepared (an answer short or contradictory), its history says why.
   if (task.status === "a_valider" && task.waitingFor?.length > 0) {
-    return `<span class="task-wait">${icon("clock")}Préparée quand ${task.waitingFor.length === 1 ? `la tâche n° ${task.waitingFor[0]} sera terminée` : `les tâches n° ${task.waitingFor.join(", ")} seront terminées`}</span>`;
+    const waiting = `<span class="task-wait">${icon("clock")}Préparée quand ${task.waitingFor.length === 1 ? `la tâche n° ${task.waitingFor[0]} sera terminée` : `les tâches n° ${task.waitingFor.join(", ")} seront terminées`}</span>`;
+    return (task.troubles ?? []).length > 0 ? linkedChoices(anomaly) : waiting;
   }
   if (task.status === "a_valider" && task.prepared === false) {
     return `<span class="task-wait is-stuck">${icon("alert")}Rien n'est préparé : voir l'historique</span><button type="button" class="secondary" data-task-prepare="${anomaly.number}">${icon("sparkles")}Préparer à nouveau</button>`;
@@ -5236,6 +5257,50 @@ async function openTaskProof(number, id) {
   } catch (error) {
     showToast(error.message, "warn");
   }
+}
+
+// A task held back by one it waits for (refused, blocked, late): which one
+// and why, and the direction's three choices. Once it chose to wait, the
+// alert is gone but going on without it or cancelling stay open.
+function linkedChoices(anomaly) {
+  const troubles = anomaly.task.troubles ?? [];
+  const fresh = troubles.some((entry) => !entry.acknowledged);
+  return `
+    <div class="task-held${fresh ? "" : " is-acknowledged"}">
+      <p>${icon("alert")}${troubles.map((entry) => `Attend la tâche n° ${entry.number}, ${escapeHtml(entry.reason)}${entry.acknowledged ? " — vous attendez" : ""}`).join("<br>")}</p>
+      <div class="flex flex-wrap gap-2">
+        ${fresh ? `<button type="button" class="secondary" data-linked="${anomaly.number}:attendre">${icon("clock")}Attendre</button>` : ""}
+        <button type="button" class="primary" data-linked="${anomaly.number}:sans">${icon("sparkles")}Préparer sans elle</button>
+        <button type="button" class="link-button" data-linked="${anomaly.number}:annuler">Annuler la tâche</button>
+      </div>
+    </div>`;
+}
+
+// The instructions of the direction, one block each: the sentence, then T1,
+// T2, T3… with where each stands, what it waits for, what holds it back.
+function instructionBlocks(groups, { heldOnly = false } = {}) {
+  const shown = (groups ?? []).filter((group) => (heldOnly ? group.held.length > 0 : group.open));
+  if (shown.length === 0) {
+    return "";
+  }
+  const status = (task) => (task.status === "annulee" ? '<span class="tag">annulée</span>' : taskTag({ status: task.status }));
+  return `
+    <section class="improvement-section instruction-blocks">
+      <header><h3>${heldOnly ? "Instructions retenues" : "Instructions en cours"}</h3><p>${heldOnly ? "Une tâche attend une tâche refusée, bloquée ou en retard : à vous de choisir." : "Chaque instruction donnée au Gérant, découpée en tâches liées."}</p></header>
+      ${shown.map((group) => `
+        <article class="instruction-block${group.held.length > 0 ? " is-held" : ""}">
+          <p class="instruction-text">« ${escapeHtml(group.instruction || "Instruction")} »${group.orderNumber ? ` <span class="muted">· BC ${escapeHtml(group.orderNumber)}</span>` : ""}</p>
+          <ol class="instruction-tasks">${group.tasks.map((task) => `
+            <li class="${task.troubles.some((entry) => !entry.acknowledged) ? "is-held" : ""}">
+              <b>${task.label}</b> <span class="muted">n° ${task.number}</span>
+              <span class="instruction-fact">${escapeHtml(task.fact)}${task.client ? " <span class=\"muted\">(message au client)</span>" : task.person ? ` <span class="muted">· ${escapeHtml(task.person)}</span>` : ""}</span>
+              ${status(task)}
+              ${task.waitingFor.length > 0 ? `<small class="muted">attend ${task.waitingFor.join(", ")}</small>` : ""}
+              ${task.dropped.length > 0 ? `<small class="muted">préparée sans ${task.dropped.join(", ")}</small>` : ""}
+              ${task.troubles.map((entry) => `<small class="instruction-trouble">${entry.label} ${escapeHtml(entry.reason)}${entry.acknowledged ? " — vous attendez" : ""}</small>`).join("")}
+            </li>`).join("")}</ol>
+        </article>`).join("")}
+    </section>`;
 }
 
 // The register of the tasks (cahier des charges, section 8): number,

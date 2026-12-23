@@ -878,11 +878,13 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       : result.erreur;
   }
 
-  async function toDirection(text) {
+  // To the direction's numbers, or to those of them given (a report's
+  // recipients).
+  async function toDirection(text, numbers = null) {
     if (!client) {
       return;
     }
-    for (const owner of config.ownerNumbers) {
+    for (const owner of config.ownerNumbers.filter((number) => !numbers || numbers.includes(number))) {
       await send({ to: owner, text, by: "director", kind: "alerte" }).catch(log);
     }
   }

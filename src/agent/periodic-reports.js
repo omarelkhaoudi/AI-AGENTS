@@ -21,6 +21,20 @@ import { salesReport } from "./sales-book.js";
 export const DEFAULT_REPORTS_PATH = join(DATA_DIR, "rapports.json");
 export const REPORT_KINDS = Object.freeze({ jour: "Rapport du jour", semaine: "Rapport de la semaine", mois: "Rapport du mois" });
 const KEPT = 120;
+// The parts of a report the direction may keep or leave out (cahier des
+// charges WhatsApp, section 13: « résumé quotidien personnalisable »).
+export const REPORT_SECTIONS = Object.freeze({ ventes: "Ventes", caisse: "Caisse", atelier: "Atelier", a_traiter: "À traiter", whatsapp: "WhatsApp et équipe" });
+// Complete: every line; short: what presses, in a few lines.
+export const REPORT_FORMS = Object.freeze({ complet: "complète", court: "courte" });
+// Who receives it on WhatsApp: every number of the direction, some of them,
+// or nobody (kept in the cockpit only).
+export const REPORT_FIRST_HOUR = 8;
+export const REPORT_LAST_HOUR = 19;
+// The short form keeps at most two lines a part, ten in all: every part
+// chosen is heard from.
+const SHORT_PER_PART = 2;
+const SHORT_LINES = 10;
+export const DEFAULT_REPORT_OPTIONS = Object.freeze({ sections: Object.freeze(Object.keys(REPORT_SECTIONS)), hour: REPORT_FIRST_HOUR, form: "complet", recipients: "tous" });
 const PAID_CATEGORIES = Object.freeze(["acompte_client", "solde_client", "vente_comptant"]);
 
 export class ReportError extends Error {
@@ -31,7 +45,55 @@ export class ReportError extends Error {
   }
 }
 
-const EMPTY = { settings: { jour: true, semaine: true, mois: true }, reports: [], updatedAt: null, updatedBy: null };
+const EMPTY = { settings: { jour: true, semaine: true, mois: true }, options: DEFAULT_REPORT_OPTIONS, reports: [], updatedAt: null, updatedBy: null };
+
+// The options checked: an unknown part, an hour out of the day, a form or a
+// number not of the direction is refused; a field left out stays as it was.
+function checkedOptions(current, input, ownerNumbers) {
+  const options = { ...DEFAULT_REPORT_OPTIONS, ...current };
+  if (input.sections !== undefined) {
+    if (!Array.isArray(input.sections) || input.sections.some((id) => !REPORT_SECTIONS[id])) {
+      throw new ReportError(`Parties : ${Object.keys(REPORT_SECTIONS).join(", ")}.`, "REPORT_SECTION_UNKNOWN");
+    }
+    if (input.sections.length === 0) {
+      throw new ReportError("Gardez au moins une partie, ou arrêtez le rapport.", "REPORT_SECTIONS_EMPTY");
+    }
+    options.sections = Object.keys(REPORT_SECTIONS).filter((id) => input.sections.includes(id));
+  }
+  if (input.hour !== undefined) {
+    const hour = Number(input.hour);
+    if (!Number.isInteger(hour) || hour < REPORT_FIRST_HOUR || hour > REPORT_LAST_HOUR) {
+      throw new ReportError(`Heure d'envoi : de ${REPORT_FIRST_HOUR} h à ${REPORT_LAST_HOUR} h.`, "REPORT_HOUR_INVALID");
+    }
+    options.hour = hour;
+  }
+  if (input.form !== undefined) {
+    if (!REPORT_FORMS[input.form]) {
+      throw new ReportError("Forme : complète ou courte.", "REPORT_FORM_UNKNOWN");
+    }
+    options.form = input.form;
+  }
+  if (input.recipients !== undefined) {
+    const value = input.recipients;
+    if (value === "tous" || value === "cockpit") {
+      options.recipients = value;
+    } else if (Array.isArray(value) && value.length > 0 && value.every((number) => ownerNumbers.includes(number))) {
+      options.recipients = [...new Set(value)];
+    } else {
+      throw new ReportError("Destinataires : tous les numéros de la direction, certains d'entre eux, ou le cockpit seulement.", "REPORT_RECIPIENTS_INVALID");
+    }
+  }
+  return options;
+}
+
+// The direction's numbers a report goes to.
+export function reportRecipients(options, ownerNumbers) {
+  const chosen = options?.recipients ?? "tous";
+  if (chosen === "cockpit") {
+    return [];
+  }
+  return chosen === "tous" ? [...ownerNumbers] : ownerNumbers.filter((number) => chosen.includes(number));
+}
 
 export function createMemoryReportBook({ clock = () => new Date() } = {}) {
   return reportBook(createMemoryJsonBook(EMPTY), clock);
@@ -45,7 +107,18 @@ function reportBook(book, clock) {
   return Object.freeze({
     async state() {
       const state = await book.load();
-      return { ...state, settings: { ...EMPTY.settings, ...state.settings } };
+      return { ...state, settings: { ...EMPTY.settings, ...state.settings }, options: { ...DEFAULT_REPORT_OPTIONS, ...state.options } };
+    },
+
+    // The parts, the hour, the form and the recipients; ownerNumbers are the
+    // direction's numbers, the only ones it may choose.
+    async setOptions(input = {}, { by = "direction", ownerNumbers = [] } = {}) {
+      return book.change((state) => {
+        state.options = checkedOptions(state.options, input ?? {}, ownerNumbers);
+        state.updatedAt = clock().toISOString();
+        state.updatedBy = String(by || "direction");
+        return structuredClone({ ...state, settings: { ...EMPTY.settings, ...state.settings } });
+      });
     },
 
     // { jour, semaine, mois }: true or false; a kind left out stays as it was.
@@ -141,6 +214,18 @@ export function reportDue(kind, today, holidays = []) {
   return false;
 }
 
+// In the short form, the lines that call for something: the money in and the
+// cash, then whatever is late, blocked, to follow up, to confirm or to decide.
+function pressing(section, line) {
+  if (section === "caisse") {
+    return /^Solde/.test(line);
+  }
+  if (section === "ventes") {
+    return /^CA encaissé|^Devis à relancer/.test(line);
+  }
+  return !/^Aucun|^Aucune|^Commandes en cours|^Durées d'étape|^Temps économisé|^Actions des agents/.test(line);
+}
+
 export const french = (iso) => (iso ? iso.split("-").reverse().join("/") : "");
 const dh = (value) => `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(value).replace(/\s/g, " ")} DH`;
 const round = (value) => Math.round(value * 100) / 100;
@@ -150,7 +235,7 @@ const total = (entries) => round(entries.reduce((sum, entry) => sum + (Number(en
 // entries (cash book), orders (workshop book), schedule (workshop-capacity),
 // anomalies, stockAlerts, pending (expenses to settle) }. Salaries are only
 // counted in the totals of the cash book, never named.
-export function composeReport(kind, { from, to }, data, { today = new Date() } = {}) {
+export function composeReport(kind, { from, to }, data, { today = new Date(), options = DEFAULT_REPORT_OPTIONS } = {}) {
   const { issued = [], followUps = { quotes: {} }, followUpDays = 5, entries = [], orders = [], schedule = null, anomalies = [], stockAlerts = [], pending = null } = data;
   const inPeriod = (iso) => Boolean(iso) && iso >= from && iso <= to;
   const sales = salesReport(issued, followUps, { from, to, today, days: followUpDays, workshopOrders: orders });
@@ -222,7 +307,33 @@ export function composeReport(kind, { from, to }, data, { today = new Date() } =
         pending && pending.awaitingApproval.length > 0 ? `${pending.awaitingApproval.length} dépense(s) à approuver par la direction` : ""
       ]
     }
-  ].map((section) => ({ title: section.title, lines: section.lines.filter(Boolean) }));
+  ];
+  // The WhatsApp side (data.whatsapp, read by the server): what waits for the
+  // direction on WhatsApp and in the team, as the day's brief shows it.
+  const seen = data.whatsapp ?? null;
+  if (seen) {
+    sections.push({
+      id: "whatsapp",
+      title: REPORT_SECTIONS.whatsapp,
+      lines: [
+        seen.drafts > 0 ? `Messages à valider dans « Validations » : ${seen.drafts}` : "Aucun message n'attend votre validation",
+        seen.waiting > 0 ? `Contacts sans réponse sur WhatsApp : ${seen.waiting}${seen.urgent > 0 ? `, dont ${seen.urgent} depuis plus de 24 h` : ""}` : "",
+        ...(seen.readings ?? []).slice(0, 5).map((entry) => `${entry.name} : ${entry.label}${entry.dossier ? ` (${entry.dossier})` : ""}, à confirmer`),
+        seen.held > 0 ? `Tâches retenues par une tâche qui n'a pas abouti : ${seen.held}, à décider dans Amélioration` : "",
+        (seen.agents ?? []).length > 0 ? `Actions des agents : ${list(seen.agents.map((entry) => `${entry.label} ${entry.count}`))}` : "",
+        seen.timeSaved > 0 ? `Temps économisé depuis le début du pilote (estimation) : ${String(seen.timeSaved).replace(".", ",")} h, hypothèses ${seen.confirmed ? "confirmées" : "à confirmer"}` : ""
+      ]
+    });
+  }
+  const ids = ["ventes", "caisse", "atelier", "a_traiter"];
+  const kept = sections
+    .map((section, index) => ({ id: section.id ?? ids[index], title: section.title, lines: section.lines.filter(Boolean) }))
+    .filter((section) => (options.sections ?? DEFAULT_REPORT_OPTIONS.sections).includes(section.id));
+  // The short form: what presses, from the parts kept, in a few lines.
+  const shown = options.form === "court"
+    ? [{ id: "essentiel", title: "L'essentiel", lines: kept.flatMap((section) => section.lines.filter((line) => pressing(section.id, line)).slice(0, SHORT_PER_PART)).slice(0, SHORT_LINES) }]
+        .map((section) => (section.lines.length > 0 ? section : { ...section, lines: ["Rien ne presse : aucun retard, aucune alerte, rien à valider."] }))
+    : kept;
 
   const period = from === to ? `du ${french(from)}` : `du ${french(from)} au ${french(to)}`;
   const title = `${REPORT_KINDS[kind]} — ${period}`;
@@ -232,7 +343,8 @@ export function composeReport(kind, { from, to }, data, { today = new Date() } =
     from,
     to,
     title,
-    sections,
-    text: [`*${title}*`, ...sections.map((section) => [`\n*${section.title}*`, ...section.lines.map((line) => `• ${line}`)].join("\n")), "\nChiffres tirés du cockpit (documents émis, journal de caisse, carnet d'atelier) ; le détail de chacun y est consultable."].join("\n")
+    form: options.form ?? "complet",
+    sections: shown.map(({ title: heading, lines }) => ({ title: heading, lines })),
+    text: [`*${title}*`, ...shown.map((section) => [`\n*${section.title}*`, ...section.lines.map((line) => `• ${line}`)].join("\n")), "\nChiffres tirés du cockpit (documents émis, journal de caisse, carnet d'atelier) ; le détail de chacun y est consultable."].join("\n")
   });
 }

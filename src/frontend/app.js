@@ -10976,16 +10976,72 @@ async function refreshReports() {
   }
 }
 
-function renderReports({ settings, kinds, reports, whatsApp }) {
+// The report's options (cahier des charges WhatsApp, section 13: « résumé
+// quotidien personnalisable »): its parts, its hour, its form, who gets it.
+function reportOptionsHtml({ options, sections, forms, hours, owners, whatsApp }) {
+  const chosen = options.recipients;
+  const hourOptions = Array.from({ length: hours.last - hours.first + 1 }, (_, index) => hours.first + index);
+  return `
+    <fieldset class="report-options" data-report-options>
+      <legend>Personnaliser le rapport</legend>
+      <div class="report-option-row"><span>Parties</span>${Object.entries(sections).map(([id, label]) => `<label class="cash-confidential"><input type="checkbox" data-report-section="${escapeHtml(id)}"${options.sections.includes(id) ? " checked" : ""}><span>${escapeHtml(label)}</span></label>`).join("")}</div>
+      <div class="report-option-row">
+        <label>Heure d'envoi<select data-report-hour>${hourOptions.map((hour) => `<option value="${hour}"${hour === options.hour ? " selected" : ""}>${hour} h</option>`).join("")}</select></label>
+        <label>Forme<select data-report-form>${Object.entries(forms).map(([id, label]) => `<option value="${escapeHtml(id)}"${id === options.form ? " selected" : ""}>${escapeHtml(label)}${id === "court" ? " : ce qui presse, en quelques lignes" : " : toutes les lignes"}</option>`).join("")}</select></label>
+      </div>
+      <div class="report-option-row"><span>Envoyé à</span>
+        <label class="cash-confidential"><input type="radio" name="report-recipients" value="tous"${chosen === "tous" ? " checked" : ""}${whatsApp ? "" : " disabled"}><span>tous les numéros de la direction</span></label>
+        ${owners.length > 1 ? owners.map((owner) => `<label class="cash-confidential"><input type="checkbox" data-report-owner="${escapeHtml(owner.number)}"${Array.isArray(chosen) && chosen.includes(owner.number) ? " checked" : ""}${whatsApp ? "" : " disabled"}><span>${escapeHtml(owner.label)}</span></label>`).join("") : ""}
+        <label class="cash-confidential"><input type="radio" name="report-recipients" value="cockpit"${chosen === "cockpit" ? " checked" : ""}><span>le cockpit seulement</span></label>
+      </div>
+    </fieldset>`;
+}
+
+async function saveReportOptions(options) {
+  const response = await fetch("/api/reports", { method: "PUT", headers: { "content-type": "application/json", ...(await authHeaders()) }, body: JSON.stringify({ options }) });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload.error ?? "Le réglage n'a pas été enregistré.");
+  }
+  return payload;
+}
+
+function renderReports(state) {
+  const { settings, options, kinds, reports, whatsApp } = state;
+  const at = `${options?.hour ?? 8} h`;
   reportsPanel.hidden = false;
-  reportsForm.innerHTML = `${Object.entries(kinds).map(([kind, label]) => `<div class="report-kind"><label class="cash-confidential"><input type="checkbox" name="${escapeHtml(kind)}"${settings[kind] ? " checked" : ""}><span>${escapeHtml(label)} <small>${REPORT_WHEN[kind] ?? ""}</small></span></label><button type="button" class="secondary" data-report-preview="${escapeHtml(kind)}">Voir maintenant</button></div>`).join("")}<p class="muted text-[12.5px]">${whatsApp ? "Envoyés à la direction sur WhatsApp, à partir de 8 h, et gardés ici." : "WhatsApp n'est pas connecté : les rapports sont gardés ici, à partir de 8 h."}</p>`;
+  reportsForm.innerHTML = `${Object.entries(kinds).map(([kind, label]) => `<div class="report-kind"><label class="cash-confidential"><input type="checkbox" name="${escapeHtml(kind)}"${settings[kind] ? " checked" : ""}><span>${escapeHtml(label)} <small>${REPORT_WHEN[kind] ?? ""}</small></span></label><button type="button" class="secondary" data-report-preview="${escapeHtml(kind)}">Voir maintenant</button></div>`).join("")}${options ? reportOptionsHtml(state) : ""}<p class="muted text-[12.5px]">${whatsApp && options?.recipients !== "cockpit" ? `Envoyés sur WhatsApp à partir de ${at}, et gardés ici.` : `Gardés ici, à partir de ${at}${whatsApp ? "" : " : WhatsApp n'est pas connecté"}.`}</p>`;
   reportsList.innerHTML = reports.length === 0
-    ? `<p class="muted">Aucun rapport envoyé pour l'instant : le premier part au prochain matin ouvrable, à partir de 8 h.</p>`
+    ? `<p class="muted">Aucun rapport envoyé pour l'instant : le premier part au prochain jour ouvrable, à partir de ${escapeHtml(at)}.</p>`
     : `<h3 class="reports-heading">Envoyés</h3>${reports.map((report) => reportHtml(report, { meta: `${formatStamp(report.at)} · ${report.sentBy === "whatsapp" ? "WhatsApp et cockpit" : "cockpit"}` })).join("")}`;
 }
 
 reportsForm.addEventListener("change", async (event) => {
   const input = event.target;
+  const panel = input.closest?.("[data-report-options]");
+  if (panel) {
+    const options = {};
+    if (input.matches("[data-report-section]")) {
+      options.sections = [...panel.querySelectorAll("[data-report-section]:checked")].map((box) => box.dataset.reportSection);
+    } else if (input.matches("[data-report-hour]")) {
+      options.hour = Number(input.value);
+    } else if (input.matches("[data-report-form]")) {
+      options.form = input.value;
+    } else if (input.matches("[data-report-owner]")) {
+      const numbers = [...panel.querySelectorAll("[data-report-owner]:checked")].map((box) => box.dataset.reportOwner);
+      options.recipients = numbers.length > 0 ? numbers : "tous";
+    } else if (input.name === "report-recipients") {
+      options.recipients = input.value;
+    }
+    try {
+      renderReports(await saveReportOptions(options));
+      showToast("Rapport personnalisé.");
+    } catch (error) {
+      showToast(error.message, "warn");
+      refreshReports();
+    }
+    return;
+  }
   if (!input.matches("input[type='checkbox']")) {
     return;
   }

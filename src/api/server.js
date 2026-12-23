@@ -65,7 +65,7 @@ import { PILOT_ACTS, PilotMeasureError, createMemoryPilotMeasureBook, createPilo
 import { COMMERCIAL_RULE_LIMITS, commercialFacts, readCommercialRules } from "../agent/commercial-alerts.js";
 import { StockBookError, createMemoryStockBook, stockFacts } from "../agent/stock-book.js";
 import { PRIVACY_REQUEST_KINDS, PrivacyBookError, createMemoryPrivacyBook, processingRegister } from "../agent/privacy-book.js";
-import { REPORT_KINDS, ReportError, composeReport, createMemoryReportBook, reportDue, reportPeriod } from "../agent/periodic-reports.js";
+import { REPORT_FIRST_HOUR, REPORT_FORMS, REPORT_KINDS, REPORT_LAST_HOUR, REPORT_SECTIONS, ReportError, composeReport, createMemoryReportBook, reportDue, reportPeriod, reportRecipients } from "../agent/periodic-reports.js";
 import { activityModule, anomalyModule, composeDayBrief } from "../agent/day-brief.js";
 import { composeDemoAnswer } from "../agent/demo-answers.js";
 import { BUDGET_CATEGORIES, BudgetBookError, budgetFacts, budgetStatus, createMemoryBudgetBook } from "../agent/budget-book.js";
@@ -760,11 +760,43 @@ export function buildApi({
     ]);
     const holidays = team.holidays ?? [];
     const schedule = workshopSchedule(orders, settings, { today: clock(), holidays });
-    return { holidays, data: { issued, followUps: state, followUpDays: followUps.days, entries, orders, schedule, anomalies: improvementState.anomalies, stockAlerts: overview?.alerts ?? [], pending } };
+    return { holidays, data: { issued, followUps: state, followUpDays: followUps.days, entries, orders, schedule, anomalies: improvementState.anomalies, stockAlerts: overview?.alerts ?? [], pending, whatsapp: await reportWhatsApp(improvementState.anomalies).catch(() => null) } };
+  };
+  // The report's « WhatsApp et équipe » part, as the day's brief reads it:
+  // the messages to validate, the contacts waiting, the client answers to
+  // confirm, the tasks held, the agents' actions since yesterday and the
+  // pilot's estimate of the time saved.
+  const reportWhatsApp = async (anomalies) => {
+    const quiet = (promise) => Promise.resolve(promise).catch(() => null);
+    const [drafts, waiting, feed, measure] = await Promise.all([
+      quiet(messageDrafts.list({ settled: 0 }).then((list) => list.waiting.filter((draft) => draft.status !== "reporte"))),
+      quiet(whatsAppWaiting()),
+      quiet(teamFeed.activity({ limit: 300, since: new Date(clock().getTime() - 86_400_000).toISOString() })),
+      pilotMeasureNow ? quiet(pilotMeasureNow()) : null
+    ]);
+    const today = clock();
+    const byAgent = new Map();
+    for (const entry of feed ?? []) {
+      if (entry.agent && entry.agent !== "whatsapp") {
+        byAgent.set(entry.agent, (byAgent.get(entry.agent) ?? 0) + 1);
+      }
+    }
+    const decided = ["accord", "refus", "paiement", "reclamation"];
+    return {
+      drafts: drafts?.length ?? 0,
+      waiting: waiting?.length ?? 0,
+      urgent: (waiting ?? []).filter((entry) => entry.since && today.getTime() - Date.parse(entry.since) >= 24 * 3_600_000).length,
+      readings: (waiting ?? []).filter((entry) => decided.includes(entry.reading?.intent)).map((entry) => ({ name: entry.name, label: entry.reading.label, dossier: entry.reading.dossier?.label ?? null })),
+      held: (anomalies ?? []).filter((anomaly) => anomaly.task?.status === "a_valider" && linkedTroubles(anomalies, anomaly.number, today).length > 0).length,
+      agents: [...byAgent.entries()].sort((a, b) => b[1] - a[1]).map(([agent, count]) => ({ label: agent === "director" ? "Le Gérant" : SPECIALISTS[agent]?.label ?? agent, count })),
+      timeSaved: measure?.timeSaved?.hours ?? 0,
+      confirmed: Boolean(measure?.confirmed)
+    };
   };
   const periodicReport = async (kind) => {
     const { holidays, data } = await readReportData();
-    return composeReport(kind, reportPeriod(kind, clock(), holidays), data, { today: clock() });
+    const { options } = await reports.state();
+    return composeReport(kind, reportPeriod(kind, clock(), holidays), data, { today: clock(), options });
   };
   // The day's brief of one person (day-brief.js). A book is read only when the
   // person's role opens its module; a person held to their own records reads
@@ -1622,19 +1654,24 @@ export function buildApi({
     if (!workingHours(clock()) || await stoppedNow()) {
       return [];
     }
-    const { settings } = await reports.state();
+    const { settings, options } = await reports.state();
+    // At the hour the direction chose (Casablanca), or on the first sweep after it.
+    if (localHour(clock()) < options.hour) {
+      return [];
+    }
     const { holidays, data } = await readReportData();
     const sent = [];
     for (const kind of Object.keys(REPORT_KINDS)) {
       if (!settings[kind] || !reportDue(kind, clock(), holidays)) {
         continue;
       }
-      const report = composeReport(kind, reportPeriod(kind, clock(), holidays), data, { today: clock() });
+      const report = composeReport(kind, reportPeriod(kind, clock(), holidays), data, { today: clock(), options });
       if (!(await reports.keep(report))) {
         continue;
       }
-      if (whatsApp.configured) {
-        await whatsApp.tellDirection(report.text);
+      const to = reportRecipients(options, whatsAppSettings.ownerNumbers);
+      if (whatsApp.configured && to.length > 0) {
+        await whatsApp.tellDirection(report.text, to);
         await reports.markSent(report.key, "whatsapp");
       }
       sent.push(report.key);
@@ -4807,7 +4844,9 @@ export function buildApi({
     // report of a period now without sending it.
     const readReports = async () => {
       const state = await reports.state();
-      return { settings: state.settings, kinds: REPORT_KINDS, reports: (state.reports ?? []).slice(0, 60), whatsApp: whatsApp.configured };
+      // The direction's numbers, shown by their last digits only.
+      const owners = whatsAppSettings.ownerNumbers.map((number) => ({ number, label: `numéro finissant par ${number.slice(-4)}` }));
+      return { settings: state.settings, options: state.options, sections: REPORT_SECTIONS, forms: REPORT_FORMS, hours: { first: REPORT_FIRST_HOUR, last: REPORT_LAST_HOUR }, owners, kinds: REPORT_KINDS, reports: (state.reports ?? []).slice(0, 60), whatsApp: whatsApp.configured };
     };
     app.get("/api/reports", decisionRouteOptions(), async (request, reply) => {
       try {
@@ -4820,7 +4859,12 @@ export function buildApi({
     app.put("/api/reports", decisionRouteOptions(), async (request, reply) => {
       try {
         const by = request.principal.userId ?? "direction";
-        await reports.setSettings(request.body?.settings ?? {}, { by });
+        if (request.body?.settings) {
+          await reports.setSettings(request.body.settings, { by });
+        }
+        if (request.body?.options) {
+          await reports.setOptions(request.body.options, { by, ownerNumbers: whatsAppSettings.ownerNumbers });
+        }
         await teamFeed.log({ agent: "director", kind: "equipe", text: "Rapports programmés modifiés par la direction (cockpit).", by });
         return await readReports();
       } catch (error) {
@@ -6446,8 +6490,12 @@ function sendBookError(reply, error, fallback) {
 }
 
 // From 8:00 to 20:00 in Casablanca: nobody is woken by a reminder.
+function localHour(now) {
+  return Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Casablanca", hour: "2-digit", hourCycle: "h23" }).format(now));
+}
+
 function workingHours(now) {
-  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Casablanca", hour: "2-digit", hourCycle: "h23" }).format(now));
+  const hour = localHour(now);
   return hour >= 8 && hour < 20;
 }
 

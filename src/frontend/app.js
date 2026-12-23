@@ -4673,9 +4673,10 @@ followUpRulesList.addEventListener("submit", async (event) => {
 });
 
 // What each kind of anomaly is called in the cards.
-const ANOMALY_SOURCE_LABELS = Object.freeze({ commercial: "Alerte commerciale", stock: "Alerte de stock", budget: "Alerte budgétaire", planning: "Alerte de planning", rh: "Alerte RH", administratif: "Alerte administrative" });
+const ANOMALY_SOURCE_LABELS = Object.freeze({ commercial: "Alerte commerciale", stock: "Alerte de stock", budget: "Alerte budgétaire", planning: "Alerte de planning", rh: "Alerte RH", administratif: "Alerte administrative", anticipation: "Risque de retard" });
 const ANOMALY_KIND_LABELS = Object.freeze({
   retard: "retard",
+  risque_retard: "risque de retard",
   blocage: "blocage",
   reserve_livraison: "réserve à la livraison",
   controle_qualite: "contrôle qualité",

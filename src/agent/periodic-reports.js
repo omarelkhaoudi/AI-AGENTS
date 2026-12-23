@@ -263,6 +263,7 @@ export function composeReport(kind, { from, to }, data, { today = new Date(), op
 
   const board = taskBoard(anomalies, today);
   const budgetAlerts = board.open.filter((anomaly) => anomaly.source === "budget");
+  const risks = board.open.filter((anomaly) => anomaly.source === "anticipation");
 
   const sections = [
     {
@@ -291,6 +292,7 @@ export function composeReport(kind, { from, to }, data, { today = new Date(), op
         `Commandes en cours : ${open.length}${delivered.length > 0 ? ` ; livrées et installées sur la période : ${list(delivered.map(name))}` : ""}`,
         late.length > 0 ? `En retard sur une date prévue : ${list(late.map(name))}` : "Aucune étape en retard sur sa date prévue",
         blocked.length > 0 ? `Bloquées : ${list(blocked.map(name))}` : "",
+        risks.length > 0 ? `Risques de retard, avant la date : ${list(risks.map((anomaly) => `${anomaly.reference || `n° ${anomaly.number}`}`))}, détail dans Amélioration` : "",
         untenable.length > 0 ? `Date promise intenable d'après la charge de l'atelier : ${list(untenable.map((entry) => `BC n° ${entry.number} (promis le ${french(entry.promised)}, fin estimée le ${french(entry.end)})`))}` : "",
         schedule && !schedule.configured && open.length > 0 ? "Durées d'étape non fixées : la charge de l'atelier n'est pas estimée" : ""
       ]

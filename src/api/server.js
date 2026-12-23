@@ -52,7 +52,7 @@ import { AdminBookError, createMemoryAdminBook } from "../agent/admin-book.js";
 import { CLIENT_STATUSES, ClientBookError, clientView, createMemoryClientBook, nameKey, searchClients } from "../agent/client-book.js";
 import { letterhead } from "../agent/admin-tools.js";
 import { SubscriptionError, createMemorySubscriptionBook } from "../agent/subscription-book.js";
-import { CASH_CATEGORIES, CASH_METHODS, CONFIDENTIAL_CATEGORIES, CashBookError, EXPENSE_STATUSES, OPENING_CATEGORY, createMemoryCashBook, describeEntry } from "../agent/cash-book.js";
+import { CASH_CATEGORIES, CASH_METHODS, CONFIDENTIAL_CATEGORIES, CashBookError, EXPENSE_STATUSES, OPENING_CATEGORY, createMemoryCashBook, describeEntry, localDay } from "../agent/cash-book.js";
 
 export const DEFAULT_COMPANY_ID = "hkids";
 import { readClientReply, readingActions } from "../agent/reply-reading.js";
@@ -64,6 +64,8 @@ import { minutesPerMissionFromEnv, pilotIndicators, pilotPeriod } from "../agent
 import { PILOT_ACTS, PilotMeasureError, createMemoryPilotMeasureBook, createPilotMeasureSettings, pilotMeasure } from "../agent/pilot-measure.js";
 import { COMMERCIAL_RULE_LIMITS, commercialFacts, readCommercialRules } from "../agent/commercial-alerts.js";
 import { StockBookError, createMemoryStockBook, stockFacts } from "../agent/stock-book.js";
+import { supplierOrdersOverview } from "../agent/supplier-orders.js";
+import { delayRiskFacts } from "../agent/delay-risks.js";
 import { PRIVACY_REQUEST_KINDS, PrivacyBookError, createMemoryPrivacyBook, processingRegister } from "../agent/privacy-book.js";
 import { REPORT_FIRST_HOUR, REPORT_FORMS, REPORT_KINDS, REPORT_LAST_HOUR, REPORT_SECTIONS, ReportError, composeReport, createMemoryReportBook, reportDue, reportPeriod, reportRecipients } from "../agent/periodic-reports.js";
 import { activityModule, anomalyModule, composeDayBrief } from "../agent/day-brief.js";
@@ -897,6 +899,23 @@ export function buildApi({
       return undefined;
     }
   };
+  // The risks of a delay, before the day (delay-risks.js): a step coming
+  // without the one before it done, material coming too late, a task of the
+  // order not taken, a promise with no room left.
+  const readDelayRisks = async (orders) => {
+    try {
+      const [{ schedule }, stockState, team, records] = await Promise.all([
+        readSchedule(orders).catch(() => ({ schedule: null })),
+        stock.state().catch(() => ({})),
+        hr.state(),
+        improvementRecords.state()
+      ]);
+      const today = localDay(clock());
+      return delayRiskFacts({ orders, schedule, purchases: supplierOrdersOverview(stockState ?? {}, today).orders, anomalies: records.anomalies, today, holidays: team.holidays ?? [] });
+    } catch {
+      return undefined;
+    }
+  };
   // The contracts ending, the trials ending, the trainings to renew and the
   // candidates' data kept too long (hr-book.js).
   const readHrFacts = async () => {
@@ -918,10 +937,12 @@ export function buildApi({
   const improvement = Object.freeze({
     ...improvementRecords,
     async sync(orders) {
-      const [commercial, stockAlerts, budgetAlerts, planning, rh, administratif] = await Promise.all([readCommercialFacts(orders), readStockFacts(), readBudgetFacts(orders), readCapacityFacts(orders), readHrFacts(), readAdminFacts()]);
-      const found = await improvementRecords.sync(orders, { commercial, stock: stockAlerts, budget: budgetAlerts, planning, rh, administratif });
-      await whatsApp.alertLeads(found, orders);
-      await whatsApp.alertSevere(found);
+      const [commercial, stockAlerts, budgetAlerts, planning, rh, administratif, anticipation] = await Promise.all([readCommercialFacts(orders), readStockFacts(), readBudgetFacts(orders), readCapacityFacts(orders), readHrFacts(), readAdminFacts(), readDelayRisks(orders)]);
+      const found = await improvementRecords.sync(orders, { commercial, stock: stockAlerts, budget: budgetAlerts, planning, rh, administratif, anticipation });
+      // A risk is not a delay: it is read in the cockpit, sent to nobody.
+      const told = found.filter((anomaly) => anomaly.source !== "anticipation");
+      await whatsApp.alertLeads(told, orders);
+      await whatsApp.alertSevere(told);
       for (const anomaly of found.filter((entry) => entry.kind === "retard")) {
         automate("retard_atelier", {
           commande: String(anomaly.orderNumber ?? ""),

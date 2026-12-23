@@ -37,7 +37,7 @@ export const anomalyModule = (anomaly) => ANOMALY_MODULES[anomaly?.source] ?? "p
 const APPROVAL_LABELS = Object.freeze({ publish_social_publication: "Publication Instagram / Facebook", reply_social_message: "Réponse Instagram / Facebook" });
 const approvalLabel = (approval) => APPROVAL_LABELS[approval.requestedAction] ?? (approval.requestedAction || "Action à autoriser");
 const firstLine = (value) => String(value ?? "").split(/\r?\n/).map((part) => part.trim()).find(Boolean) ?? "";
-const SOURCE_LABELS = Object.freeze({ atelier: "Atelier", commercial: "Commercial", stock: "Stock", budget: "Budget", planning: "Planning", rh: "RH", administratif: "Administratif", signalee: "Signalée par l'équipe", instruction: "Tâche de la direction" });
+const SOURCE_LABELS = Object.freeze({ atelier: "Atelier", commercial: "Commercial", stock: "Stock", budget: "Budget", planning: "Planning", rh: "RH", administratif: "Administratif", anticipation: "Risque de retard", signalee: "Signalée par l'équipe", instruction: "Tâche de la direction" });
 // The kinds of message the agents prepare (whatsapp.js MESSAGE_KINDS).
 const DRAFT_KINDS = Object.freeze({ relance_devis: "Relance de devis", relance_paiement: "Relance de paiement", retard: "Message de retard", commande_fournisseur: "Commande fournisseur", sav: "Message SAV", tache_equipe: "Tâche d'équipe", autre: "Message" });
 const SEVERITY_RANK = Object.freeze({ haute: 0, moyenne: 1, faible: 2 });

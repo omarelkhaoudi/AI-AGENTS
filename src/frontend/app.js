@@ -5034,9 +5034,68 @@ improvementList.addEventListener("click", async (event) => {
   }
 });
 
+// The performances (performance.js): the direction's only, hidden otherwise.
+const performancePanel = document.querySelector("#performance-panel");
+const performancePeriodForm = document.querySelector("#performance-period");
+performancePeriodForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  refreshPerformance();
+});
+
+async function refreshPerformance() {
+  if (!performancePanel) {
+    return;
+  }
+  const body = document.querySelector("#performance-body");
+  try {
+    const read = (name) => performancePeriodForm.elements[name]?.value ?? "";
+    const query = new URLSearchParams(Object.entries({ from: read("from"), to: read("to") }).filter(([, value]) => value)).toString();
+    const response = await fetch(`/api/performance${query ? `?${query}` : ""}`, { headers: await authHeaders() });
+    if (response.status === 403 || response.status === 401) {
+      performancePanel.hidden = true;
+      return;
+    }
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(payload.error ?? "Les performances n'ont pas pu être calculées.");
+    }
+    performancePanel.hidden = false;
+    body.innerHTML = performanceHtml(payload.performance);
+  } catch (error) {
+    performancePanel.hidden = false;
+    body.innerHTML = `<p class="muted text-[13px]">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+function performanceHtml(report) {
+  const { period, workshop, team, agents, followUps } = report;
+  for (const [name, value] of [["from", period.from], ["to", period.to]]) {
+    const field = performancePeriodForm.elements[name];
+    if (field && !field.value) field.value = value;
+  }
+  const number = (value, unit = "") => (value === null || value === undefined ? "—" : `${String(value).replace(".", ",")}${unit}`);
+  const few = (row) => (row.fewCases ? ` <span class="tag">trop peu de cas</span>` : "");
+  const table = (head, rows) => `<div class="answer-table"><table><thead><tr>${head.map((value) => `<th>${escapeHtml(value)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+  const cell = (value) => `<td>${value}</td>`;
+  const part = (title, note, html) => `<section class="performance-part"><h4>${escapeHtml(title)}</h4><p class="muted text-[12px]">${escapeHtml(note)}</p>${html}</section>`;
+  const empty = (words) => `<p class="muted text-[13px]">${escapeHtml(words)}</p>`;
+  const hours = (value) => (value === null ? "—" : value < 24 ? `${number(value)} h` : `${number(Math.round((value / 24) * 10) / 10)} j`);
+  const parts = [
+    part("Atelier, par étape", "Étapes terminées sur la période : durée réelle (du début à la fin, en jours) face à la durée prévue par la direction, et part finie au jour prévu.", workshop.length === 0 ? empty("Aucune étape terminée sur la période.") : table(["Étape", "Terminées", "Durée réelle", "Prévue", "À l'heure", "Retard moyen"], workshop.map((row) => `<tr>${cell(`${escapeHtml(row.label)}${few(row)}`)}${cell(String(row.done))}${cell(`${number(row.averageDays, " j")}${row.measured > 0 && row.measured < row.done ? ` <small class="muted">sur ${row.measured}</small>` : ""}`)}${cell(number(row.plannedDays, " j"))}${cell(`${number(row.onTimePercent, " %")}${row.dated > 0 ? ` <small class="muted">sur ${row.dated}</small>` : ""}`)}${cell(number(row.averageLateDays, " j"))}</tr>`))),
+    part("Équipe, par personne", "Tâches remises ou terminées sur la période : délai entre la remise et l'acceptation, puis jusqu'à la fin, part terminée avant l'échéance, blocages.", team.length === 0 ? empty("Aucune tâche remise à une personne sur la période.") : table(["Personne", "Reçues", "Acceptées", "Terminées", "Pour accepter", "Pour terminer", "Avant l'échéance", "Blocages"], team.map((row) => `<tr>${cell(`${escapeHtml(row.person)}${few(row)}`)}${cell(String(row.given))}${cell(String(row.taken))}${cell(String(row.finished))}${cell(hours(row.averageHoursToTake))}${cell(number(row.averageDaysToFinish, " j"))}${cell(`${number(row.onTimePercent, " %")}${row.dueKnown > 0 ? ` <small class="muted">sur ${row.dueKnown}</small>` : ""}`)}${cell(String(row.blocked))}</tr>`))),
+    part("Agents, par métier", "Alertes et tâches suivies sur la période, et délai moyen entre la détection et la levée.", agents.length === 0 ? empty("Aucune alerte suivie sur la période.") : table(["Agent", "Suivies", "Dont tâches", "Levées", "Délai de levée"], agents.map((row) => `<tr>${cell(`${escapeHtml(row.label)}${few(row)}`)}${cell(String(row.followed))}${cell(String(row.tasks))}${cell(String(row.lifted))}${cell(number(row.averageDaysToLift, " j"))}</tr>`))),
+    part("Relances", "Documents relancés sur la période, et ce qu'ils sont devenus depuis : devis transformés en bon de commande, factures réglées.", table(["Relances", "Documents", "Envois", "Aboutis", "Taux"], [
+      [`Devis sans réponse`, followUps.quotes, `signés${followUps.quotes.lost > 0 ? ` (${followUps.quotes.lost} perdu${followUps.quotes.lost > 1 ? "s" : ""})` : ""}`],
+      [`Factures non réglées`, followUps.invoices, "réglées"]
+    ].map(([label, row, word]) => `<tr>${cell(`${label}${few(row)}`)}${cell(String(row.documents))}${cell(String(row.sent))}${cell(`${row.succeeded} ${word}`)}${cell(number(row.percent, " %"))}</tr>`)))
+  ];
+  return parts.join("");
+}
+
 async function refreshImprovement() {
   refreshPilot();
   refreshMeasure();
+  refreshPerformance();
   refreshCommercialRules();
   refreshFollowUpRules();
   try {

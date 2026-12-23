@@ -2916,6 +2916,23 @@
   .answer-text ol {
     @apply list-decimal pl-5;
   }
+  /* The performances: one part per subject, each its table. */
+  .performance-body {
+    @apply mt-3 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5;
+  }
+
+  .performance-part {
+    @apply min-w-0;
+  }
+
+  .performance-part h4 {
+    @apply text-[14px] font-semibold;
+  }
+
+  .performance-part > p {
+    @apply mb-2;
+  }
+
   /* A wide table scrolls inside the answer, never the page. */
   .answer-table {
     @apply max-w-full overflow-x-auto rounded-xl border border-line bg-surface;

@@ -66,6 +66,7 @@ import { COMMERCIAL_RULE_LIMITS, commercialFacts, readCommercialRules } from "..
 import { StockBookError, createMemoryStockBook, stockFacts } from "../agent/stock-book.js";
 import { supplierOrdersOverview } from "../agent/supplier-orders.js";
 import { delayRiskFacts } from "../agent/delay-risks.js";
+import { performanceReport } from "../agent/performance.js";
 import { PRIVACY_REQUEST_KINDS, PrivacyBookError, createMemoryPrivacyBook, processingRegister } from "../agent/privacy-book.js";
 import { REPORT_FIRST_HOUR, REPORT_FORMS, REPORT_KINDS, REPORT_LAST_HOUR, REPORT_SECTIONS, ReportError, composeReport, createMemoryReportBook, reportDue, reportPeriod, reportRecipients } from "../agent/periodic-reports.js";
 import { activityModule, anomalyModule, composeDayBrief } from "../agent/day-brief.js";
@@ -3540,6 +3541,35 @@ export function buildApi({
         return await measureOf(request);
       } catch (error) {
         return sendDomainError(reply, "Mesure du pilote indisponible.", error);
+      }
+    });
+    // The performances over a period (performance.js): the workshop's steps,
+    // the team's tasks, the agents, the follow-ups. The direction's only: it
+    // reads how each person works.
+    app.get("/api/performance", readRouteOptions(), async (request, reply) => {
+      if (!(await directionOnly(request, reply, "performance"))) {
+        return reply;
+      }
+      try {
+        const today = clock();
+        const period = pilotPeriod({ from: typeof request.query?.from === "string" ? request.query.from : "", to: typeof request.query?.to === "string" ? request.query.to : "", start: "", today });
+        const orders = await workshop.book();
+        const [settings, { anomalies }, followUpState, issued, salesState, entries] = await Promise.all([capacity.state(), improvement.state(), clientFollowUps.state(), hkidsDocuments.listIssued().catch(() => []), followUps.state(), cashRecords.entries()]);
+        const planned = Object.fromEntries(Object.entries(settings.steps ?? {}).map(([id, step]) => [id, step?.days ?? null]));
+        const report = performanceReport({
+          orders,
+          planned,
+          anomalies,
+          followUps: followUpState,
+          quotes: quotePipeline(issued, salesState, { today, days: followUps.days }),
+          owed: receivables(orders, entries).lines,
+          ...period,
+          labels: Object.fromEntries(WORKSHOP_STEPS.map((step) => [step.id, step.label])),
+          agents: Object.fromEntries(Object.entries(SPECIALISTS).map(([id, agent]) => [id, agent.label]))
+        });
+        return { performance: report };
+      } catch (error) {
+        return sendDomainError(reply, "Performances indisponibles.", error);
       }
     });
     app.put("/api/pilot/measure/settings", decisionRouteOptions(), async (request, reply) => {

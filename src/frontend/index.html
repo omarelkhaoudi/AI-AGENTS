@@ -743,6 +743,20 @@
               <div id="measure-daily"></div>
             </details>
           </section>
+          <section id="performance-panel" class="panel pilot-panel" aria-labelledby="performance-title" hidden>
+            <header class="pilot-head">
+              <div class="min-w-0 flex-[1_1_260px]">
+                <h3 id="performance-title">Performances</h3>
+                <p class="muted text-[13px]">Les délais réels de l'atelier, de l'équipe et des agents, et ce que donnent les relances, comptés sur les carnets du cockpit. Chaque chiffre dit sur combien de cas il porte. Des faits pour décider, pas un classement. Réservé à la direction.</p>
+              </div>
+              <form id="performance-period" class="pilot-period">
+                <label>Du<input name="from" type="date"></label>
+                <label>Au<input name="to" type="date"></label>
+                <button type="submit" class="secondary">Afficher</button>
+              </form>
+            </header>
+            <div id="performance-body" class="performance-body"></div>
+          </section>
           <details id="commercial-rules" class="panel commercial-rules">
             <summary><strong>Règles commerciales</strong><small id="commercial-rules-summary" class="muted"></small></summary>
             <p class="muted text-[13px]">Elles déclenchent les alertes commerciales : devis expiré, remise au-delà du plafond, commande terminée sous la marge minimale. Une règle laissée vide ne donne aucune alerte. L'écart entre un devis et sa commande, et un client écrit de plusieurs façons, sont signalés dans tous les cas.</p>

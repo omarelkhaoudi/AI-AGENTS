@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { InMemoryRepository } from "../src/index.js";
-import { FEW_CASES, performanceReport } from "../src/agent/performance.js";
+import { FEW_CASES, performanceRecommendations, performanceReport } from "../src/agent/performance.js";
 import { buildAuthenticatedApi } from "../test-support/api-auth.js";
 
 // The performances over a period (cahier des charges WhatsApp, P2): counted
@@ -50,6 +50,28 @@ test("the workshop by step, the team by person, the agents and the follow-ups, e
   assert.deepEqual([none.workshop.length, none.team.length, none.agents.length, none.followUps.quotes.percent], [0, 0, 0, null], "nothing to count: nothing said");
 });
 
+test("the recommendations say why and where, from three cases, and none without a clear gap", () => {
+  const step = (id, label, averageDays, plannedDays, onTimePercent, measured = 4) => ({ id, label, done: measured, averageDays, measured, plannedDays, onTimePercent, dated: measured, averageLateDays: onTimePercent < 100 ? 2 : null, fewCases: false });
+  const person = (name, extra) => ({ person: name, given: 4, taken: 4, finished: 4, averageHoursToTake: 2, averageDaysToFinish: 1, onTimePercent: 100, dueKnown: 4, blocked: 0, fewCases: false, ...extra });
+  const report = {
+    workshop: [step("assemblage", "Assemblage", 4.2, 3, 50), step("finition", "Finition", 1.5, 4, 100), step("etude", "Étude", 3.1, 3, 100), { ...step("pose", "Pose", 9, 2, 0), measured: 2, dated: 2 }],
+    team: [person("Samir", { averageHoursToTake: 50, onTimePercent: 25, blocked: 2 }), person("Nadia", {}), person("Karim", { taken: 2, averageHoursToTake: 80 })],
+    agents: [{ id: "purchasing", label: "Achats", followed: 5, tasks: 3, lifted: 3, averageDaysToLift: 8.5 }, { id: "production", label: "Production", followed: 5, tasks: 3, lifted: 2, averageDaysToLift: 20 }],
+    followUps: { quotes: { documents: 6, sent: 9, succeeded: 1, lost: 2, percent: 17 }, invoices: { documents: 4, sent: 4, succeeded: 0, lost: 0, percent: 0 } }
+  };
+  const advice = performanceRecommendations(report);
+  assert.deepEqual(advice.map((entry) => entry.id), ["etape-longue:assemblage", "etape-retard:assemblage", "etape-courte:finition", "acceptation:Samir", "echeance:Samir", "blocages:Samir", "levee:purchasing", "relance-devis"]);
+  const said = (id) => advice.find((entry) => entry.id === id);
+  assert.equal(said("etape-longue:assemblage").title, "Prévoir 5 j pour « Assemblage » au lieu de 3 j");
+  assert.match(said("etape-longue:assemblage").why, /4,2 j, sur 4 cas/);
+  assert.equal(said("etape-longue:assemblage").where, "Commandes → Charge de l'atelier → Durée des étapes");
+  assert.equal(said("etape-courte:finition").title, "Prévoir 2 j pour « Finition » au lieu de 4 j");
+  assert.match(said("acceptation:Samir").why, /2,1 j avant d'être acceptées, sur 4 cas/);
+  assert.match(said("relance-devis").why, /17 % des devis relancés/);
+  assert.ok(advice.every((entry) => entry.title && entry.why && entry.where));
+  assert.deepEqual(performanceRecommendations(performanceReport({ from: FROM, to: TO })), [], "nothing counted: nothing recommended");
+});
+
 test("only the direction reads the performances", async (t) => {
   const options = { repository: new InMemoryRepository(), clock: () => new Date("2026-11-30T10:00:00Z"), whatsAppTranscriber: null };
   const { app, inject } = await buildAuthenticatedApi(options);
@@ -61,5 +83,6 @@ test("only the direction reads the performances", async (t) => {
   const { performance } = JSON.parse(read.body);
   assert.deepEqual(performance.period, { from: FROM, to: TO });
   assert.ok(Array.isArray(performance.workshop) && Array.isArray(performance.team));
+  assert.deepEqual(JSON.parse(read.body).recommendations, []);
   assert.equal((await operator.inject({ method: "GET", url: "/api/performance" })).statusCode, 403);
 });

@@ -2933,6 +2933,18 @@
     @apply mb-2;
   }
 
+  .performance-advice-list {
+    @apply grid gap-2;
+  }
+
+  .performance-advice {
+    @apply rounded-xl border border-line bg-brand-soft px-3.5 py-2.5 text-[13px];
+  }
+
+  .performance-advice p {
+    @apply mt-1;
+  }
+
   /* A wide table scrolls inside the answer, never the page. */
   .answer-table {
     @apply max-w-full overflow-x-auto rounded-xl border border-line bg-surface;

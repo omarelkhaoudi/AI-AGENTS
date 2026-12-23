@@ -5060,11 +5060,17 @@ async function refreshPerformance() {
       throw new Error(payload.error ?? "Les performances n'ont pas pu être calculées.");
     }
     performancePanel.hidden = false;
-    body.innerHTML = performanceHtml(payload.performance);
+    body.innerHTML = recommendationsHtml(payload.recommendations ?? [], payload.performance.fewCases) + performanceHtml(payload.performance);
   } catch (error) {
     performancePanel.hidden = false;
     body.innerHTML = `<p class="muted text-[13px]">${escapeHtml(error.message)}</p>`;
   }
+}
+
+// What the direction may change, each with its why and where: nothing applied.
+function recommendationsHtml(advice, fewCases) {
+  const items = advice.map((entry) => `<li class="performance-advice"><strong>${escapeHtml(entry.title)}</strong><p>${escapeHtml(entry.why)}</p><small class="muted">Où : ${escapeHtml(entry.where)}</small></li>`).join("");
+  return `<section class="performance-part" data-performance-advice><h4>Recommandations</h4><p class="muted text-[12px]">Lues sur les chiffres ci-dessous, à partir de ${fewCases} cas. Le cockpit n'applique rien : vous décidez.</p>${advice.length > 0 ? `<ul class="performance-advice-list">${items}</ul>` : `<p class="muted text-[13px]">Rien à recommander sur la période : pas d'écart net, ou trop peu de cas.</p>`}</section>`;
 }
 
 function performanceHtml(report) {

@@ -163,3 +163,62 @@ export function performanceReport({ orders = [], planned = {}, anomalies = [], f
     followUps: Object.freeze({ quotes: outcome("relance_devis"), invoices: outcome("relance_paiement") })
   });
 }
+
+// What the direction may change, read from the performances (cahier des
+// charges WhatsApp, P2 « recommandations »). Each says why with its figures,
+// and where to act; none is applied by the cockpit. Under FEW_CASES cases,
+// nothing is recommended.
+const SLOW_STEP = 1.2;
+const FAST_STEP = 0.7;
+const LOW_ON_TIME = 60;
+const SLOW_TAKE_HOURS = 24;
+const LOW_DUE_KEPT = 50;
+const SLOW_LIFT_DAYS = 5;
+const LOW_SIGNED = 20;
+const MIN_FOLLOW_UPS = 5;
+
+const days = (value) => `${String(value).replace(".", ",")} j`;
+const caseWord = (count) => `${count} cas`;
+
+export function performanceRecommendations(report) {
+  const advice = [];
+  const add = (id, area, title, why, where) => advice.push(Object.freeze({ id, area, title, why, where }));
+  for (const step of report.workshop) {
+    if (step.measured >= FEW_CASES && step.averageDays !== null && step.plannedDays) {
+      const real = Math.ceil(step.averageDays);
+      if (step.averageDays >= step.plannedDays * SLOW_STEP && step.averageDays - step.plannedDays >= 1) {
+        add(`etape-longue:${step.id}`, "atelier", `Prévoir ${days(real)} pour « ${step.label} » au lieu de ${days(step.plannedDays)}`, `L'étape prend en moyenne ${days(step.averageDays)}, sur ${caseWord(step.measured)} : les dates calculées sur ${days(step.plannedDays)} sont trop courtes, et les promesses aux clients avec.`, "Commandes → Charge de l'atelier → Durée des étapes");
+      } else if (step.averageDays <= step.plannedDays * FAST_STEP && step.plannedDays - step.averageDays >= 1) {
+        add(`etape-courte:${step.id}`, "atelier", `Prévoir ${days(Math.max(1, real))} pour « ${step.label} » au lieu de ${days(step.plannedDays)}`, `L'étape prend en moyenne ${days(step.averageDays)}, sur ${caseWord(step.measured)} : l'atelier peut promettre plus tôt.`, "Commandes → Charge de l'atelier → Durée des étapes");
+      }
+    }
+    if (step.dated >= FEW_CASES && step.onTimePercent !== null && step.onTimePercent < LOW_ON_TIME) {
+      add(`etape-retard:${step.id}`, "atelier", `Revoir les dates prévues de « ${step.label} »`, `Elle finit au jour prévu ${step.onTimePercent} % des fois, sur ${caseWord(step.dated)}${step.averageLateDays !== null ? `, avec ${days(step.averageLateDays)} de retard en moyenne` : ""}. Des dates plus larges, ou une personne de plus sur cette étape.`, "Commandes → la commande → ses étapes");
+    }
+  }
+  for (const person of report.team) {
+    if (person.taken >= FEW_CASES && person.averageHoursToTake !== null && person.averageHoursToTake > SLOW_TAKE_HOURS) {
+      add(`acceptation:${person.person}`, "equipe", `Vérifier comment ${person.person} reçoit ses tâches`, `Ses tâches attendent en moyenne ${days(Math.round((person.averageHoursToTake / 24) * 10) / 10)} avant d'être acceptées, sur ${caseWord(person.taken)} : son numéro WhatsApp, ou une remise en main propre.`, "Équipe RH → sa fiche");
+    }
+    if (person.dueKnown >= FEW_CASES && person.onTimePercent !== null && person.onTimePercent < LOW_DUE_KEPT) {
+      add(`echeance:${person.person}`, "equipe", `Revoir les échéances données à ${person.person}`, `${person.onTimePercent} % de ses tâches finissent avant l'échéance, sur ${caseWord(person.dueKnown)} : des échéances plus longues, ou moins de tâches à la fois.`, "Amélioration → ses tâches");
+    }
+    if (person.given >= FEW_CASES && person.blocked >= 2 && person.blocked / person.given >= 0.3) {
+      add(`blocages:${person.person}`, "equipe", `Voir avec ${person.person} ce qui bloque ses tâches`, `${person.blocked} tâches bloquées sur ${person.given} reçues : une cause qui revient se règle une fois, par une procédure.`, "Amélioration → les tâches bloquées");
+    }
+  }
+  for (const agent of report.agents) {
+    if (agent.lifted >= FEW_CASES && agent.averageDaysToLift !== null && agent.averageDaysToLift > SLOW_LIFT_DAYS) {
+      add(`levee:${agent.id}`, "agents", `Confier plus tôt les alertes de ${agent.label}`, `Elles restent ouvertes ${days(agent.averageDaysToLift)} en moyenne, sur ${caseWord(agent.lifted)} levées : une alerte confiée à une personne, avec une échéance, se lève plus vite.`, "Amélioration → Assigner la tâche");
+    }
+  }
+  const quotes = report.followUps.quotes;
+  if (quotes.documents >= MIN_FOLLOW_UPS && quotes.percent !== null && quotes.percent < LOW_SIGNED) {
+    add("relance-devis", "relances", "Revoir le texte ou le rythme de la relance des devis", `${quotes.percent} % des devis relancés sont devenus un bon de commande, sur ${caseWord(quotes.documents)} : un appel après la première relance, ou un texte plus court.`, "Amélioration → Relances des clients");
+  }
+  const invoices = report.followUps.invoices;
+  if (invoices.documents >= MIN_FOLLOW_UPS && invoices.percent !== null && invoices.percent < LOW_SIGNED) {
+    add("relance-facture", "relances", "Appeler les clients des factures relancées sans effet", `${invoices.percent} % des factures relancées sont réglées, sur ${caseWord(invoices.documents)} : au-delà, un appel de la direction.`, "Amélioration → Relances des clients");
+  }
+  return Object.freeze(advice);
+}

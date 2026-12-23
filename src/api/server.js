@@ -66,7 +66,7 @@ import { COMMERCIAL_RULE_LIMITS, commercialFacts, readCommercialRules } from "..
 import { StockBookError, createMemoryStockBook, stockFacts } from "../agent/stock-book.js";
 import { supplierOrdersOverview } from "../agent/supplier-orders.js";
 import { delayRiskFacts } from "../agent/delay-risks.js";
-import { performanceReport } from "../agent/performance.js";
+import { performanceRecommendations, performanceReport } from "../agent/performance.js";
 import { PRIVACY_REQUEST_KINDS, PrivacyBookError, createMemoryPrivacyBook, processingRegister } from "../agent/privacy-book.js";
 import { REPORT_FIRST_HOUR, REPORT_FORMS, REPORT_KINDS, REPORT_LAST_HOUR, REPORT_SECTIONS, ReportError, composeReport, createMemoryReportBook, reportDue, reportPeriod, reportRecipients } from "../agent/periodic-reports.js";
 import { activityModule, anomalyModule, composeDayBrief } from "../agent/day-brief.js";
@@ -3567,7 +3567,7 @@ export function buildApi({
           labels: Object.fromEntries(WORKSHOP_STEPS.map((step) => [step.id, step.label])),
           agents: Object.fromEntries(Object.entries(SPECIALISTS).map(([id, agent]) => [id, agent.label]))
         });
-        return { performance: report };
+        return { performance: report, recommendations: performanceRecommendations(report) };
       } catch (error) {
         return sendDomainError(reply, "Performances indisponibles.", error);
       }

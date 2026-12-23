@@ -251,6 +251,25 @@ export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clo
     // WhatsApp on the person's phone), or back to wait when it failed.
     // permission: what allowed the person to send it (the journal says it);
     // unsure: the connection cut on the way, the message may have left.
+    // WhatsApp took the message, then could not deliver it: the draft waits
+    // again in « Validations », with the reason; nothing is sent again alone.
+    async deliveryFailed(messageId, error = "") {
+      if (!messageId) {
+        return null;
+      }
+      return book.change((state) => {
+        const draft = (state.drafts ?? []).find((entry) => entry.messageId === messageId && entry.status === "envoye");
+        if (!draft) {
+          return null;
+        }
+        draft.status = "a_valider";
+        draft.lastError = `WhatsApp n'a pas pu livrer le message : ${String(error || "raison non donnée").slice(0, 250)}`;
+        delete draft.unsure;
+        trace(draft, "echec", "WhatsApp", draft.lastError);
+        return shown(draft);
+      });
+    },
+
     async settle(number, { status, by = "direction", via = "", error = "", line = null, permission = "", unsure = false, actor = null } = {}) {
       const settled = await book.change((state) => {
         const draft = find(state, number);

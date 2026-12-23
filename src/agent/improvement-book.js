@@ -694,8 +694,8 @@ function createImprovementBook({ book: stored, clock }) {
 
     // Meta's receipt for a task's message: delivered makes it received;
     // read is only noted, never taken for a proof.
-    async taskReceipt(messageId, { status, at = now() } = {}) {
-      if (!messageId || !["delivered", "read"].includes(status)) {
+    async taskReceipt(messageId, { status, at = now(), error = "" } = {}) {
+      if (!messageId || !["delivered", "read", "failed"].includes(status)) {
         return null;
       }
       return book.change((state) => {
@@ -704,6 +704,16 @@ function createImprovementBook({ book: stored, clock }) {
           return null;
         }
         const task = anomaly.task;
+        if (status === "failed") {
+          // Not taken by the person: back to « à envoyer », to give by
+          // another way or to send again once the number is checked.
+          if (["envoyee", "recue"].includes(task.status)) {
+            task.status = "a_envoyer";
+            task.deliveryFailedAt = at;
+            anomaly.journal.push({ at, by: "WhatsApp", text: `Message non livré à ${task.person || task.phone}${error ? ` : ${error}` : ""}. Tâche à remettre autrement, ou à renvoyer après avoir vérifié le numéro.` });
+          }
+          return Object.freeze({ ...anomaly, task: Object.freeze({ ...task }) });
+        }
         if (!task.deliveredAt) {
           task.deliveredAt = at;
           anomaly.journal.push({ at, by: "WhatsApp", text: `Message reçu sur le téléphone de ${task.person || task.phone}.` });

@@ -1443,7 +1443,7 @@ export function buildApi({
       },
       noteReply: (number, line, { by }) => improvementRecords.taskNote(number, line, { by }),
       released: (lineId, messageId) => improvementRecords.taskSent(null, { lineId, messageId, by: "WhatsApp" }),
-      receipt: ({ metaId, status, at }) => improvementRecords.taskReceipt(metaId, { status, ...(at ? { at } : {}) }),
+      receipt: ({ metaId, status, at, error }) => improvementRecords.taskReceipt(metaId, { status, ...(at ? { at } : {}), ...(error ? { error } : {}) }),
       keepProof: keepTaskProof
     },
     recordFollowUp: (number, { note, by }) => recordFollowUp({ devis: number, canal: "autre", date: "", note, perdu: false, motif: "" }, { books: { followUps, team: teamFeed }, documentService: hkidsDocuments, clock }, by),

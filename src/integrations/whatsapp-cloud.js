@@ -299,10 +299,12 @@ export function parseWebhookStatuses(body) {
         if (typeof status?.id !== "string" || !["sent", "delivered", "read", "failed"].includes(status.status)) {
           continue;
         }
+        const reason = status.status === "failed" ? (Array.isArray(status.errors) ? status.errors[0] : null) : null;
         found.push(Object.freeze({
           metaId: status.id,
           status: status.status,
-          at: Number.isFinite(Number(status.timestamp)) ? new Date(Number(status.timestamp) * 1000).toISOString() : null
+          at: Number.isFinite(Number(status.timestamp)) ? new Date(Number(status.timestamp) * 1000).toISOString() : null,
+          ...(status.status === "failed" ? { error: metaError(reason ? { code: reason.code, message: reason.title ?? reason.message ?? "" } : null, null).message } : {})
         }));
       }
     }

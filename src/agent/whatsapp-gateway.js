@@ -880,6 +880,28 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
 
   // To the direction's numbers, or to those of them given (a report's
   // recipients).
+  // Meta's receipt: the line, the task and the draft follow it. A message
+  // WhatsApp took and could not deliver is told to the direction once, and
+  // on the team feed; nothing is sent again by itself.
+  async function followReceipt(receipt) {
+    const followed = typeof inbox.receipt === "function" ? await inbox.receipt(receipt.metaId, receipt) : null;
+    if (tasks?.receipt) {
+      await Promise.resolve(tasks.receipt(receipt)).catch(log);
+    }
+    if (!followed?.failedNow) {
+      return;
+    }
+    const { line } = followed;
+    const draft = messageDrafts?.deliveryFailed ? await messageDrafts.deliveryFailed(receipt.metaId, line.error).catch(() => null) : null;
+    const who = line.name ? `${line.name} (${line.number})` : line.number;
+    const where = draft ? ` Le message n° ${draft.number} attend de nouveau dans « Validations ».` : "";
+    await teamBook.log({ agent: "director", kind: "whatsapp", text: `Message non livré à ${who} : ${line.error}${where}`, by: "whatsapp" }).catch(log);
+    // A word to the direction, unless the message that failed was its own.
+    if (!config.ownerNumbers.includes(line.number) && line.kind !== "alerte") {
+      await toDirection(`Message non livré à ${who} : ${line.error}${where}`);
+    }
+  }
+
   async function toDirection(text, numbers = null) {
     if (!client) {
       return;
@@ -1009,10 +1031,10 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     // its answer at once and does not send the call again.
     receive(body) {
       const messages = parseWebhookMessages(body);
-      const receipts = tasks?.receipt ? parseWebhookStatuses(body) : [];
+      const receipts = parseWebhookStatuses(body);
       return Promise.all([
         ...messages.map((message) => inLane(message.from, () => handle(message).catch(log))),
-        ...receipts.map((receipt) => Promise.resolve(tasks.receipt(receipt)).catch(log))
+        ...receipts.map((receipt) => followReceipt(receipt).catch(log))
       ]);
     },
 

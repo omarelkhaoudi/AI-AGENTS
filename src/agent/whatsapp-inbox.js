@@ -93,6 +93,37 @@ function createInbox({ book, clock }) {
       });
     },
 
+    // Meta's receipt for a line sent: delivered, read, or failed after
+    // WhatsApp had taken it. Returns the line and whether it failed just now
+    // (told once), or null for a line the inbox does not hold.
+    async receipt(metaId, { status, at = null, error = null } = {}) {
+      if (!metaId) {
+        return null;
+      }
+      return book.change((state) => {
+        const index = state.messages.findIndex((message) => message.direction === "out" && message.metaId === metaId);
+        if (index < 0) {
+          return null;
+        }
+        const line = { ...state.messages[index] };
+        const when = at ?? clock().toISOString();
+        let failedNow = false;
+        if (status === "failed") {
+          failedNow = line.status !== "failed";
+          Object.assign(line, { status: "failed", error: String(error ?? "WhatsApp n'a pas pu livrer le message.").slice(0, 300), failedAt: line.failedAt ?? when });
+        } else if (line.status !== "failed") {
+          if (status === "delivered" || status === "read") {
+            line.deliveredAt ??= when;
+          }
+          if (status === "read") {
+            line.readAt ??= when;
+          }
+        }
+        state.messages[index] = line;
+        return Object.freeze({ line: Object.freeze(line), failedNow });
+      });
+    },
+
     // What a voice note said, once transcribed, kept on the received message.
     async transcribed(id, text) {
       return book.change((state) => {

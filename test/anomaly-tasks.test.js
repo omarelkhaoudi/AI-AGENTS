@@ -185,12 +185,14 @@ test("a team member takes and resolves a task in Darija on WhatsApp", async (t) 
   await whatsAppFrom(app, SAMIR, "ana 3liha, tache 1", "wamid.d1");
   let anomaly = (await inject({ method: "GET", url: "/api/improvement" })).json().anomalies.find((entry) => entry.number === 1);
   assert.equal(anomaly.task.status, "acceptee");
-  assert.match(meta.sent.at(-1).text, /Tâche n° 1 acceptée\./);
+  // Written in Darija: answered in Darija (languages.js).
+  assert.match(meta.sent.at(-1).text, /Lmohima 1 t9yydat 3lik\./);
 
   await whatsAppFrom(app, SAMIR, "المهمة 1 تقضات : شريت الشارنيير من بريكوما", "wamid.d2");
   anomaly = (await inject({ method: "GET", url: "/api/improvement" })).json().anomalies.find((entry) => entry.number === 1);
   assert.equal(anomaly.task.status, "terminee");
   assert.equal(anomaly.task.resolution, "شريت الشارنيير من بريكوما");
+  assert.match(meta.sent.at(-1).text, /المهمة 1 تقيدات سالات/);
 });
 
 test("the direction reopens a resolved task, and only the direction may close one in the cockpit", async (t) => {

@@ -1,6 +1,6 @@
 import { SPECIALISTS } from "./agent-team.js";
 import { TranscriptionError } from "./transcriber.js";
-import { taskIntent, taskWords } from "./languages.js";
+import { LANGUAGES, detectLanguage, languageOfMessages, saidIn, taskIntent, taskWords } from "./languages.js";
 import { MAX_CNC_FILE_BYTES, WorkshopError, isCncFileName } from "./workshop-book.js";
 import { DOCUMENT_LABELS } from "./document-register.js";
 import { MAX_TEXT_LENGTH, WhatsAppCloudError, parseWebhookMessages, parseWebhookStatuses } from "../integrations/whatsapp-cloud.js";
@@ -604,7 +604,8 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     }
     await inbox.transcribed(recorded.id, read.heard);
     await inbox.addPending(message.from, [{ key: HEARD_KEY, kind: "vocal", label: `le vocal « ${clip(read.heard, 60)} »`, text: read.heard }]);
-    return reply(message, `J'ai compris : « ${clip(read.heard, 900)} »\n\nRépondez « oui » pour que je m'en occupe, ou écrivez la version corrigée. « Non » : je laisse tomber.`);
+    const heardIn = detectLanguage(read.heard);
+    return reply(message, `J'ai compris${heardIn && heardIn !== "fr" ? ` (${LANGUAGES[heardIn]})` : ""} : « ${clip(read.heard, 900)} »\n\nRépondez « oui » pour que je m'en occupe, ou écrivez la version corrigée. « Non » : je laisse tomber.`);
   }
 
   // The direction's answer to a voice note said back: « oui » runs it (with
@@ -701,6 +702,17 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     await sendFiles(message, delivery.files);
   }
 
+  // The language a number writes in, from its last messages received (the
+  // one being handled included): the cockpit answers in it.
+  async function languageOf(number, fallback = "fr") {
+    const texts = (await inbox.messages({ limit: 500 }))
+      .filter((line) => line.number === number && line.direction === "in" && line.text)
+      .slice(0, 5)
+      .reverse()
+      .map((line) => line.text);
+    return languageOfMessages(texts) ?? fallback;
+  }
+
   async function fromTeam(message, { agent: agentId, member }, recorded) {
     const label = SPECIALISTS[agentId]?.label ?? agentId;
     const read = await readMedia(message, { forDirector: false });
@@ -714,12 +726,13 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       text: `Compte rendu de ${member.name} par WhatsApp : ${said || `(${message.type} sans texte)`}`,
       by: member.name
     });
-    const task = await fromTaskWords(said, member.name, message);
+    const language = await languageOf(message.from);
+    const task = await fromTaskWords(said, member.name, message, language);
     // « Relance du devis 170 faite, elle réfléchit » is a follow-up made.
     const quote = /relanc/i.test(said) ? /devis\s*(?:n\s*[°o.]?\s*)?(\d{2,6})(?!\d)/i.exec(said)?.[1] : null;
     const followUp = quote && recordFollowUp ? await recordFollowUp(quote, { note: said, by: member.name }) : null;
     return reply(message, [
-      `Bien reçu, ${member.name}. Votre compte rendu est transmis à la direction et à l'agent ${label}.`,
+      saidIn("recu", language, { name: member.name, label }),
       followUp ? (followUp.ok ? `Relance du devis n° ${quote} enregistrée.` : followUp.erreur) : "",
       task ?? "",
       read.problem && !said ? read.problem : ""
@@ -769,10 +782,10 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
   // A photo or a document sent with the words is kept as the task's proof.
   // « terminée » needs one: what was done, or the photo; reading a message
   // proves nothing. Only the person the task was given to moves it.
-  async function fromTaskWords(said, by, message) {
+  async function fromTaskWords(said, by, message, language = "fr") {
     let word = tasks ? taskWords(said) : null;
     if (!word && tasks) {
-      const free = await freeTaskAnswer(said, by, message);
+      const free = await freeTaskAnswer(said, by, message, language);
       if (typeof free?.answer === "string") {
         return free.answer;
       }
@@ -783,10 +796,10 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     }
     const { number, action, note } = word;
     if (action === "terminee" && !note && !["image", "document"].includes(message.type)) {
-      return `Pour terminer la tâche n° ${number}, dites ce qui a été fait : « tâche ${number} terminée : … », ou envoyez une photo avec la légende « tâche ${number} terminée ».`;
+      return saidIn("preuve", language, { number });
     }
     if (action === "bloquee" && !note) {
-      return `Qu'est-ce qui bloque la tâche n° ${number} ? Répondez « tâche ${number} bloquée : … ».`;
+      return saidIn("bloque_pourquoi", language, { number });
     }
     let proof = null;
     if (["image", "document"].includes(message.type) && message.media && typeof tasks.keepProof === "function") {
@@ -804,12 +817,7 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     if (!result.ok) {
       return result.erreur;
     }
-    return {
-      acceptee: `Tâche n° ${number} acceptée. Répondez « tâche ${number} terminée : ce qui a été fait » une fois finie.`,
-      en_cours: `Tâche n° ${number} notée en cours.`,
-      bloquee: `Tâche n° ${number} notée bloquée : la direction est prévenue.`,
-      terminee: `Tâche n° ${number} notée terminée${proof ? ", avec la pièce jointe" : ""} : la direction va la vérifier.`
-    }[action];
+    return saidIn(action, language, { number, proof: Boolean(proof) });
   }
 
   // An answer about a task that does not name it (cahier des charges
@@ -818,7 +826,7 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
   // Sure of it, the status its words say moves it, a question is told to the
   // direction, and anything else is kept on its history. Not sure, a status
   // word asks which task is meant; nothing moves.
-  async function freeTaskAnswer(said, by, message) {
+  async function freeTaskAnswer(said, by, message, language = "fr") {
     if (typeof tasks.openOf !== "function") {
       return null;
     }
@@ -832,7 +840,8 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     if (!sure) {
       if (intent && open.length > 1 && !elsewhere) {
         const words = { acceptee: "acceptée", en_cours: "en cours", bloquee: "bloquée : …", terminee: "terminée : ce qui a été fait" }[intent.action];
-        return { answer: `C'est pour quelle tâche : ${open.slice(0, 4).map((task) => `n° ${task.number} (${task.fact.slice(0, 60)})`).join(" ou ")} ? Répondez par exemple « tâche ${open[0].number} ${words} ».` };
+        const choices = open.slice(0, 4).map((task) => `n° ${task.number} (${task.fact.slice(0, 60)})`).join(" ou ");
+        return { answer: saidIn("laquelle", language, { choices, example: `${open[0].number} ${words}`, number: open[0].number }) };
       }
       return null;
     }
@@ -846,9 +855,9 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     await tasks.noteReply(sure, `${question ? "Question" : "Réponse"} de ${by} par WhatsApp : « ${said.slice(0, 500)} »`, { by });
     if (question) {
       await toDirection(`${by} pose une question sur la tâche n° ${sure} : « ${said.slice(0, 300)} ». Répondez-lui dans la vue WhatsApp du cockpit.`);
-      return { answer: `Votre question sur la tâche n° ${sure} est transmise à la direction.` };
+      return { answer: saidIn("question", language, { number: sure }) };
     }
-    return { answer: `Réponse rattachée à la tâche n° ${sure}.` };
+    return { answer: saidIn("rattachee", language, { number: sure }) };
   }
 
   // The direction's own word on a task: « clôture tâche 4 », « rouvrir tâche
@@ -978,6 +987,13 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
         log(error);
         return null;
       });
+      // The language it writes in, kept on its sheet for the agents.
+      if (opened?.client) {
+        const seen = await languageOf(message.from, null);
+        if (seen) {
+          await clients.languageSeen?.(message.from, seen).catch(log);
+        }
+      }
       if (opened?.created) {
         await teamBook.log({ agent: "commercial", kind: "client", text: `Nouveau contact WhatsApp : fiche C-${String(opened.client.number).padStart(3, "0")} ouverte (${opened.client.name}). Son message attend dans la vue WhatsApp.`, ref: `client:${opened.client.number}`, by: "whatsapp" }).catch(log);
       }
@@ -1094,7 +1110,7 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       }
       return send({
         to: task.phone,
-        text: taskMessageText(anomaly),
+        text: taskMessageText(anomaly, [], { language: await languageOf(task.phone) }),
         name: task.person, by: "director", kind: "tache"
       }).catch((error) => {
         log(error);

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { saidIn } from "./languages.js";
 import { join } from "node:path";
 import { DATA_DIR, createFileJsonBook, createMemoryJsonBook } from "./json-book.js";
 
@@ -113,11 +114,18 @@ function upgraded(book) {
 }
 
 // The message that gives the task to its person on WhatsApp.
-export function taskMessageText(anomaly, answers = []) {
+// In the person's language (languages.js): the greeting and how to answer;
+// what the direction wrote stays as it wrote it.
+export function taskMessageText(anomaly, answers = [], { language = "fr" } = {}) {
   const { task } = anomaly;
   // A linked task says what the tasks it waited for found.
   const known = answers.length > 0 ? `\n\nCe qu'on sait déjà : ${answers.map((answer) => `tâche n° ${answer.number} (${answer.fact}) : ${answer.result}`).join(" ; ")}.` : "";
-  return `Bonjour${task.person ? ` ${task.person}` : ""}, la direction vous confie la tâche n° ${anomaly.number} (${anomaly.source === "instruction" ? "priorité" : "gravité"} ${anomaly.severity ?? "moyenne"}) : ${anomaly.fact}${task.instruction ? ` — ${task.instruction}` : ""}. À régler avant le ${frenchDay(task.dueDate)}.${known}\n\nRépondez « tâche ${anomaly.number} acceptée » quand vous la prenez, « tâche ${anomaly.number} bloquée : … » si quelque chose vous en empêche, et « tâche ${anomaly.number} terminée : ce qui a été fait » une fois finie, avec une photo si possible.`;
+  const what = `${anomaly.fact}${task.instruction ? ` — ${task.instruction}` : ""}`;
+  const opening = {
+    darija: `Salam${task.person ? ` ${task.person}` : ""}, l'idara 3tatek lmohima ${anomaly.number} : ${what}. Khassha tsala 9bel ${frenchDay(task.dueDate)}.`,
+    arabe: `السلام${task.person ? ` ${task.person}` : ""}، الإدارة عطاتك المهمة ${anomaly.number} : ${what}. خاصها تسالا قبل ${frenchDay(task.dueDate)}.`
+  }[language] ?? `Bonjour${task.person ? ` ${task.person}` : ""}, la direction vous confie la tâche n° ${anomaly.number} (${anomaly.source === "instruction" ? "priorité" : "gravité"} ${anomaly.severity ?? "moyenne"}) : ${what}. À régler avant le ${frenchDay(task.dueDate)}.`;
+  return `${opening}${known}\n\n${saidIn("consigne", language, { number: anomaly.number })}`;
 }
 
 // The sources whose facts sync reads, beside the workshop book: what their

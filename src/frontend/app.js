@@ -132,10 +132,10 @@ function showVoiceRecording(seconds) {
 }
 
 // What was heard, to read before it leaves.
-function showVoiceText(said) {
+function showVoiceText(said, language = null) {
   voiceReview.hidden = false;
   voiceReview.innerHTML = `
-    <label class="voice-heard">Votre vocal : vérifiez, corrigez si besoin, puis envoyez
+    <label class="voice-heard">Votre vocal${language ? ` (langue détectée : ${escapeHtml(language.label)})` : ""} : vérifiez, corrigez si besoin, puis envoyez
       <textarea rows="3" data-voice-text></textarea>
     </label>
     <div class="voice-buttons">
@@ -272,7 +272,7 @@ async function transcribeVoice(blob) {
       return;
     }
     // Shown to be read again; it leaves only with « Envoyer au Gérant ».
-    showVoiceText(payload.text);
+    showVoiceText(payload.text, payload.language);
     uiState.textContent = "Vocal transcrit : vérifiez-le avant de l'envoyer.";
   } catch {
     closeVoiceReview();
@@ -4080,6 +4080,7 @@ function renderClientDetail(client) {
     <p class="muted">Commandé ${escapeHtml(formatDh(client.totals.ordered))} · facturé ${escapeHtml(formatDh(client.totals.invoiced))} (avoirs déduits)${client.lastDocument ? ` · dernier document le ${escapeHtml(day(client.lastDocument))}` : ""}</p>
     ${client.quotes.length + client.orders.length + client.invoices.length > 0 ? `<ul class="summary-list">${rows(client.quotes, "Devis")}${rows(client.orders, "BC")}${rows(client.invoices, "Facture")}</ul>` : `<p class="muted">Aucun document émis à ce nom.</p>`}
     ${client.note ? `<p><b>Note :</b> ${escapeHtml(client.note)}</p>` : ""}
+    <p><b>Langue de réponse :</b> ${client.replyLanguage ? `<span class="tag info">${escapeHtml(client.replyLanguageLabel)}</span> <small class="muted">${client.replyLanguageChosen ? "choisie par la direction" : "celle de ses messages WhatsApp"}</small>` : '<span class="muted">pas encore connue : français</span>'}</p>
     <p><b>Prospection (loi 09-08) :</b> <span class="tag ${client.marketingConsent?.value === "refuse" ? "warning" : ""}">${escapeHtml(client.consentLabel)}</span>${client.marketingConsent ? ` <small class="muted">${escapeHtml(client.marketingConsent.source)}, noté le ${escapeHtml(day(client.marketingConsent.at))}</small>` : ""}</p>
     <form data-client-consent="${escapeHtml(client.reference)}" class="register-form"><label>Ce que la personne a dit<select name="consent"><option value="accepte">Accepte de recevoir les offres</option><option value="refuse">Refuse toute prospection</option></select></label><label>Comment elle l'a dit<input name="source" required maxlength="200" placeholder="par WhatsApp le 10/12, au showroom…"></label><button type="submit" class="secondary">Noter</button></form>
     <p><button type="button" class="secondary" data-client-personal-data="${escapeHtml(client.reference)}">${icon("file")}Extraire ses données</button> <small class="muted">Direction : le fichier à remettre à la personne qui demande à lire ses données.</small></p>
@@ -4090,6 +4091,7 @@ function renderClientDetail(client) {
       <form data-client-edit="${escapeHtml(client.reference)}">
         ${field("name", "Nom", client.name)}${field("phone", "Téléphone", client.phone)}${field("email", "E-mail", client.email, "email")}${field("city", "Ville", client.city)}${field("address", "Adresse", client.address)}${field("ice", "ICE", client.ice)}${field("seller", "Suivi par", client.seller)}
         <label>Statut<select name="status">${["prospect", "client", "inactif"].map((status) => `<option value="${status}" ${status === client.status ? "selected" : ""}>${status}</option>`).join("")}</select></label>
+        <label>Lui répondre en<select name="language">${[["-", "la langue de ses messages"], ["fr", "français"], ["darija", "darija (lettres latines)"], ["arabe", "darija ou arabe (lettres arabes)"], ["autre", "autre langue"]].map(([value, label]) => `<option value="${value}" ${value === (client.language || "-") ? "selected" : ""}>${label}</option>`).join("")}</select></label>
         <p class="muted">Un champ vidé reste tel quel ; tapez « - » pour l'effacer.</p>
         <button type="submit">Enregistrer</button>
       </form>
@@ -6924,7 +6926,7 @@ function readingBlock(message, name) {
   const also = (reading.also ?? []).length > 0 ? ` · aussi : ${reading.also.map((intent) => escapeHtml(READING_LABELS[intent] ?? intent)).join(", ")}` : "";
   return `
     <div class="wa-reading" data-reading-tone="${escapeHtml(reading.intent)}">
-      <p>${icon("sparkles")}<span>Le message semble dire : <b>${escapeHtml(reading.label)}</b>${reading.dossier ? ` sur ${escapeHtml(reading.dossier.label)}` : ""} (« ${escapeHtml(reading.words)} »)${also}. À confirmer : rien n'est fait sans vous.</span></p>
+      <p>${icon("sparkles")}<span>Le message semble dire : <b>${escapeHtml(reading.label)}</b>${reading.dossier ? ` sur ${escapeHtml(reading.dossier.label)}` : ""}${reading.words.length > 1 ? ` (« ${escapeHtml(reading.words)} »)` : ""}${also}. À confirmer : rien n'est fait sans vous.</span></p>
       ${(reading.actions ?? []).length > 0 ? `<div class="wa-reading-actions">${reading.actions.map((action) => `<button type="button" class="secondary" data-wa-reading="${escapeHtml(action.id)}" data-wa-reading-quote="${escapeHtml(reading.dossier?.number ?? "")}" data-wa-reading-name="${escapeHtml(name)}" data-wa-reading-text="${escapeHtml(String(message.text ?? message.excerpt ?? "").slice(0, 300))}">${escapeHtml(action.label)}</button>`).join("")}</div>` : ""}
     </div>`;
 }
@@ -7007,6 +7009,7 @@ function whatsAppThread(number, messages) {
           <small>+${escapeHtml(number)} · ${escapeHtml(WHATSAPP_SENDERS[sender] ?? sender)}${received?.agent ? ` · ${escapeHtml(formatAgent(received.agent))}` : ""}${contact?.kind === "client" ? ` · <button type="button" class="link-button" data-wa-open-client="${escapeHtml(contact.reference)}">fiche ${escapeHtml(contact.reference)}</button>` : contact?.kind === "fournisseur" ? " · fournisseur au registre" : ""}</small>
         </div>
         ${line && (whatsAppView.data.lines ?? []).length > 1 ? `<span class="tag">${escapeHtml(line.label)}</span>` : ""}
+        ${whatsAppView.data.languages?.[number] ? `<span class="tag info" data-wa-language title="${whatsAppView.data.languages[number].chosen ? "Choisie par la direction sur la fiche" : "Repérée dans ses messages"}">${escapeHtml(whatsAppView.data.languages[number].label)}</span>` : ""}
         ${awaiting ? '<span class="tag warning">à répondre</span>' : ""}
       </header>
       <ol class="wa-messages">
@@ -8980,6 +8983,7 @@ function draftCard(draft) {
         <div><dt>Objectif</dt><dd>${escapeHtml(draft.objective || MESSAGE_KIND_LABELS[draft.kind] || "Message")}</dd></div>
         <div><dt>Destinataire</dt><dd>${escapeHtml(draft.recipient)} · ${escapeHtml(phone)}</dd></div>
         <div><dt>Pièces jointes</dt><dd>Aucune</dd></div>
+        ${draft.language || draft.clientLanguage ? `<div><dt>Langue</dt><dd>${escapeHtml(draft.language?.label ?? "non reconnue")}${draft.clientLanguage ? ` · le client : ${escapeHtml(draft.clientLanguage.label)}` : ""}</dd></div>` : ""}
         <div><dt>Ce qui se passera</dt><dd>${escapeHtml(consequence)}</dd></div>
       </dl>
       ${editing ? `
@@ -8990,6 +8994,7 @@ function draftCard(draft) {
         </form>` : `
         <p class="draft-label">Message exact</p>
         <blockquote class="draft-text">${escapeHtml(draft.message)}</blockquote>`}
+      ${draft.languageMismatch ? `<p class="draft-error" data-draft-language>Ce message est en ${escapeHtml(draft.language.label)}, le client écrit en ${escapeHtml(draft.clientLanguage.label)} : à vérifier avant de valider.</p>` : ""}
       ${draft.lastError ? `<p class="draft-error">${draft.unsure ? "Dernier essai incertain, le message est peut-être parti" : "Dernier essai non parti"} : ${escapeHtml(draft.lastError)}</p>` : ""}
       ${editing ? "" : `
         <div class="approval-actions">

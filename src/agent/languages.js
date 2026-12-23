@@ -144,3 +144,137 @@ export function taskWords(said) {
   const note = after.replace(new RegExp(TASK_NUMBER.source, "gi"), "").replace(/^[\s,;.!:\-–—]+|[\s,;]+$/g, "").trim();
   return { number, action: found.action, note };
 }
+
+// --- Which language a person writes in (cahier des charges WhatsApp,
+// section 3: « français, arabe, darija, puis autres langues ») -------------
+// Words, not a model: French, Darija in Latin letters, Darija or Arabic in
+// Arabic letters (the two are not told apart: the same answer suits both),
+// or another language, answered in French by the cockpit's own messages.
+export const LANGUAGES = Object.freeze({
+  fr: "français",
+  darija: "darija (lettres latines)",
+  arabe: "darija ou arabe (lettres arabes)",
+  autre: "autre langue"
+});
+
+const FRENCH_WORDS = new Set("le la les un une des du de et est pour avec vous nous je tu il elle on pas que qui quoi dans sur mais ou où bonjour merci votre notre mon ma mes ce cette c'est j'ai suis sont avez être fait faire bien très aussi encore déjà quand comment combien demain aujourd'hui oui non svp madame monsieur".split(" "));
+const DARIJA_WORDS = new Set("wach wesh bghit bghina bghiti dyal dial dyali dyalek chhal ch7al chno chnou chnu achno 3lach 3la mzyan mzyana wakha waxa safi rah raha rani kayn kayna makaynch ana nta nti ntiya ntoma 7na hna daba ghadi ghda lyoum l9it lqit bzaf chwiya chwia kifach kif fin imta mn mnin wla hadchi hadi hada hadik smhli sm7li salam labas bikhir khoya khti lflous flous b7al bhal 3afak 3fak baraka llah inchallah nchallah tbarkallah choukran chokran mazal mazel 3ndi 3andi 3ndek ma3ndich bach mli hit ila walo zwin zwina 9bel mn b3d mohima mohimma salat salit kmelt kmlt sift siftli lia liya 3liha wa9fa bdit tsalat".split(" "));
+const OTHER_WORDS = new Set("the is are and you please thanks thank hello hi what when where how my your yes no can will would el los las por gracias hola cuando donde usted quiero".split(" "));
+
+// The language of one message, or null when it says too little to tell.
+export function detectLanguage(text) {
+  const said = String(text ?? "").toLowerCase().slice(0, 2000);
+  const arabic = (said.match(/[\u0600-\u06ff]/g) ?? []).length;
+  const latin = (said.match(/[a-zàâçéèêëîïôûùüÿœ]/g) ?? []).length;
+  if (arabic === 0 && latin === 0) {
+    return null;
+  }
+  if (arabic > latin) {
+    return "arabe";
+  }
+  const words = said.split(/[^a-zàâçéèêëîïôûùüÿœ0-9']+/).filter(Boolean);
+  const count = (set) => words.filter((word) => set.has(word) || set.has(word.replace(/^[a-z]'/, ""))).length;
+  // Darija in Latin letters writes some sounds with digits: « 3 », « 7 », « 9 » inside a word.
+  const darija = count(DARIJA_WORDS) + words.filter((word) => /[a-z][379]|[379][a-z]/.test(word)).length;
+  const french = count(FRENCH_WORDS);
+  const other = count(OTHER_WORDS);
+  const best = Math.max(darija, french, other);
+  if (best === 0) {
+    return null;
+  }
+  if (darija === best && darija > french) {
+    return "darija";
+  }
+  if (french >= other) {
+    return "fr";
+  }
+  return "autre";
+}
+
+// The language of a person from their last messages (newest last): the most
+// frequent of the five newest, the newest when they are even. Null when none
+// can be told.
+export function languageOfMessages(texts) {
+  const seen = texts.map(detectLanguage).filter(Boolean).slice(-5);
+  if (seen.length === 0) {
+    return null;
+  }
+  const counts = new Map();
+  for (const language of seen) {
+    counts.set(language, (counts.get(language) ?? 0) + 1);
+  }
+  const top = Math.max(...counts.values());
+  return seen.findLast((language) => counts.get(language) === top);
+}
+
+// The cockpit's own messages to a team member, in their language: French,
+// Darija in Latin letters, or in Arabic letters. Another language gets French.
+// The Darija ones are to be proofread by the direction before the pilot.
+const SAID = Object.freeze({
+  recu: {
+    fr: ({ name, label }) => `Bien reçu, ${name}. Votre compte rendu est transmis à la direction et à l'agent ${label}.`,
+    darija: ({ name, label }) => `Twaslna, ${name}. Lmessage dyalek wsel l l'idara w l l'agent ${label}.`,
+    arabe: ({ name, label }) => `توصلنا، ${name}. الميساج ديالك وصل للإدارة و ل ${label}.`
+  },
+  preuve: {
+    fr: ({ number }) => `Pour terminer la tâche n° ${number}, dites ce qui a été fait : « tâche ${number} terminée : … », ou envoyez une photo avec la légende « tâche ${number} terminée ».`,
+    darija: ({ number }) => `Bach tsali lmohima ${number}, goul chno dderti : « mohima ${number} salat : … », wla sift tswira m3aha « mohima ${number} salat ».`,
+    arabe: ({ number }) => `باش تسالي المهمة ${number}، قول شنو درتي : « المهمة ${number} سالات : … »، ولا صيفط تصويرة معاها « المهمة ${number} سالات ».`
+  },
+  bloque_pourquoi: {
+    fr: ({ number }) => `Qu'est-ce qui bloque la tâche n° ${number} ? Répondez « tâche ${number} bloquée : … ».`,
+    darija: ({ number }) => `Chno li m7bes lmohima ${number} ? Jawb « mohima ${number} wa9fa : … ».`,
+    arabe: ({ number }) => `شنو اللي محبس المهمة ${number} ؟ جاوب « المهمة ${number} واقفة : … ».`
+  },
+  acceptee: {
+    fr: ({ number }) => `Tâche n° ${number} acceptée. Répondez « tâche ${number} terminée : ce qui a été fait » une fois finie.`,
+    darija: ({ number }) => `Lmohima ${number} t9yydat 3lik. Mli tsaliha, jawb « mohima ${number} salat : chno dderti ».`,
+    arabe: ({ number }) => `المهمة ${number} تقيدات عليك. ملي تساليها، جاوب « المهمة ${number} سالات : شنو درتي ».`
+  },
+  en_cours: {
+    fr: ({ number }) => `Tâche n° ${number} notée en cours.`,
+    darija: ({ number }) => `Lmohima ${number} t9yydat bli khdama.`,
+    arabe: ({ number }) => `المهمة ${number} تقيدات بلي خدامة.`
+  },
+  bloquee: {
+    fr: ({ number }) => `Tâche n° ${number} notée bloquée : la direction est prévenue.`,
+    darija: ({ number }) => `Lmohima ${number} t9yydat wa9fa : l'idara 3arfa.`,
+    arabe: ({ number }) => `المهمة ${number} تقيدات واقفة : الإدارة عارفة.`
+  },
+  terminee: {
+    fr: ({ number, proof }) => `Tâche n° ${number} notée terminée${proof ? ", avec la pièce jointe" : ""} : la direction va la vérifier.`,
+    darija: ({ number, proof }) => `Lmohima ${number} t9yydat salat${proof ? " m3a lpièce" : ""} : l'idara ghadi tchoufha.`,
+    arabe: ({ number, proof }) => `المهمة ${number} تقيدات سالات${proof ? " مع الوثيقة" : ""} : الإدارة غادي تشوفها.`
+  },
+  laquelle: {
+    fr: ({ choices, example }) => `C'est pour quelle tâche : ${choices} ? Répondez par exemple « tâche ${example} ».`,
+    darija: ({ choices, number }) => `Had lmessage 3la ina mohima : ${choices} ? Jawb b7al « mohima ${number} salat : … ».`,
+    arabe: ({ choices, number }) => `هاد الميساج على إينا مهمة : ${choices} ؟ جاوب بحال « المهمة ${number} سالات : … ».`
+  },
+  question: {
+    fr: ({ number }) => `Votre question sur la tâche n° ${number} est transmise à la direction.`,
+    darija: ({ number }) => `Sow2al dyalek 3la lmohima ${number} wsel l l'idara.`,
+    arabe: ({ number }) => `السؤال ديالك على المهمة ${number} وصل للإدارة.`
+  },
+  rattachee: {
+    fr: ({ number }) => `Réponse rattachée à la tâche n° ${number}.`,
+    darija: ({ number }) => `Ljawab dyalek t9yyed f lmohima ${number}.`,
+    arabe: ({ number }) => `الجواب ديالك تقيد ف المهمة ${number}.`
+  },
+  consigne: {
+    fr: ({ number }) => `Répondez « tâche ${number} acceptée » quand vous la prenez, « tâche ${number} bloquée : … » si quelque chose vous en empêche, et « tâche ${number} terminée : ce qui a été fait » une fois finie, avec une photo si possible.`,
+    darija: ({ number }) => `Jawb « mohima ${number} ana 3liha » mli tbda, « mohima ${number} wa9fa : … » ila chi 7aja m7bsatek, w « mohima ${number} salat : chno dderti » mli tsaliha, m3a tswira ila mumkin.`,
+    arabe: ({ number }) => `جاوب « المهمة ${number} أنا عليها » ملي تبدا، « المهمة ${number} واقفة : … » إلا شي حاجة محبساك، و « المهمة ${number} سالات : شنو درتي » ملي تساليها، مع تصويرة إلا ممكن.`
+  }
+});
+
+export function saidIn(key, language, values = {}) {
+  const forms = SAID[key];
+  return (forms[language] ?? forms.fr)(values);
+}
+
+// Every Darija message, for the direction to proofread.
+export function darijaMessagesToProofread() {
+  const sample = { name: "Karim", label: "SAV", number: 12, proof: true, choices: "n° 12 (porte) ou n° 14 (tiroir)", example: "12 terminée : …" };
+  return Object.entries(SAID).map(([key, forms]) => ({ key, fr: forms.fr(sample), darija: forms.darija(sample), arabe: forms.arabe(sample) }));
+}

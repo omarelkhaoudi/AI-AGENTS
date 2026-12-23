@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DIRECTOR_LANGUAGE_RULE, darijaAmountNote } from "./languages.js";
+import { DIRECTOR_LANGUAGE_RULE, LANGUAGES, darijaAmountNote, detectLanguage } from "./languages.js";
 import { calculateDocumentTotals, lotRuns, roundMoney } from "../documents/document-calculations.js";
 import { CREDIT_NOTE_SETTLEMENTS, HKIDS_DOCUMENT_TYPES, PAYMENT_RECEIPT_METHODS } from "../documents/document-schema.js";
 import { DocumentValidationError } from "../documents/document-validation.js";
@@ -3108,6 +3108,9 @@ function recordMessage(args, agent, outcome) {
     ok: true,
     destinataire: result.draft.recipient,
     numero_connu: result.draft.phone !== null,
+    // Checked against the client's sheet (« LUI ÉCRIRE EN … ») in the
+    // validation centre.
+    langue_du_message: LANGUAGES[detectLanguage(result.draft.message)] ?? "non reconnue",
     statut: "Message gardé dans le centre de validation du cockpit : il ne part que lorsqu'une personne autorisée le valide."
   };
 }

@@ -129,6 +129,7 @@ function describeShort(view) {
     view.city,
     view.sourceLabel && `venu par ${view.sourceLabel}`,
     view.seller && `suivi par ${view.seller}`,
+    view.replyLanguage && view.replyLanguage !== "fr" && `LUI ÉCRIRE EN ${view.replyLanguageLabel.toUpperCase()}${view.replyLanguageChosen ? " (choix de la direction)" : " (la langue de ses messages)"}`,
     view.marketingConsent?.value === "refuse" && "REFUSE TOUTE PROSPECTION : aucun message d'offre ou de promotion",
     view.orders.length > 0 && `${view.orders.length} commande(s), ${money(view.totals.ordered)}`,
     view.totals.openQuotes > 0 && `${view.totals.openQuotes} devis ouvert(s)`

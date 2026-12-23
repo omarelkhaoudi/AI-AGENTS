@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { LANGUAGES } from "./languages.js";
 import { join } from "node:path";
 import { HKIDS_DOCUMENT_TYPES } from "../documents/document-schema.js";
 import { latestIssued } from "../documents/document-ledger.js";
@@ -22,7 +23,7 @@ import { normalizeWhatsAppNumber } from "./whatsapp.js";
 
 export const DEFAULT_CLIENT_PATH = join(DATA_DIR, "clients.json");
 export const CLIENT_STATUSES = Object.freeze({ prospect: "prospect", client: "client", inactif: "inactif" });
-const FIELD_LABELS = Object.freeze({ name: "nom", phone: "téléphone", email: "e-mail", address: "adresse", city: "ville", ice: "ICE", source: "source", seller: "suivi par", status: "statut", note: "note", prospect: "fiche réseaux" });
+const FIELD_LABELS = Object.freeze({ name: "nom", phone: "téléphone", email: "e-mail", address: "adresse", city: "ville", ice: "ICE", source: "source", seller: "suivi par", status: "statut", note: "note", prospect: "fiche réseaux", language: "langue de réponse" });
 const MAX_NOTE = 2000;
 const MAX_HISTORY = 200;
 
@@ -109,6 +110,14 @@ function sheetFields(input) {
   });
   put("note", input.note, (value) => value.slice(0, MAX_NOTE));
   put("prospect", input.prospect, (value) => value.toUpperCase());
+  // The language the direction chose to answer in; « - » goes back to the one
+  // seen in the client's messages.
+  put("language", input.language, (value) => {
+    if (!LANGUAGES[value]) {
+      throw new ClientBookError(`Langue : ${Object.keys(LANGUAGES).join(", ")}.`, "CLIENT_LANGUAGE_UNKNOWN");
+    }
+    return value;
+  });
   return fields;
 }
 
@@ -182,7 +191,7 @@ function clientBook(book, clock) {
       return book.change((state) => {
         const client = find(state, who);
         assertUnique(state, fields, client);
-        const changed = Object.keys(fields).filter((key) => client[key] !== fields[key]);
+        const changed = Object.keys(fields).filter((key) => (client[key] ?? "") !== fields[key]);
         if (changed.length > 0) {
           Object.assign(client, fields, { updatedAt: now(), updatedBy: text(by) });
           client.history.push({ at: now(), by: text(by), text: `Modifié : ${changed.map((key) => FIELD_LABELS[key] ?? key).join(", ")}.` });
@@ -254,6 +263,22 @@ function clientBook(book, clock) {
       });
     },
 
+    // The language seen in the client's WhatsApp messages (languages.js),
+    // kept on its sheet without a line in its history. Null for no sheet.
+    async languageSeen(number, language) {
+      const phone = normalizeWhatsAppNumber(number);
+      if (!phone || !LANGUAGES[language]) {
+        return null;
+      }
+      return book.change((state) => {
+        const known = active(state).find((entry) => entry.phone === phone);
+        if (known && known.languageSeen !== language) {
+          known.languageSeen = language;
+        }
+        return known ? structuredClone(known) : null;
+      });
+    },
+
     // A prospect the Community Manager hands to the Commercial: its sheet, or
     // the one that already has its telephone.
     async fromProspect(prospect, { by = "community_manager" } = {}) {
@@ -296,6 +321,11 @@ export function clientView(client, issued, followUpState = {}, { today = new Dat
     sourceLabel: SALE_CHANNELS[client.source] ?? "",
     marketingConsent: client.marketingConsent ?? null,
     consentLabel: consentLabel(client),
+    // The language to write to the client in: the direction's choice, or the
+    // one seen in its messages; null when neither is known.
+    replyLanguage: client.language || client.languageSeen || null,
+    replyLanguageLabel: LANGUAGES[client.language || client.languageSeen] ?? "",
+    replyLanguageChosen: Boolean(client.language),
     quotes: quotes.map((quote) => Object.freeze({ number: quote.number, date: quote.date, totalTtc: quote.totalTtc, stage: quote.stage, stageLabel: quote.stageLabel })),
     orders: orders.map((order) => Object.freeze({ number: order.number, date: isoDay(order.date), totalTtc: order.totalTtc, quoteReference: order.quoteReference ?? "" })),
     invoices: invoices.map((invoice) => Object.freeze({ number: invoice.number, date: isoDay(invoice.date), totalTtc: invoice.totalTtc })),

@@ -56,6 +56,7 @@ import { CASH_CATEGORIES, CASH_METHODS, CONFIDENTIAL_CATEGORIES, CashBookError, 
 
 export const DEFAULT_COMPANY_ID = "hkids";
 import { readClientReply, readingActions } from "../agent/reply-reading.js";
+import { LANGUAGES, detectLanguage, languageOfMessages } from "../agent/languages.js";
 import { ANOMALY_STATUSES, ImprovementError, LINKED_CHOICES, RULE_STATUSES, SEVERITIES, TASK_STATUSES, createMemoryImprovementBook, instructionGroups, linkedTroubles, taskBoard, taskMessageText, taskStatus } from "../agent/improvement-book.js";
 import { createMemoryReceiptStore } from "../agent/receipt-store.js";
 import { TeamBookError, createMemoryTeamBook } from "../agent/team-book.js";
@@ -2646,7 +2647,8 @@ export function buildApi({
         if (!text) {
           return reply.code(422).send({ error: "Rien n'a été entendu : parlez plus près du micro et réessayez.", details: { code: "VOICE_NOTHING_HEARD" } });
         }
-        return { text };
+        const heardIn = detectLanguage(text);
+        return { text, language: heardIn ? { code: heardIn, label: LANGUAGES[heardIn] } : null };
       } catch (error) {
         return reply.code(502).send({ error: error.message || "La voix n'a pas pu être transcrite.", details: { code: error.code ?? "TRANSCRIPTION_FAILED" } });
       }
@@ -4128,7 +4130,7 @@ export function buildApi({
     };
     const clientFields = (body = {}) => {
       const field = (name) => (typeof body[name] === "string" ? body[name] : "");
-      return { name: field("name"), phone: field("phone"), email: field("email"), address: field("address"), city: field("city"), ice: field("ice"), source: field("source"), seller: field("seller"), status: field("status"), note: field("note") };
+      return { name: field("name"), phone: field("phone"), email: field("email"), address: field("address"), city: field("city"), ice: field("ice"), source: field("source"), seller: field("seller"), status: field("status"), note: field("note"), language: field("language") };
     };
     const clientError = (reply, error) => {
       if (error instanceof ClientBookError) {
@@ -5217,7 +5219,16 @@ export function buildApi({
       ...(await (async () => {
         const messages = await whatsAppInbox.messages({ limit: 200 });
         const links = await whatsAppDossiers.of(messages.map((message) => message.id));
-        return { messages: messages.map((message) => { const reading = readingOf(message, links[message.id]); return reading ? { ...message, reading } : message; }), links, contacts: await whatsAppContacts(messages.map((message) => message.number)) };
+        const sheets = await clients.list().catch(() => []);
+        const languages = {};
+        for (const number of new Set(messages.map((message) => message.number))) {
+          const sheet = sheets.find((entry) => entry.phone === number);
+          const seen = sheet?.language || languageOfMessages(messages.filter((message) => message.number === number && message.direction === "in" && message.text).slice(0, 5).reverse().map((message) => message.text)) || sheet?.languageSeen || null;
+          if (seen) {
+            languages[number] = { language: seen, label: LANGUAGES[seen], chosen: Boolean(sheet?.language) };
+          }
+        }
+        return { languages, languageLabels: LANGUAGES, messages: messages.map((message) => { const reading = readingOf(message, links[message.id]); return reading ? { ...message, reading } : message; }), links, contacts: await whatsAppContacts(messages.map((message) => message.number)) };
       })())
     }));
 
@@ -5396,7 +5407,23 @@ export function buildApi({
       }
     };
 
-    app.get("/api/whatsapp/drafts", readRouteOptions(), async () => ({ ...(await messageDrafts.list()), configured: whatsApp.configured }));
+    app.get("/api/whatsapp/drafts", readRouteOptions(), async () => {
+      const { waiting, settled, ...rest } = await messageDrafts.list();
+      const sheets = await clients.list().catch(() => []);
+      const withLanguage = (draft) => {
+        const language = detectLanguage(draft.message);
+        const sheet = draft.phone ? sheets.find((entry) => entry.phone === draft.phone) : null;
+        const expected = sheet ? sheet.language || sheet.languageSeen || null : null;
+        return {
+          ...draft,
+          language: language ? { code: language, label: LANGUAGES[language] } : null,
+          clientLanguage: expected ? { code: expected, label: LANGUAGES[expected], chosen: Boolean(sheet.language) } : null,
+          // « autre » cannot be checked against a client's language.
+          languageMismatch: Boolean(language && expected && language !== expected && language !== "autre")
+        };
+      };
+      return { ...rest, waiting: waiting.map(withLanguage), settled, configured: whatsApp.configured };
+    });
 
     app.put("/api/whatsapp/drafts/:number", writeRouteOptions(), async (request, reply) => {
       const by = draftBy(request);

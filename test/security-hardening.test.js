@@ -40,7 +40,11 @@ test("a sealed secret opens under its key only, and is never read as an absent o
   assert.equal(box.open("SECRETENCLAIR"), "SECRETENCLAIR", "a secret written before the key reads as it is");
 
   assert.throws(() => createSecretBox(key()).open(sealed), { code: "SECRET_UNREADABLE" }, "another key");
-  assert.throws(() => box.open(`${sealed.slice(0, -1)}${sealed.endsWith("A") ? "B" : "A"}`), { code: "SECRET_UNREADABLE" }, "altered");
+  // Altered in the middle of its data: the last base64 letter may carry
+  // unused bits only, and changing it would change no byte at all.
+  const at = sealed.lastIndexOf(".") + 2;
+  const altered = `${sealed.slice(0, at)}${sealed[at] === "A" ? "B" : "A"}${sealed.slice(at + 1)}`;
+  assert.throws(() => box.open(altered), { code: "SECRET_UNREADABLE" }, "altered");
   assert.throws(() => createSecretBox(null).open(sealed), { code: "SECRET_KEY_MISSING" }, "no key");
   assert.equal(createSecretBox(null).seal(secret), secret, "without a key nothing is sealed");
 });

@@ -15,6 +15,9 @@ import { hashPassword } from "../src/security/password.js";
 // and figures only.
 
 const clock = () => new Date("2026-11-09T10:00:00Z");
+// What is checked for a leak, without the random ids (UUIDs): one may hold
+// « 900 » or « 4200 » by chance, and is no amount.
+const withoutIds = (value) => JSON.stringify(value).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<id>");
 const RECEIPT = `data:image/png;base64,${Buffer.from("not really a png, enough for the book").toString("base64")}`;
 
 async function account(repository, { id, role, companyId = undefined }) {
@@ -58,7 +61,7 @@ test("a salary is masked for whoever is not the direction, and still counted in 
 
   // The assistant sees that money went out, never what nor for whom.
   const assistant = (await call("assistant", { method: "GET", url: "/api/cash" })).json();
-  const text = JSON.stringify(assistant);
+  const text = withoutIds(assistant);
   assert.equal(assistant.confidential, false);
   for (const hidden of ["Samir", "Karim", "Salaire d'octobre", "Avance sur salaire", "4200", "900"]) {
     assert.ok(!text.includes(hidden), `${hidden} must not reach the assistant`);
@@ -72,7 +75,7 @@ test("a salary is masked for whoever is not the direction, and still counted in 
   assert.ok(!assistant.month.byCategory.some((entry) => entry.label === "Salaires"), "no total tells the salaries apart");
 
   // The team feed, read by everyone, says no more.
-  const feed = JSON.stringify(await teamBook.activity({ limit: 50 }));
+  const feed = withoutIds(await teamBook.activity({ limit: 50 }));
   assert.ok(!feed.includes("Samir") && !feed.includes("4200"));
   assert.match(feed, /Sortie confidentielle n° 2 saisie au cockpit/);
 });

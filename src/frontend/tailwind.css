@@ -5004,6 +5004,61 @@
     @apply border-warn/50 bg-warn-soft;
   }
 
+  /* The levels of autonomy, under the general stop. */
+  .team-autonomy h4 {
+    @apply mb-2 text-[13px] font-semibold text-ink;
+  }
+
+  .autonomy-levels {
+    @apply flex flex-wrap gap-2;
+  }
+
+  .autonomy-team,
+  .autonomy-kinds {
+    @apply flex flex-wrap gap-x-5 gap-y-2 text-[13px] text-ink-2;
+  }
+
+  .autonomy-kinds legend {
+    @apply mb-1 text-[12px] font-medium text-ink-2;
+  }
+
+  .autonomy-auths {
+    @apply flex flex-col gap-2;
+  }
+
+  .autonomy-auth {
+    @apply flex flex-wrap items-start gap-3 rounded-2xl border border-line bg-surface-2 px-3.5 py-3 text-[13px];
+  }
+
+  .autonomy-auth p {
+    @apply mt-0.5 leading-snug text-ink-2;
+  }
+
+  .autonomy-auth.is-ended {
+    @apply opacity-60;
+  }
+
+  .autonomy-form {
+    @apply flex flex-col gap-3 rounded-2xl border border-dashed border-line p-4;
+  }
+
+  .autonomy-grid {
+    @apply grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3;
+  }
+
+  .autonomy-form > button {
+    @apply self-start;
+  }
+
+  .autonomy-note,
+  .autonomy-journal {
+    @apply text-[12px] leading-snug text-muted;
+  }
+
+  .autonomy-journal ul {
+    @apply mt-2 flex flex-col gap-1;
+  }
+
   /* An agent outside the company's team: shown, greyed, with what opens it. */
   .team-card.is-off {
     @apply border-dashed bg-transparent shadow-none;

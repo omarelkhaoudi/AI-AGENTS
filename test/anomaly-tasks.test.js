@@ -240,8 +240,24 @@ test("each working morning the direction gets the summary once, and a late task 
   at.now = new Date("2026-11-11T09:00:00Z");
   const sent = meta.sent.length;
   const late = await app.sweepTasks();
-  assert.deepEqual(late, { summary: true, reminded: [1] });
+  assert.deepEqual(late, { summary: true, reminded: [1], asked: [] });
   assert.ok(meta.sent.slice(sent).some((message) => message.to === SAMIR && /^Rappel : la tâche n° 1 .*devait être réglée le 10\/11\/2026/.test(message.text)));
   assert.match(meta.sent.slice(sent).find((message) => message.to === OWNER).text, /En retard sur l'échéance \(1\) :\n  · n° 1 Samir, prévue le 10\/11\/2026/);
   assert.deepEqual((await app.sweepTasks()).reminded, [], "once a day");
+});
+
+test("from level 2, the day before its deadline a task's person is asked where it stands, once; at level 1, nothing", async (t) => {
+  const { app, inject, workshop, meta, at } = await setUp(t);
+  await workshop.advance("171", "assemblage", { status: "bloquee", note: "Charnières en rupture" });
+  await inject({ method: "GET", url: "/api/workshop" });
+  await inject({ method: "POST", url: "/api/improvement/anomalies/1/assign", payload: { agent: "production", person: "Samir", phone: "06 70 00 00 04", dueDate: "10/11/2026" } });
+  assert.equal((await inject({ method: "POST", url: "/api/improvement/anomalies/1/task", payload: { action: "acceptee", note: "" } })).statusCode, 200);
+
+  at.now = new Date("2026-11-09T08:30:00Z");
+  assert.deepEqual((await app.sweepTasks()).asked, [], "level 1: the agents ask nobody alone");
+  assert.equal((await inject({ method: "PUT", url: "/api/autonomy", payload: { level: 2 } })).statusCode, 200);
+  const sent = meta.sent.length;
+  assert.deepEqual((await app.sweepTasks()).asked, ["avancement:1"]);
+  assert.ok(meta.sent.slice(sent).some((message) => message.to === SAMIR && /^Bonjour Samir, où en est la tâche n° 1 .*le 10\/11\/2026/.test(message.text)));
+  assert.deepEqual((await app.sweepTasks()).asked, [], "once");
 });

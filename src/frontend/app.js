@@ -550,6 +550,8 @@ function showSession({ user, demo, portalUrl, rights, language }) {
   loadAgentPersonas();
   // Whether the direction stopped everything: the banner says it to all.
   loadStopState();
+  // The level of autonomy the direction chose, for the card in Équipe IA.
+  loadAutonomy();
   const name = user?.name ?? "";
   sessionFirstName = /^[\p{L}'-]+$/u.test(name.trim().split(/\s+/)[0] ?? "") ? name.trim().split(/\s+/)[0] : "";
   document.querySelector("#session-name").textContent = name;
@@ -6306,7 +6308,7 @@ function renderTeam() {
   // The company's team first, then the agents its plan can still open.
   const team = teamView.team;
   const isOn = (id) => !team || team.active.includes(id);
-  agentRoster.innerHTML = stopCard() + directorCard() + [...agents.filter((agent) => isOn(agent.id)), ...agents.filter((agent) => !isOn(agent.id))].map((agent) => teamCard(agent)).join("");
+  agentRoster.innerHTML = stopCard() + autonomyCard() + directorCard() + [...agents.filter((agent) => isOn(agent.id)), ...agents.filter((agent) => !isOn(agent.id))].map((agent) => teamCard(agent)).join("");
   renderTeamPlan();
   const feed = teamView.data?.activity ?? [];
   teamFeed.innerHTML = feed.length > 0
@@ -6471,6 +6473,158 @@ for (const place of [document.querySelector("#stop-banner"), agentRoster]) {
     }
   });
 }
+
+// The levels of autonomy (/api/autonomy, cahier des charges WhatsApp,
+// section 6): read by everyone, chosen by the direction only. Level 3 lives
+// on the direction's authorisations, each revoked at once.
+let autonomyState = null;
+
+async function loadAutonomy() {
+  try {
+    const response = await fetch("/api/autonomy", { headers: await authHeaders() });
+    autonomyState = response.ok ? await response.json() : null;
+  } catch {
+    autonomyState = null;
+  }
+  showAutonomy();
+}
+
+function showAutonomy() {
+  const card = document.querySelector("#autonomy-card");
+  if (card) {
+    card.outerHTML = autonomyCard();
+  } else {
+    // Read after the team was drawn: it takes its place under the stop.
+    document.querySelector("#stop-card")?.insertAdjacentHTML("afterend", autonomyCard());
+  }
+}
+
+function autonomyAuthorisationLine(entry, canChange) {
+  const kinds = entry.kinds.map((kind) => autonomyState.kinds[kind] ?? kind).join(", ");
+  const whom = `${(autonomyState.recipients[entry.recipients] ?? entry.recipients).toLowerCase()}${entry.numbers.length ? ` (${entry.numbers.join(", ")})` : ""}`;
+  const until = entry.until.split("-").reverse().join("/");
+  const state = entry.revokedAt ? "révoquée" : entry.active ? "active" : "expirée";
+  return `
+    <li class="autonomy-auth${entry.active ? "" : " is-ended"}">
+      <div class="min-w-0 flex-1">
+        <strong>N° ${entry.number} · ${escapeHtml(autonomyState.agents[entry.agent] ?? entry.agent)}</strong> <span class="tag">${state}</span>
+        <p>${escapeHtml(kinds)} — ${escapeHtml(whom)} ; ${entry.perDay} par jour, de ${entry.fromHour} h à ${entry.toHour} h, jusqu'au ${until} ; ${entry.maxAmount > 0 ? `${entry.maxAmount} DH au plus` : "aucun montant"}.</p>
+      </div>
+      ${canChange && entry.active ? `<button type="button" class="danger" data-autonomy-revoke="${entry.number}">Révoquer</button>` : ""}
+    </li>
+  `;
+}
+
+function autonomyForm() {
+  const options = (map) => Object.entries(map).map(([id, label]) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join("");
+  const limit = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+  return `
+    <form class="autonomy-form" data-autonomy-form>
+      <h4>Nouvelle autorisation</h4>
+      <div class="autonomy-grid">
+        <div class="field"><label for="autonomy-agent">Service (agent)</label><select id="autonomy-agent" name="agent" required>${options(autonomyState.agents)}</select></div>
+        <div class="field"><label for="autonomy-recipients">Destinataires</label><select id="autonomy-recipients" name="recipients">${options(autonomyState.recipients)}</select></div>
+        <div class="field"><label for="autonomy-numbers">Numéros (si choisis)</label><input id="autonomy-numbers" name="numbers" placeholder="06…, 07…"></div>
+        <div class="field"><label for="autonomy-per-day">Nombre par jour</label><input id="autonomy-per-day" name="perDay" type="number" min="1" max="50" value="5" required></div>
+        <div class="field"><label for="autonomy-from">De (heure)</label><input id="autonomy-from" name="fromHour" type="number" min="7" max="21" value="9" required></div>
+        <div class="field"><label for="autonomy-to">À (heure)</label><input id="autonomy-to" name="toHour" type="number" min="7" max="21" value="18" required></div>
+        <div class="field"><label for="autonomy-until">Jusqu'au (90 jours au plus)</label><input id="autonomy-until" name="until" type="date" value="${limit}" required></div>
+        <div class="field"><label for="autonomy-amount">Montant au plus (DH, 0 : aucun)</label><input id="autonomy-amount" name="maxAmount" type="number" min="0" step="1" value="0"></div>
+      </div>
+      <fieldset class="autonomy-kinds"><legend>Types de message</legend>
+        ${Object.entries(autonomyState.kinds).map(([id, label]) => `<label><input type="checkbox" name="kinds" value="${escapeHtml(id)}"> ${escapeHtml(label)}</label>`).join("")}
+      </fieldset>
+      <p class="autonomy-note">Jamais seuls, quoi qu'il arrive : une commande fournisseur, un contrat, une affaire juridique ou RH sensible, un montant au-dessus de l'autorisation. L'arrêt général retient tout.</p>
+      <button type="submit">Autoriser</button>
+    </form>
+  `;
+}
+
+function autonomyCard() {
+  if (teamView.config.size === 0 || !autonomyState) {
+    return "";
+  }
+  const canChange = stopState.canChange === true;
+  const level = autonomyState.level;
+  const authorisations = autonomyState.authorisations ?? [];
+  return `
+    <article id="autonomy-card" class="team-card team-autonomy">
+      <header>
+        <div class="min-w-0 flex-1 basis-64">
+          <h3>Autonomie des agents : niveau ${level} — ${escapeHtml(autonomyState.levels[level]?.label ?? "")}</h3>
+          <p>${escapeHtml(autonomyState.levels[level]?.detail ?? "")}${autonomyState.chosen ? "" : " (niveau par défaut)"}</p>
+        </div>
+      </header>
+      ${canChange ? `
+        <div class="autonomy-levels" role="radiogroup" aria-label="Niveau d'autonomie">
+          ${Object.entries(autonomyState.levels).map(([id, entry]) => `<button type="button" class="${Number(id) === level ? "" : "secondary"}" data-autonomy-level="${id}" aria-pressed="${Number(id) === level}">${id} · ${escapeHtml(entry.label)}</button>`).join("")}
+        </div>
+        ${level >= 2 ? `
+          <div class="autonomy-team">
+            <label><input type="checkbox" data-autonomy-team="progress"${autonomyState.team.progress ? " checked" : ""}> Demander l'avancement la veille de l'échéance</label>
+            <label><input type="checkbox" data-autonomy-team="proofs"${autonomyState.team.proofs ? " checked" : ""}> Demander une preuve d'une tâche dite terminée</label>
+          </div>` : ""}
+      ` : ""}
+      ${level >= 3 || authorisations.length > 0 ? `
+        <div>
+          <h4>Autorisations du niveau 3</h4>
+          ${authorisations.length > 0 ? `<ul class="autonomy-auths">${[...authorisations].reverse().map((entry) => autonomyAuthorisationLine(entry, canChange)).join("")}</ul>` : `<p class="autonomy-note">Aucune autorisation : au niveau 3, rien ne part seul sans l'une d'elles.</p>`}
+        </div>` : ""}
+      ${canChange && level >= 3 ? autonomyForm() : ""}
+      ${autonomyState.journal?.length ? `<details class="autonomy-journal"><summary>Journal des décisions</summary><ul>${autonomyState.journal.map((line) => `<li>${escapeHtml(formatStamp(line.at))} — ${escapeHtml(line.by)} : ${escapeHtml(line.text)}</li>`).join("")}</ul></details>` : ""}
+    </article>
+  `;
+}
+
+async function autonomyChange(method, url, body, done) {
+  try {
+    autonomyState = await companyRequest(method, url, body);
+    showAutonomy();
+    showToast(done);
+  } catch (error) {
+    showToast(error.message, "warn");
+    showAutonomy();
+  }
+}
+
+agentRoster?.addEventListener?.("click", (event) => {
+  const level = event.target.closest?.("[data-autonomy-level]");
+  if (level && autonomyState && Number(level.dataset.autonomyLevel) !== autonomyState.level) {
+    level.disabled = true;
+    const chosen = Number(level.dataset.autonomyLevel);
+    autonomyChange("PUT", "/api/autonomy", { level: chosen }, `Niveau d'autonomie ${chosen} : ${autonomyState.levels[chosen].label}.`);
+    return;
+  }
+  const revoke = event.target.closest?.("[data-autonomy-revoke]");
+  if (revoke) {
+    revoke.disabled = true;
+    autonomyChange("DELETE", `/api/autonomy/authorisations/${encodeURIComponent(revoke.dataset.autonomyRevoke)}`, undefined, `Autorisation n° ${revoke.dataset.autonomyRevoke} révoquée : plus rien ne part en son nom.`);
+  }
+});
+
+agentRoster?.addEventListener?.("change", (event) => {
+  const box = event.target.closest?.("[data-autonomy-team]");
+  if (box && autonomyState) {
+    const team = { ...autonomyState.team, [box.dataset.autonomyTeam]: box.checked };
+    autonomyChange("PUT", "/api/autonomy", { level: autonomyState.level, team }, "Demandes à l'équipe enregistrées.");
+  }
+});
+
+agentRoster?.addEventListener?.("submit", (event) => {
+  const form = event.target.closest?.("[data-autonomy-form]");
+  if (!form) {
+    return;
+  }
+  event.preventDefault();
+  const data = new FormData(form);
+  const body = Object.fromEntries([...data.entries()].filter(([key]) => key !== "kinds"));
+  body.kinds = data.getAll("kinds");
+  body.perDay = Number(body.perDay);
+  body.fromHour = Number(body.fromHour);
+  body.toHour = Number(body.toHour);
+  form.querySelector("button[type='submit']").disabled = true;
+  autonomyChange("POST", "/api/autonomy/authorisations", body, "Autorisation enregistrée : ce qu'elle couvre part désormais seul.");
+});
 
 async function saveDirectorFace(form) {
   const button = form.querySelector("button[type='submit']");

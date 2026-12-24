@@ -105,5 +105,5 @@ test("the cockpit shows the stop to everyone and gives its button to the directi
   assert.match(page, /id="stop-banner"[^>]*hidden/);
   assert.match(script, /"\/api\/agents\/stop"/);
   assert.match(script, /Tout arrêter/);
-  assert.match(script, /stopCard\(\) \+ directorCard\(\)/);
+  assert.match(script, /stopCard\(\) \+ autonomyCard\(\) \+ directorCard\(\)/);
 });

@@ -87,7 +87,11 @@ export const AUDIT_EVENT_TYPES = Object.freeze([
   "audit_exported",
   // The direction set or confirmed the hypotheses of the pilot's measure.
   "pilot_settings_changed",
-  "follow_up_rule_changed"
+  "follow_up_rule_changed",
+  // The direction chose a level of autonomy, gave or revoked an authorisation.
+  "autonomy_level_set",
+  "autonomy_authorised",
+  "autonomy_revoked"
 ]);
 
 // The same, as the direction reads them in the cockpit's journal.
@@ -135,6 +139,9 @@ export const AUDIT_EVENT_LABELS = Object.freeze({
   audit_exported: "Journal exporté",
   pilot_settings_changed: "Hypothèses de la mesure du pilote modifiées",
   follow_up_rule_changed: "Règle de relance des clients modifiée",
+  autonomy_level_set: "Niveau d'autonomie des agents choisi",
+  autonomy_authorised: "Autorisation d'autonomie donnée",
+  autonomy_revoked: "Autorisation d'autonomie révoquée",
   request_created: "Demande reçue",
   request_duplicate_skipped: "Demande en double écartée",
   plan_created: "Plan créé",

@@ -65,8 +65,9 @@ import { PILOT_ACTS, PilotMeasureError, createMemoryPilotMeasureBook, createPilo
 import { COMMERCIAL_RULE_LIMITS, commercialFacts, readCommercialRules } from "../agent/commercial-alerts.js";
 import { StockBookError, createMemoryStockBook, stockFacts } from "../agent/stock-book.js";
 import { supplierOrdersOverview } from "../agent/supplier-orders.js";
-import { delayRiskFacts } from "../agent/delay-risks.js";
+import { delayRiskFacts, workingDaysUntil } from "../agent/delay-risks.js";
 import { performanceRecommendations, performanceReport } from "../agent/performance.js";
+import { AUTHORISABLE_KINDS, AUTONOMY_LEVELS, AutonomyError, RECIPIENT_SCOPES, createMemoryAutonomyBook } from "../agent/autonomy.js";
 import { PRIVACY_REQUEST_KINDS, PrivacyBookError, createMemoryPrivacyBook, processingRegister } from "../agent/privacy-book.js";
 import { REPORT_FIRST_HOUR, REPORT_FORMS, REPORT_KINDS, REPORT_LAST_HOUR, REPORT_SECTIONS, ReportError, composeReport, createMemoryReportBook, reportDue, reportPeriod, reportRecipients } from "../agent/periodic-reports.js";
 import { activityModule, anomalyModule, composeDayBrief } from "../agent/day-brief.js";
@@ -288,6 +289,7 @@ export function buildApi({
   whatsAppPieceStore = null,
   // The clients' follow-ups the direction authorises (data/regles-relance.json).
   clientFollowUpBook = null,
+  autonomyBook = null,
   // The tasks' proofs: photos and documents (data/preuves for the server).
   taskProofStore = null,
   // The day each validation of the repository put off comes back
@@ -1583,7 +1585,32 @@ export function buildApi({
     const due = await improvementRecords.claimNotices(board.late.map((anomaly) => `retard:${anomaly.number}:${day}`));
     const reminded = board.late.filter((anomaly) => due.includes(`retard:${anomaly.number}:${day}`));
     await whatsApp.taskReminders(reminded);
-    return { summary, reminded: reminded.map((anomaly) => anomaly.number) };
+    // From the level 2: the day before a task's deadline, its person is
+    // asked where it stands; a task said done without a piece, for one.
+    // Each once.
+    const asked = [];
+    const { level, team } = await autonomyState();
+    if (level >= 2) {
+      const holidays = (await hr.state().catch(() => ({}))).holidays ?? [];
+      const progress = team.progress ? board.open.filter((anomaly) => anomaly.task?.phone && ["acceptee", "en_cours"].includes(anomaly.task.status) && anomaly.task.dueDate >= day && workingDaysUntil(day, anomaly.task.dueDate, holidays) <= 1) : [];
+      const proofs = team.proofs ? board.open.filter((anomaly) => anomaly.task?.phone && anomaly.task.status === "terminee" && !(anomaly.task.proofs ?? []).some((proof) => proof.file)) : [];
+      const claimed = await improvementRecords.claimNotices([...progress.map((anomaly) => `avancement:${anomaly.number}`), ...proofs.map((anomaly) => `preuve:${anomaly.number}`)]);
+      for (const anomaly of progress.filter((entry) => claimed.includes(`avancement:${entry.number}`))) {
+        const { task } = anomaly;
+        const words = `Bonjour${task.person ? ` ${task.person}` : ""}, où en est la tâche n° ${anomaly.number} (${anomaly.fact.slice(0, 120)}) ? Elle est à régler pour le ${task.dueDate.split("-").reverse().join("/")}. Répondez ici « tâche ${anomaly.number} en cours », « tâche ${anomaly.number} bloquée : … » ou « tâche ${anomaly.number} terminée : … ».`;
+        const sent = await whatsApp.send({ to: task.phone, text: words, name: task.person, by: "director", kind: "tache" }).then(() => true, () => false);
+        await teamFeed.log({ agent: SPECIALISTS[task.agent] ? task.agent : anomaly.owner, kind: "amelioration", text: `Tâche n° ${anomaly.number} : demande d'avancement ${sent ? "envoyée" : "non envoyée"} à ${task.person || task.phone} (niveau d'autonomie 2).`, by: "director" }).catch(() => {});
+        asked.push(`avancement:${anomaly.number}`);
+      }
+      for (const anomaly of proofs.filter((entry) => claimed.includes(`preuve:${entry.number}`))) {
+        const { task } = anomaly;
+        const words = `Merci${task.person ? ` ${task.person}` : ""} pour la tâche n° ${anomaly.number}. Pouvez-vous envoyer ici une photo ou un document qui montre qu'elle est faite ? La direction la vérifiera avec.`;
+        const sent = await whatsApp.send({ to: task.phone, text: words, name: task.person, by: "director", kind: "tache" }).then(() => true, () => false);
+        await teamFeed.log({ agent: SPECIALISTS[task.agent] ? task.agent : anomaly.owner, kind: "amelioration", text: `Tâche n° ${anomaly.number} : preuve demandée à ${task.person || task.phone} ${sent ? "" : "(non envoyée) "}(niveau d'autonomie 2).`, by: "director" }).catch(() => {});
+        asked.push(`preuve:${anomaly.number}`);
+      }
+    }
+    return { summary, reminded: reminded.map((anomaly) => anomaly.number), asked };
   });
 
   // From the 1st of each month, the month's subscription invoices are
@@ -1595,6 +1622,19 @@ export function buildApi({
   // advance leaves alone within its cap of the day, journaled with that
   // authorisation; any other waits in « Validations », one per client and kind.
   const clientFollowUps = createClientFollowUps({ book: clientFollowUpBook ?? createMemoryClientFollowUpBook(), clock });
+  // The levels of autonomy (autonomy.js). Never chosen, a company with a
+  // client follow-up authorised in advance is at 2, as it was; else at 1.
+  const autonomy = autonomyBook ?? createMemoryAutonomyBook({ clock });
+  const autonomyState = async () => {
+    const rules = await clientFollowUps.rules().catch(() => ({}));
+    return autonomy.state({ levelIfUnset: Object.values(rules).some((rule) => rule.preauthorised) ? 2 : 1 });
+  };
+  const autonomyLevel = async () => (await autonomyState()).level;
+  // The team's numbers: the people of the RH book and those given tasks.
+  const teamNumbers = async () => {
+    const [team, records] = await Promise.all([hr.state().catch(() => ({})), improvementRecords.state().catch(() => ({ anomalies: [] }))]);
+    return new Set([...(team.employees ?? []).map((person) => normalizeWhatsAppNumber(person.phone)), ...records.anomalies.map((anomaly) => anomaly.task?.phone)].filter(Boolean));
+  };
   const followUpCandidatesNow = async () => {
     const issued = await hkidsDocuments.listIssued();
     const pipeline = quotePipeline(issued, await followUps.state(), { today: clock(), days: followUps.days });
@@ -1620,7 +1660,8 @@ export function buildApi({
         continue;
       }
       const instruction = `${label} : ${document} n° ${candidate.number}, sans nouvelles depuis ${candidate.silent} jours (relance ${candidate.count + 1} sur ${rule.maxCount}).`;
-      const alone = candidate.mode === "preautorise" && whatsApp.configured && (await clientFollowUps.sentToday(candidate.kind)) < rule.dailyCap;
+      // Authorised in advance, it leaves alone from the level 2 only.
+      const alone = candidate.mode === "preautorise" && whatsApp.configured && (await autonomyLevel()) >= 2 && (await clientFollowUps.sentToday(candidate.kind)) < rule.dailyCap;
       if (alone) {
         let line = null;
         let error = null;
@@ -5552,6 +5593,87 @@ export function buildApi({
       }
     });
 
+    // Level 3 (autonomy.js): a message an authorisation of the direction
+    // covers leaves alone, in working hours, never under the general stop,
+    // journaled with the authorisation it used. One that failed once, or
+    // whose sending was unsure, waits for a person.
+    app.decorate("sweepAutonomy", async () => {
+      if (!whatsApp.configured || !workingHours(clock()) || await stoppedNow()) {
+        return [];
+      }
+      const level = await autonomyLevel();
+      if (level < 3) {
+        return [];
+      }
+      const team = await teamNumbers();
+      const hour = localHour(clock());
+      const left = [];
+      for (const draft of (await messageDrafts.list({ settled: 0 })).waiting.filter((entry) => entry.status === "a_valider" && !entry.unsure && !entry.lastError && entry.phone)) {
+        const { cover } = await autonomy.coverOf(draft, { level, hour, isTeam: (number) => team.has(number) });
+        if (!cover) {
+          continue;
+        }
+        const result = await validateDraft(draft.number, { by: "autonomie (niveau 3)", permission: `Autorisation n° ${cover.number} de la direction (niveau 3)` }).catch((error) => ({ ok: false, error: error.message }));
+        if (result.ok) {
+          await autonomy.used(cover.number);
+          left.push(draft.number);
+        }
+      }
+      return left;
+    });
+
+    // The levels of autonomy: read by whoever reads the cockpit, set by the
+    // direction only.
+    const autonomyView = async () => {
+      const state = await autonomyState();
+      return { ...state, levels: AUTONOMY_LEVELS, kinds: AUTHORISABLE_KINDS, recipients: RECIPIENT_SCOPES, agents: Object.fromEntries(SPECIALIST_IDS.map((id) => [id, SPECIALISTS[id].label])) };
+    };
+    const sendAutonomyError = (reply, error) => (error instanceof AutonomyError ? reply.code(error.code === "AUTONOMY_UNKNOWN" ? 404 : 400).send({ error: error.message, details: { code: error.code } }) : sendDomainError(reply, "Autonomie : l'enregistrement a échoué.", error));
+    const directionDecides = async (request, reply) => {
+      if (seesConfidential(request)) {
+        return true;
+      }
+      reply.code(403).send({ error: "Réservé à la direction : l'autonomie dit ce qui part sans validation." });
+      return false;
+    };
+    app.get("/api/autonomy", readRouteOptions(), async () => autonomyView());
+    app.put("/api/autonomy", decisionRouteOptions(), async (request, reply) => {
+      if (!(await directionDecides(request, reply))) {
+        return reply;
+      }
+      try {
+        await autonomy.setLevel(request.body?.level, { by: request.principal.name ?? request.principal.userId ?? "direction", team: request.body?.team ?? null });
+        await auditSecurityEvent(repository, { type: "autonomy_level_set", actorUserId: request.principal.userId, resourceType: "autonomy", resourceId: "level", metadata: { level: Number(request.body?.level) } });
+        return autonomyView();
+      } catch (error) {
+        return sendAutonomyError(reply, error);
+      }
+    });
+    app.post("/api/autonomy/authorisations", decisionRouteOptions(), async (request, reply) => {
+      if (!(await directionDecides(request, reply))) {
+        return reply;
+      }
+      try {
+        const entry = await autonomy.authorise(request.body ?? {}, { by: request.principal.name ?? request.principal.userId ?? "direction", agents: SPECIALIST_IDS });
+        await auditSecurityEvent(repository, { type: "autonomy_authorised", actorUserId: request.principal.userId, resourceType: "autonomy", resourceId: String(entry.number), metadata: { agent: entry.agent, kinds: entry.kinds, recipients: entry.recipients, perDay: entry.perDay, until: entry.until, maxAmount: entry.maxAmount } });
+        return reply.code(201).send(await autonomyView());
+      } catch (error) {
+        return sendAutonomyError(reply, error);
+      }
+    });
+    app.delete("/api/autonomy/authorisations/:number", decisionRouteOptions(), async (request, reply) => {
+      if (!(await directionDecides(request, reply))) {
+        return reply;
+      }
+      try {
+        await autonomy.revoke(request.params.number, { by: request.principal.name ?? request.principal.userId ?? "direction" });
+        await auditSecurityEvent(repository, { type: "autonomy_revoked", actorUserId: request.principal.userId, resourceType: "autonomy", resourceId: String(request.params.number), metadata: {} });
+        return autonomyView();
+      } catch (error) {
+        return sendAutonomyError(reply, error);
+      }
+    });
+
     // Several at once: each is validated as if alone, and the answer says
     // what became of each. Only from the company's number.
     app.post("/api/whatsapp/drafts/send", writeRouteOptions(), async (request, reply) => {
@@ -6131,6 +6253,8 @@ export function buildApi({
           app.log.error(error);
           return [];
         });
+        // What an authorisation covers leaves now (level 3), not in half an hour.
+        app.sweepAutonomy().catch((error) => app.log.error(error));
         const numberOf = (draft) => kept.find((entry) => entry.recipient.toLowerCase() === String(draft.recipient).toLowerCase() && entry.kind === draft.kind)?.number ?? null;
         return reply.code(200).send({ ...answer, messages: drafted.map((draft) => ({ ...draft, number: numberOf(draft) })) });
       } catch (error) {

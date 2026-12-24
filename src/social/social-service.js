@@ -95,7 +95,9 @@ export function createSocialService({ inbox, client = null, config = { configure
     prospect: (id) => inbox.prospect(id),
 
     // The CM's answer to a message or a comment, put in « À valider ».
-    async proposeReply({ itemId, text, by = "community_manager" }) {
+    // revision: the approval this answer replaces, changed by a person
+    // before it was decided (reviseReply).
+    async proposeReply({ itemId, text, by = "community_manager", revision = null }) {
       const item = await inbox.item(itemId);
       if (!item) {
         throw new SocialServiceError(`Message inconnu : ${itemId}.`, "SOCIAL_ITEM_NOT_FOUND");
@@ -120,17 +122,46 @@ export function createSocialService({ inbox, client = null, config = { configure
           id: approvalId,
           requestingAgent: by,
           requestedAction: SOCIAL_REPLY_ACTION,
-          reason: `${where} à ${item.senderName || "un abonné"}.\nIl/elle a écrit : « ${item.text || "(pièce jointe)"} »\nRéponse proposée : « ${body} »`,
+          reason: `${where} à ${item.senderName || "un abonné"}.\nIl/elle a écrit : « ${item.text || "(pièce jointe)"} »\nRéponse proposée${revision ? ` (modifiée par ${revision.by})` : ""} : « ${body} »`,
           affectedResource: `reseaux:${item.id}`,
           risk: item.kind === "comment" ? "high" : "medium",
           status: "pending",
-          metadata: { socialReplyId: reply.id, platform: item.platform, kind: item.kind }
+          metadata: { socialReplyId: reply.id, platform: item.platform, kind: item.kind, recipient: item.senderName || "", prepared: revision?.original ?? body, ...(revision ? { revisedFrom: revision.approvalId, revisedBy: revision.by } : {}) }
         });
         return { reply, approval };
       } catch (error) {
         await inbox.settleReply(reply.id, { status: "echec", error: "La demande de validation n'a pas pu être créée.", by });
         throw error;
       }
+    },
+
+    // « Modifier »: a person changes the answer before it is decided. The
+    // approval shows the exact text it sends, so the old one is closed
+    // (refused as « remplacée ») and the new text waits for its own decision.
+    async reviseReply(approvalId, { text, by = "direction" } = {}) {
+      const approval = await repository.getApproval(approvalId);
+      if (!approval || !isSocialReplyApproval(approval)) {
+        throw new SocialServiceError("Réponse à valider introuvable.", "SOCIAL_REPLY_NOT_FOUND");
+      }
+      const old = await inbox.reply(approval.metadata.socialReplyId);
+      if (approval.status !== "pending" || !old || old.status !== "a_valider") {
+        throw new SocialServiceError("Cette réponse est déjà décidée : elle ne se modifie plus.", "SOCIAL_REPLY_DECIDED");
+      }
+      const written = typeof text === "string" ? text.trim() : "";
+      if (!written) {
+        throw new SocialServiceError("La réponse est vide.", "SOCIAL_REPLY_EMPTY");
+      }
+      if (written === old.text) {
+        return { reply: old, approval, unchanged: true };
+      }
+      const item = await inbox.item(old.itemId);
+      const limit = item.kind === "comment" ? MAX_COMMENT_REPLY_LENGTH : MAX_MESSAGE_LENGTH[item.platform];
+      if (written.length > limit) {
+        throw new SocialServiceError(`La réponse dépasse ${limit} caractères (${written.length}).`, "SOCIAL_REPLY_TOO_LONG");
+      }
+      await repository.rejectApproval(approvalId, { approverId: by, decisionReason: "Remplacée par une version modifiée." });
+      await inbox.settleReply(old.id, { status: "refusee", by });
+      return service.proposeReply({ itemId: old.itemId, text: written, by: old.by, revision: { approvalId, by, original: approval.metadata.prepared ?? old.text } });
     },
 
     // The direction decided on a reply: approved, it is sent; refused, it is

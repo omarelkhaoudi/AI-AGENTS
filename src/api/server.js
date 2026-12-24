@@ -24,7 +24,7 @@ import {
   rejectApprovalRequest
 } from "../security/approval-flow.js";
 import { applyPublicationApprovalDecision, isPublicationApproval } from "../social/publication-service.js";
-import { createSocialService, isSocialReplyApproval } from "../social/social-service.js";
+import { SocialServiceError, createSocialService, isSocialReplyApproval } from "../social/social-service.js";
 import { approvedContent, isDiscountApproval, needsDiscountApproval, requestDiscountApproval } from "../documents/discount-approval.js";
 import { createMemorySocialInbox } from "../agent/social-inbox.js";
 import { createMetaSocialClient, loadMetaSocialConfig } from "../integrations/meta-social.js";
@@ -1782,11 +1782,57 @@ export function buildApi({
     }
   });
 
+  // The journal of the social networks (CDC section 11, « chaque action est
+  // traçable »), as the WhatsApp messages and the e-mails: each reply sent,
+  // failed or refused, each post decided, published or failed.
+  const socialReplyJournal = async (approval, socialReply, { actor = null, permission = "" } = {}) => {
+    const reply = socialReply?.reply;
+    if (!reply || reply.status === "a_valider") {
+      return;
+    }
+    const replaced = approval.decisionReason === "Remplacée par une version modifiée.";
+    const result = reply.status === "envoyee" ? "envoye" : reply.status === "refusee" ? (replaced ? "remplace" : "refuse") : "echec";
+    await auditSecurityEvent(repository, {
+      type: result === "envoye" ? "message_sent" : result === "echec" ? "message_send_failed" : "message_refused",
+      actorUserId: actor,
+      resourceType: "message",
+      resourceId: approval.id,
+      metadata: {
+        agent: approval.requestingAgent ?? "community_manager", channel: "reseaux", platform: reply.platform, recipient: approval.metadata?.recipient || null,
+        kind: reply.kind === "comment" ? "reponse_commentaire" : "reponse_message", origin: "reseaux",
+        prepared: approval.metadata?.prepared ?? reply.text, sent: result === "envoye" ? reply.text : null,
+        edited: Boolean(approval.metadata?.revisedFrom), revisedBy: approval.metadata?.revisedBy ?? null,
+        validator: approval.approverId ?? null, permission: permission || null, result, metaId: reply.externalId ?? null, error: reply.error ?? null
+      }
+    });
+  };
+  const publicationJournal = async (publication, type, { actor = null } = {}) => {
+    if (!publication?.id) {
+      return;
+    }
+    await auditSecurityEvent(repository, {
+      type,
+      actorUserId: actor,
+      resourceType: "publication",
+      resourceId: publication.id,
+      metadata: { channel: publication.channel ?? null, caption: publication.caption ?? null, scheduledAt: publication.scheduledAt ?? null, decision: publication.approvalDecision ?? null, externalId: publication.externalId ?? null, error: publication.error?.message ?? publication.error ?? null }
+    });
+  };
+  const journalDue = async (due) => {
+    for (const publication of due?.published ?? []) {
+      await publicationJournal(publication, "publication_published");
+    }
+    for (const publication of due?.failed ?? []) {
+      await publicationJournal(publication, "publication_failed");
+    }
+    return due;
+  };
+
   // The posts the direction approved go out at their time: checked every
   // minute while Meta is connected. Under the general stop they wait.
   const publishTimer = social.connected
     ? setInterval(() => {
-        stoppedNow().then((stopped) => (stopped ? null : social.publishDue())).catch((error) => app.log.error(error));
+        stoppedNow().then((stopped) => (stopped ? null : social.publishDue().then(journalDue))).catch((error) => app.log.error(error));
       }, 60_000)
     : null;
   publishTimer?.unref();
@@ -2423,9 +2469,10 @@ export function buildApi({
         // previous path.
         if (isPublicationApproval(approval)) {
           const publication = await applyPublicationApprovalDecision(repository, approval.id);
+          await publicationJournal(publication, "publication_approved", { actor: request.principal.userId ?? null });
           // A post whose time has already come leaves now rather than at the
           // next minute; a later one waits for its time.
-          const due = social.connected ? await social.publishDue().catch(() => null) : null;
+          const due = social.connected ? await social.publishDue().then(journalDue).catch(() => null) : null;
           const sent = due?.published.find((entry) => entry.id === publication.id) ?? due?.failed.find((entry) => entry.id === publication.id);
           return { approval: await repository.getApproval(approval.id), publication: sent ?? publication };
         }
@@ -2433,6 +2480,7 @@ export function buildApi({
         // direction's approval is what sends it.
         if (isSocialReplyApproval(approval)) {
           const socialReply = await social.decideReply(approval);
+          await socialReplyJournal(approval, socialReply, { actor: request.principal.userId ?? null, permission: await permissionOf(request.principal, "marketing") });
           return { approval: await repository.getApproval(approval.id), socialReply };
         }
 
@@ -2491,10 +2539,14 @@ export function buildApi({
         // A refusal reaches the publication for the same reason an approval
         // does: the decision is Hiba's, and the publication must follow it.
         if (isPublicationApproval(approval)) {
-          return { approval, publication: await applyPublicationApprovalDecision(repository, approval.id) };
+          const publication = await applyPublicationApprovalDecision(repository, approval.id);
+          await publicationJournal(publication, "publication_refused", { actor: request.principal.userId ?? null });
+          return { approval, publication };
         }
         if (isSocialReplyApproval(approval)) {
-          return { approval, socialReply: await social.decideReply(approval) };
+          const socialReply = await social.decideReply(approval);
+          await socialReplyJournal(approval, socialReply, { actor: request.principal.userId ?? null });
+          return { approval, socialReply };
         }
         if (isDiscountApproval(approval)) {
           await teamFeed.log({ agent: "commercial", kind: "document", text: `Remise de ${approval.metadata.percent} % refusée par la direction : document n° ${approval.metadata.input?.documentNumber} non émis${approval.decisionReason ? ` (${approval.decisionReason})` : ""}.`, by: request.principal.name ?? request.principal.userId ?? "direction" });
@@ -5963,6 +6015,28 @@ export function buildApi({
       replies: await social.replies({ limit: 100 }),
       prospects: await social.prospects({ limit: 200 })
     }));
+
+    // « Modifier » a reply before deciding it: the new text waits as its own
+    // validation, the old one closed as replaced and journaled.
+    app.post("/api/social/replies/:approvalId/revise", decisionRouteOptions(), async (request, reply) => {
+      const by = request.principal.name ?? request.principal.userId ?? "direction";
+      try {
+        const before = await repository.getApproval(request.params.approvalId);
+        const revised = await social.reviseReply(request.params.approvalId, { text: request.body?.text, by });
+        if (!revised.unchanged) {
+          const closed = await repository.getApproval(request.params.approvalId);
+          await socialReplyJournal(closed ?? before, { reply: await social.replies({ limit: 1000 }).then((list) => list.find((entry) => entry.id === before.metadata.socialReplyId)) }, { actor: request.principal.userId ?? null });
+          await teamFeed.log({ agent: "community_manager", kind: "reseaux", text: `Réponse modifiée par ${by} avant validation : elle attend sa validation.`, by }).catch(() => {});
+        }
+        return reply.code(revised.unchanged ? 200 : 201).send({ approval: revised.approval, reply: revised.reply, unchanged: revised.unchanged === true });
+      } catch (error) {
+        if (error instanceof SocialServiceError) {
+          const status = error.code === "SOCIAL_REPLY_NOT_FOUND" ? 404 : error.code === "SOCIAL_REPLY_DECIDED" ? 409 : 400;
+          return reply.code(status).send({ error: error.message, details: { code: error.code } });
+        }
+        return sendDomainError(reply, "La réponse n'a pas pu être modifiée.", error);
+      }
+    });
 
     // Meta's webhook for the Page (messages, feed) and the Instagram account
     // (messages, comments), checked as the WhatsApp one is.

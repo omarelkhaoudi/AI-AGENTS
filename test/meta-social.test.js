@@ -282,3 +282,43 @@ test("the server: Meta's webhook is signed, and approving the reply in « À val
   assert.equal(JSON.parse(approved.body).socialReply.reply.status, "envoyee");
   assert.match(graph.calls.at(-1).body.message.text, /^Bonjour ! Pour quelles dimensions \?\n\nLoi 09-08 : /, "the first private answer carries the 09-08 notice");
 });
+
+test("the server: a reply is changed before it is decided — the new text waits as its own validation, and the journal keeps both, sent or refused", async (t) => {
+  const graph = fakeGraph();
+  const repository = new InMemoryRepository();
+  const socialStore = createMemorySocialInbox({ clock });
+  const { app, inject } = await buildAuthenticatedApi({
+    repository,
+    directorAgent: { isConfigured: () => false, chat: async () => ({}) },
+    socialConfig: config,
+    socialStore,
+    socialFetch: graph.fetchImpl,
+    whatsAppTranscriber: null,
+    clock
+  });
+  t.after(() => app.close());
+  await app.inject({ method: "POST", url: "/webhooks/meta", ...signed(instagramMessage("Bonjour, vous livrez à Tanger ?")) });
+  const [item] = JSON.parse((await inject({ method: "GET", url: "/api/social" })).body).items;
+  const service = createSocialService({ inbox: socialStore, client: null, config, repository, clock });
+  const { approval } = await service.proposeReply({ itemId: item.id, text: "Oui, partout au Maroc.", by: "community_manager" });
+
+  assert.equal((await inject({ method: "POST", url: `/api/social/replies/${approval.id}/revise`, payload: { text: "" } })).statusCode, 400);
+  assert.equal((await inject({ method: "POST", url: "/api/social/replies/inconnue/revise", payload: { text: "Oui" } })).statusCode, 404);
+  const revised = await inject({ method: "POST", url: `/api/social/replies/${approval.id}/revise`, payload: { text: "Oui, nous livrons à Tanger sous 10 jours." } });
+  assert.equal(revised.statusCode, 201, revised.body);
+  const next = JSON.parse(revised.body).approval;
+  assert.notEqual(next.id, approval.id);
+  assert.match(next.reason, /Réponse proposée \(modifiée par .+\) : « Oui, nous livrons à Tanger sous 10 jours\.\n\nLoi 09-08 : /, "the 09-08 notice is kept on the first answer");
+  assert.equal((await repository.getApproval(approval.id)).status, "rejected", "the old text never leaves");
+  assert.equal((await inject({ method: "POST", url: `/api/social/replies/${approval.id}/revise`, payload: { text: "Encore" } })).statusCode, 409);
+
+  const approved = await inject({ method: "POST", url: `/api/approvals/${next.id}/approve`, payload: {} });
+  assert.equal(JSON.parse(approved.body).socialReply.reply.status, "envoyee");
+  assert.match(graph.calls.at(-1).body.message.text, /^Oui, nous livrons à Tanger sous 10 jours\./);
+  const journal = (await repository.listAuditEvents({})).filter((event) => event.resourceType === "message" && event.metadata.channel === "reseaux");
+  assert.deepEqual(journal.map((event) => [event.type, event.metadata.result]), [["message_refused", "remplace"], ["message_sent", "envoye"]]);
+  const sent = journal.at(-1).metadata;
+  assert.deepEqual([sent.platform, sent.edited, sent.kind], ["instagram", true, "reponse_message"]);
+  assert.match(sent.prepared, /^Oui, partout au Maroc\.\n\nLoi 09-08 : /, "what the agent prepared, as it was");
+  assert.match(sent.sent, /^Oui, nous livrons à Tanger/);
+});

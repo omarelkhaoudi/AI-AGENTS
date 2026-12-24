@@ -91,7 +91,12 @@ export const AUDIT_EVENT_TYPES = Object.freeze([
   // The direction chose a level of autonomy, gave or revoked an authorisation.
   "autonomy_level_set",
   "autonomy_authorised",
-  "autonomy_revoked"
+  "autonomy_revoked",
+  // A post of the networks decided by the direction, then published or failed.
+  "publication_approved",
+  "publication_refused",
+  "publication_published",
+  "publication_failed"
 ]);
 
 // The same, as the direction reads them in the cockpit's journal.
@@ -142,6 +147,10 @@ export const AUDIT_EVENT_LABELS = Object.freeze({
   autonomy_level_set: "Niveau d'autonomie des agents choisi",
   autonomy_authorised: "Autorisation d'autonomie donnée",
   autonomy_revoked: "Autorisation d'autonomie révoquée",
+  publication_approved: "Publication validée",
+  publication_refused: "Publication refusée",
+  publication_published: "Publication mise en ligne",
+  publication_failed: "Publication non partie",
   request_created: "Demande reçue",
   request_duplicate_skipped: "Demande en double écartée",
   plan_created: "Plan créé",

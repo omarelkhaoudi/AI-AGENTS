@@ -2805,7 +2805,7 @@ function auditQueryOf() {
 
 // A message's line in the journal: what was asked, prepared, sent, by whose
 // leave and with what result, in words.
-const AUDIT_RESULTS = Object.freeze({ envoye: "envoyé", ouvert: "ouvert dans WhatsApp du téléphone", echec: "non parti", incertain: "incertain, peut-être parti", refuse: "refusé" });
+const AUDIT_RESULTS = Object.freeze({ envoye: "envoyé", ouvert: "ouvert dans WhatsApp du téléphone", echec: "non parti", incertain: "incertain, peut-être parti", refuse: "refusé", remplace: "remplacé par une version modifiée" });
 function auditMessageDetail(metadata) {
   const parts = [
     metadata.recipient || metadata.phone ? `Pour ${[metadata.recipient, metadata.phone ? `+${metadata.phone}` : ""].filter(Boolean).join(" ")}` : "",
@@ -9436,7 +9436,12 @@ function renderApprovals() {
         ${postponed(approval) ? `<span class="tag">Reporté : ${escapeHtml(formatStamp(approval.postponedUntil))}</span>` : ""}
       </div>
       <p class="approval-status muted">Validation requise. Aucune exécution avant autorisation humaine.</p>
-      ${approvalView.editing === approval.id ? `
+      ${approvalView.editing === approval.id && approval.socialText !== null && approval.socialText !== undefined ? `
+        <form class="draft-edit" data-social-revise="${escapeHtml(approval.id)}">
+          <label>Réponse exacte<textarea name="text" rows="${Math.min(10, Math.max(3, approval.socialText.split("\n").length + 1))}" required>${escapeHtml(approval.socialText)}</textarea></label>
+          <p class="muted text-[13px]">La version modifiée remplace celle-ci et attend votre validation ; le journal garde les deux.</p>
+          <div class="flex flex-wrap gap-2"><button type="submit">Enregistrer</button><button type="button" class="secondary" data-approval-cancel>Annuler</button></div>
+        </form>` : approvalView.editing === approval.id ? `
         <form class="draft-edit" data-approval-rework="${escapeHtml(approval.id)}">
           <label>Ce qu'il faut changer<textarea name="note" rows="3" required placeholder="Par exemple : la remise est de 5 %, pas de 10 %."></textarea></label>
           <p class="muted text-[13px]">Cette version est refusée, et votre demande est prête à envoyer au Gérant, qui la reprend.</p>
@@ -9481,12 +9486,32 @@ function renderApprovals() {
   approvalList.querySelectorAll("[data-approval-until]").forEach((button) => {
     button.addEventListener("click", () => postponeApproval(button.dataset.approvalUntil, button.dataset.until, button));
   });
+  approvalList.querySelectorAll("[data-social-revise]").forEach((form) => {
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      reviseSocialReply(form.dataset.socialRevise, String(new FormData(form).get("text") ?? "").trim(), form);
+    });
+  });
   approvalList.querySelectorAll("[data-approval-rework]").forEach((form) => {
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       reworkApproval(form.dataset.approvalRework, String(new FormData(form).get("note") ?? "").trim(), form);
     });
   });
+}
+
+async function reviseSocialReply(id, text, form) {
+  const button = form.querySelector("button[type='submit']");
+  button.disabled = true;
+  try {
+    const result = await companyRequest("POST", `/api/social/replies/${encodeURIComponent(id)}/revise`, { text });
+    approvalView.editing = null;
+    showToast(result.unchanged ? "Rien n'a changé." : "Réponse modifiée : relisez-la, puis validez-la.");
+    await refreshApprovals();
+  } catch (error) {
+    showToast(error.message, "warn");
+    button.disabled = false;
+  }
 }
 
 // What the approvals' cards remember between two renders.
@@ -9707,6 +9732,12 @@ function renderHistory() {
   });
 }
 
+// The answer an approval of the networks sends, as its reason quotes it.
+function socialReplyText(reason) {
+  const found = /Réponse proposée[^:\n]*: « ([\s\S]*) »\s*$/.exec(String(reason ?? ""));
+  return found ? found[1] : null;
+}
+
 function mergeApprovals(localApprovals, pendingApprovals) {
   const mapped = [
     ...localApprovals.map((approval) => ({
@@ -9721,6 +9752,8 @@ function mergeApprovals(localApprovals, pendingApprovals) {
       id: approval.id,
       action: APPROVAL_ACTION_LABELS[approval.requestedAction] ?? approval.requestedAction,
       reason: approval.reason,
+      // A reply on the networks: its exact text, changed in place.
+      socialText: approval.requestedAction === "reply_social_message" ? socialReplyText(approval.reason) : null,
       agent: approval.requestingAgent,
       risk: approval.risk,
       status: approval.status,

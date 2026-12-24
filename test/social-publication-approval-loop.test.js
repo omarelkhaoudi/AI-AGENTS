@@ -315,3 +315,17 @@ test("the submission itself still creates exactly one approval", async () => {
     ["publish_social_publication", "publish_social_publication"]
   );
 });
+
+test("each decision on a post enters the audit journal with its channel and its text, as the messages do", async () => {
+  const approved = await submitted();
+  await decide(approved.api, approved.approval.id, "approve");
+  const [kept] = await eventsOf(approved.repository, "publication_approved");
+  assert.deepEqual([kept.resourceId, kept.metadata.channel, kept.metadata.caption, kept.metadata.decision], [approved.publication.id, "instagram", "Nouvelle chambre enfant livrée à Casablanca.", "approved"]);
+  await approved.api.app.close();
+
+  const refused = await submitted();
+  await decide(refused.api, refused.approval.id, "reject");
+  const [dropped] = await eventsOf(refused.repository, "publication_refused");
+  assert.deepEqual([dropped.resourceId, dropped.metadata.decision], [refused.publication.id, "rejected"]);
+  await refused.api.app.close();
+});

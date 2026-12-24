@@ -37,6 +37,10 @@ export const AUTHORISABLE_KINDS = Object.freeze({
   sav: "Service après-vente",
   tache_equipe: "Tâche à l'équipe"
 });
+// The channels an authorisation covers; one given before e-mail existed
+// covers WhatsApp only.
+export const AUTONOMY_CHANNELS = Object.freeze({ whatsapp: "WhatsApp", email: "E-mail" });
+const channelsOf = (entry) => (Array.isArray(entry.channels) && entry.channels.length > 0 ? entry.channels : ["whatsapp"]);
 export const RECIPIENT_SCOPES = Object.freeze({ clients: "Les clients", equipe: "L'équipe", numeros: "Des numéros choisis" });
 const MAX_DAYS = 90;
 const MAX_PER_DAY = 50;
@@ -97,7 +101,7 @@ function autonomyBook(book, clock) {
         level: state.level ?? levelIfUnset,
         chosen: state.level !== null && state.level !== undefined,
         team: Object.freeze({ ...EMPTY.team, ...state.team }),
-        authorisations: Object.freeze((state.authorisations ?? []).map((entry) => Object.freeze({ ...entry, active: active(entry, today) }))),
+        authorisations: Object.freeze((state.authorisations ?? []).map((entry) => Object.freeze({ ...entry, channels: channelsOf(entry), active: active(entry, today) }))),
         journal: Object.freeze((state.journal ?? []).slice(-30).reverse())
       });
     },
@@ -129,11 +133,18 @@ function autonomyBook(book, clock) {
       if (kinds.length === 0) {
         fail(`Choisissez au moins un type de message : ${Object.values(AUTHORISABLE_KINDS).join(", ")}.`, "AUTONOMY_KINDS_EMPTY");
       }
+      const channels = input.channels === undefined ? ["whatsapp"] : [...new Set(Array.isArray(input.channels) ? input.channels : [])].filter((channel) => AUTONOMY_CHANNELS[channel]);
+      if (channels.length === 0) {
+        fail("Choisissez au moins un canal : WhatsApp ou e-mail.", "AUTONOMY_CHANNELS_EMPTY");
+      }
       const scope = RECIPIENT_SCOPES[input.recipients] ? input.recipients : null;
       if (!scope) {
         fail("Destinataires : les clients, l'équipe, ou des numéros choisis.", "AUTONOMY_RECIPIENTS_INVALID");
       }
       const numbers = scope === "numeros" ? [...new Set((Array.isArray(input.numbers) ? input.numbers : String(input.numbers ?? "").split(/[,;\n]/)).map((number) => normalizeWhatsAppNumber(number)).filter(Boolean))] : [];
+      if (scope === "numeros" && !channels.includes("whatsapp")) {
+        fail("Des numéros choisis ne se joignent que sur WhatsApp : cochez WhatsApp, ou choisissez les clients ou l'équipe.", "AUTONOMY_NUMBERS_CHANNEL");
+      }
       if (scope === "numeros" && numbers.length === 0) {
         fail("Donnez au moins un numéro (06…, 07… ou 212…).", "AUTONOMY_NUMBERS_EMPTY");
       }
@@ -158,10 +169,10 @@ function autonomyBook(book, clock) {
       }
       return book.change((state) => {
         const number = (state.authorisations ?? []).reduce((max, entry) => Math.max(max, entry.number), 0) + 1;
-        const entry = { id: randomUUID(), number, agent, kinds, recipients: scope, numbers, perDay, fromHour: from, toHour: to, until, maxAmount, createdAt: clock().toISOString(), createdBy: by, revokedAt: null, sent: {} };
+        const entry = { id: randomUUID(), number, agent, channels, kinds, recipients: scope, numbers, perDay, fromHour: from, toHour: to, until, maxAmount, createdAt: clock().toISOString(), createdBy: by, revokedAt: null, sent: {} };
         state.authorisations ??= [];
         state.authorisations.push(entry);
-        journal(state, by, `Autorisation n° ${number} : ${agent}, ${kinds.map((kind) => AUTHORISABLE_KINDS[kind]).join(", ")}, ${RECIPIENT_SCOPES[scope].toLowerCase()}${numbers.length ? ` (${numbers.join(", ")})` : ""}, ${perDay} par jour, de ${from} h à ${to} h, jusqu'au ${until.split("-").reverse().join("/")}, ${maxAmount > 0 ? `${maxAmount} DH au plus` : "sans montant"}.`);
+        journal(state, by, `Autorisation n° ${number} : ${agent}, ${channels.map((channel) => AUTONOMY_CHANNELS[channel]).join(" et ")}, ${kinds.map((kind) => AUTHORISABLE_KINDS[kind]).join(", ")}, ${RECIPIENT_SCOPES[scope].toLowerCase()}${numbers.length ? ` (${numbers.join(", ")})` : ""}, ${perDay} par jour, de ${from} h à ${to} h, jusqu'au ${until.split("-").reverse().join("/")}, ${maxAmount > 0 ? `${maxAmount} DH au plus` : "sans montant"}.`);
         return Object.freeze({ ...entry });
       });
     },
@@ -200,7 +211,7 @@ function autonomyBook(book, clock) {
       const amounts = amountsIn(draft.message);
       let why = "aucune autorisation ne couvre ce message";
       for (const entry of (state.authorisations ?? []).filter((candidate) => active(candidate, today))) {
-        if (entry.agent !== draft.agent || !entry.kinds.includes(draft.kind)) {
+        if (entry.agent !== draft.agent || !entry.kinds.includes(draft.kind) || !channelsOf(entry).includes(draft.channel ?? "whatsapp")) {
           continue;
         }
         const reaches = entry.recipients === "equipe" ? team : entry.recipients === "clients" ? !team : entry.numbers.includes(draft.phone);

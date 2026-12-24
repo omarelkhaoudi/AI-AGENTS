@@ -236,7 +236,7 @@ export function routeRight(method, url) {
 // The tools of the agents, by module. A tool not listed is the Director's
 // coordination (plans, tasks, anomalies, delegation): « pilotage ».
 const TOOL_MODULES = Object.freeze({
-  clients: ["clients", "fiche_client", "fiche_prospect", "transmettre_prospect", "preparer_message_whatsapp"],
+  clients: ["clients", "fiche_client", "fiche_prospect", "transmettre_prospect", "preparer_message_whatsapp", "preparer_email"],
   ventes: ["emails_recus", "analyse_commerciale", "bilan_commercial", "objectif_commercial", "qualifier_devis", "enregistrer_relance", "suivre_dossier", "preparer_document", "consulter_document", "chercher_document", "joindre_pdf", "chercher_catalogue"],
   atelier: ["avancer_commande", "carnet_atelier", "capacite_atelier", "fixer_capacite_atelier", "controle_qualite", "temps_atelier", "equipe_commande", "reserve_livraison", "publier_photo_suivi", "lien_suivi_client", "matiere_stock", "mouvement_stock", "registre_stock", "annuler_mouvement_stock", "dessiner_dxf", "preparer_gcode", "profil_atelier", "programme_pilote"],
   finance: ["bilan_caisse", "enregistrer_mouvement_caisse", "annuler_mouvement_caisse", "joindre_justificatif", "budgets", "fixer_budget", "prevision_tresorerie", "rentabilite", "export_comptable", "couts_ia"],
@@ -259,7 +259,7 @@ const READING_TOOLS = new Set([
 // a person's own records (filtered by ownership.js); the reports of the whole
 // company's sales, margins and figures are not theirs to read.
 const SCOPED_TOOLS = new Set([
-  "clients", "fiche_client", "fiche_prospect", "transmettre_prospect", "preparer_message_whatsapp",
+  "clients", "fiche_client", "fiche_prospect", "transmettre_prospect", "preparer_message_whatsapp", "preparer_email",
   "chercher_document", "consulter_document", "preparer_document", "enregistrer_relance", "chercher_catalogue", "joindre_pdf",
   "carnet_atelier"
 ]);

@@ -67,7 +67,7 @@ import { StockBookError, createMemoryStockBook, stockFacts } from "../agent/stoc
 import { supplierOrdersOverview } from "../agent/supplier-orders.js";
 import { delayRiskFacts, workingDaysUntil } from "../agent/delay-risks.js";
 import { performanceRecommendations, performanceReport } from "../agent/performance.js";
-import { AUTHORISABLE_KINDS, AUTONOMY_LEVELS, AutonomyError, RECIPIENT_SCOPES, createMemoryAutonomyBook } from "../agent/autonomy.js";
+import { AUTHORISABLE_KINDS, AUTONOMY_CHANNELS, AUTONOMY_LEVELS, AutonomyError, RECIPIENT_SCOPES, createMemoryAutonomyBook } from "../agent/autonomy.js";
 import { PRIVACY_REQUEST_KINDS, PrivacyBookError, createMemoryPrivacyBook, processingRegister } from "../agent/privacy-book.js";
 import { REPORT_FIRST_HOUR, REPORT_FORMS, REPORT_KINDS, REPORT_LAST_HOUR, REPORT_SECTIONS, ReportError, composeReport, createMemoryReportBook, reportDue, reportPeriod, reportRecipients } from "../agent/periodic-reports.js";
 import { activityModule, anomalyModule, composeDayBrief } from "../agent/day-brief.js";
@@ -95,6 +95,7 @@ import { MessageDraftError, createMemoryMessageDraftBook, createMessageDrafts } 
 import { LINE_STATUSES, WhatsAppLineError, createMemoryWhatsAppLineBook, createWhatsAppLines } from "../agent/whatsapp-lines.js";
 import { createMemoryValidationLaterBook, createValidationLater, postponeDate } from "../agent/validation-later.js";
 import { WHATSAPP_MESSAGE_TOOL, normalizeWhatsAppNumber, whatsAppLink } from "../agent/whatsapp.js";
+import { EMAIL_MESSAGE_TOOL } from "../agent/email-messages.js";
 import { FOLLOW_UP_CHANNELS, SALE_CHANNELS, SalesBookError, createMemoryFollowUpBook, dueReminders, isoDay, quotePipeline, salesReport } from "../agent/sales-book.js";
 import { createCatalogueLoader } from "../agent/catalogue.js";
 import { REPORT_AXES, commercialReport } from "../agent/commercial-report.js";
@@ -1353,6 +1354,8 @@ export function buildApi({
         agent: draft.agent,
         recipient: draft.recipient,
         phone: draft.phone,
+        channel: draft.channel ?? "whatsapp",
+        ...(draft.channel === "email" ? { email: draft.email ?? null, subject: draft.subject ?? null, documents: (draft.documents ?? []).map((entry) => `${entry.type} ${entry.number}`) } : {}),
         kind: draft.kind,
         origin: draft.origin,
         task: draft.task ?? null,
@@ -1386,7 +1389,11 @@ export function buildApi({
   };
   const validationLater = createValidationLater({ book: validationLaterBook ?? createMemoryValidationLaterBook(), clock });
   const draftRefused = async (draft) => {
-    if (!draft.phone) {
+    const isEmail = draft.channel === "email";
+    if (isEmail && !draft.email) {
+      return "Adresse e-mail à compléter : modifiez l'e-mail pour l'ajouter.";
+    }
+    if (!isEmail && !draft.phone) {
       return "Numéro WhatsApp à compléter : modifiez le message pour l'ajouter.";
     }
     if (SPECIALIST_IDS.includes(draft.agent)) {
@@ -1394,7 +1401,7 @@ export function buildApi({
         return `L'agent « ${draft.agent} » n'est plus dans l'équipe : ce message ne part pas. Refusez-le, ou demandez-le à nouveau.`;
       }
       const settings = typeof agentSettings.settings === "function" ? await agentSettings.settings(draft.agent) : null;
-      if ((settings?.forbiddenTools ?? []).includes(WHATSAPP_MESSAGE_TOOL.name)) {
+      if ((settings?.forbiddenTools ?? []).includes(isEmail ? EMAIL_MESSAGE_TOOL.name : WHATSAPP_MESSAGE_TOOL.name)) {
         return `L'agent « ${draft.agent} » n'a plus le droit de préparer des messages : ce message ne part pas.`;
       }
     }
@@ -1661,7 +1668,7 @@ export function buildApi({
       }
       const instruction = `${label} : ${document} n° ${candidate.number}, sans nouvelles depuis ${candidate.silent} jours (relance ${candidate.count + 1} sur ${rule.maxCount}).`;
       // Authorised in advance, it leaves alone from the level 2 only.
-      const alone = candidate.mode === "preautorise" && whatsApp.configured && (await autonomyLevel()) >= 2 && (await clientFollowUps.sentToday(candidate.kind)) < rule.dailyCap;
+      const alone = candidate.channel === "whatsapp" && candidate.mode === "preautorise" && whatsApp.configured && (await autonomyLevel()) >= 2 && (await clientFollowUps.sentToday(candidate.kind)) < rule.dailyCap;
       if (alone) {
         let line = null;
         let error = null;
@@ -1692,7 +1699,11 @@ export function buildApi({
         }
       }
       // To validate, as any message an agent prepares; a failed send too.
-      await messageDrafts.record([{ agent, recipient: candidate.sheet.name, phone: candidate.sheet.phone, kind: candidate.kind, message: candidate.text }], { origin: "regle", objective: instruction, by: "regle de relance" });
+      const byEmail = candidate.channel === "email";
+      const draftOf = byEmail
+        ? { agent, recipient: candidate.sheet.name, channel: "email", email: candidate.sheet.email, subject: `${document.charAt(0).toUpperCase()}${document.slice(1)} n° ${candidate.number}${COMPANY.name ? ` — ${COMPANY.name}` : ""}`, documents: [{ type: candidate.kind === "relance_devis" ? "quote" : "invoice", number: candidate.number }], kind: candidate.kind, message: candidate.text }
+        : { agent, recipient: candidate.sheet.name, phone: candidate.sheet.phone, kind: candidate.kind, message: candidate.text };
+      await messageDrafts.record([draftOf], { origin: "regle", objective: instruction, by: "regle de relance" });
       await clientFollowUps.mark(candidate, { how: "a_valider" });
       waiting.push({ kind: candidate.kind, recipient: candidate.sheet.name });
       done.push({ key: candidate.key, how: "a_valider" });
@@ -5522,6 +5533,9 @@ export function buildApi({
       if (refused) {
         return { ok: false, error: refused, code: "DRAFT_NOT_ALLOWED", statusCode: 409 };
       }
+      if (draft.channel === "email") {
+        return validateEmailDraft(draft, { by, actor, permission });
+      }
       const claimed = await messageDrafts.claim(number, { by });
       if (!whatsApp.configured) {
         const opened = await messageDrafts.settle(number, { status: "ouvert", by, via: "WhatsApp du téléphone", actor, permission });
@@ -5543,6 +5557,47 @@ export function buildApi({
       }
     };
 
+    // An e-mail an agent prepared: its documents read from the register before
+    // it is taken, sent from the company's address, recorded with the others.
+    const validateEmailDraft = async (draft, { by, actor = null, permission = "" }) => {
+      if (!mailer.configured) {
+        return { ok: false, error: `L'e-mail n'est pas configuré : renseignez ${emailSettings.missing.join(", ") || "SMTP_HOST"} dans .env.`, code: "EMAIL_NOT_CONFIGURED", statusCode: 503 };
+      }
+      const entries = (draft.documents ?? []).length > 0 ? await archive.entries() : [];
+      const attachments = [];
+      for (const wanted of draft.documents ?? []) {
+        const entry = entries.find((candidate) => candidate.type === wanted.type && String(candidate.number) === String(wanted.number));
+        const found = entry ? await archive.pdf(entry.stem) : null;
+        if (!found) {
+          return { ok: false, error: `Le document ${wanted.number} à joindre n'est pas dans le registre, ou son PDF manque : modifiez l'e-mail ou refusez-le.`, code: "EMAIL_DOCUMENT_NOT_FOUND", statusCode: 409 };
+        }
+        attachments.push({ name: `${found.entry.typeLabel} ${found.entry.number}.pdf`, content: found.bytes, contentType: "application/pdf", label: `${found.entry.typeLabel} n° ${found.entry.number}`, quote: found.entry.type === "quote" ? found.entry.number : null });
+      }
+      const claimed = await messageDrafts.claim(draft.number, { by });
+      const record = { to: claimed.email, recipient: claimed.recipient, subject: claimed.subject, text: claimed.message, documents: attachments.map((file) => file.label), kind: claimed.kind, by };
+      try {
+        const { messageId } = await mailer.send({ to: claimed.email, subject: claimed.subject, text: claimed.message, attachments });
+        const sent = await emails.record({ ...record, status: "envoye", messageId });
+        for (const quote of attachments.map((file) => file.quote).filter(Boolean)) {
+          await followUps.markSent(quote, { channel: "email", by }).catch((error) => app.log.error(error));
+          // A follow-up of the quote counts with it, as one sent on WhatsApp.
+          if (claimed.kind === "relance_devis") {
+            await followUps.record(quote, { channel: "email", note: `Relance envoyée par e-mail (n° ${claimed.number})`, by }).catch((error) => app.log.error(error));
+          }
+        }
+        const settled = await messageDrafts.settle(draft.number, { status: "envoye", by, via: "adresse e-mail de l'entreprise", actor, permission });
+        await teamFeed.log({ agent: claimed.agent, kind: "validation", text: `E-mail n° ${claimed.number} « ${claimed.subject} » pour ${claimed.recipient} validé et envoyé${sent.documents.length ? ` avec ${sent.documents.join(", ")}` : ""}.`, by });
+        return { ok: true, draft: settled };
+      } catch (error) {
+        await emails.record({ ...record, status: "echec", error: error.message }).catch(() => {});
+        await messageDrafts.settle(draft.number, { status: "echec", by, error: error.message, actor, permission });
+        if (error instanceof EmailError) {
+          return { ok: false, error: error.message, code: error.code, statusCode: error.code === "EMAIL_NOT_CONFIGURED" ? 503 : 502 };
+        }
+        throw error;
+      }
+    };
+
     app.get("/api/whatsapp/drafts", readRouteOptions(), async () => {
       const { waiting, settled, ...rest } = await messageDrafts.list();
       const sheets = await clients.list().catch(() => []);
@@ -5558,7 +5613,7 @@ export function buildApi({
           languageMismatch: Boolean(language && expected && language !== expected && language !== "autre")
         };
       };
-      return { ...rest, waiting: waiting.map(withLanguage), settled, configured: whatsApp.configured };
+      return { ...rest, waiting: waiting.map(withLanguage), settled, configured: whatsApp.configured, emailConfigured: mailer.configured };
     });
 
     app.put("/api/whatsapp/drafts/:number", writeRouteOptions(), async (request, reply) => {
@@ -5566,7 +5621,7 @@ export function buildApi({
       const action = request.body?.action;
       try {
         if (action === "modifier") {
-          return { draft: await messageDrafts.edit(request.params.number, { message: request.body?.message, phone: request.body?.phone }, { by }) };
+          return { draft: await messageDrafts.edit(request.params.number, { message: request.body?.message, phone: request.body?.phone, email: request.body?.email, subject: request.body?.subject }, { by }) };
         }
         if (action === "refuser") {
           const draft = await messageDrafts.refuse(request.params.number, { reason: request.body?.reason, by, actor: request.principal.userId ?? null });
@@ -5598,17 +5653,18 @@ export function buildApi({
     // journaled with the authorisation it used. One that failed once, or
     // whose sending was unsure, waits for a person.
     app.decorate("sweepAutonomy", async () => {
-      if (!whatsApp.configured || !workingHours(clock()) || await stoppedNow()) {
+      if ((!whatsApp.configured && !mailer.configured) || !workingHours(clock()) || await stoppedNow()) {
         return [];
       }
       const level = await autonomyLevel();
       if (level < 3) {
         return [];
       }
+      const reachable = (entry) => (entry.channel === "email" ? mailer.configured && Boolean(entry.email) : whatsApp.configured && Boolean(entry.phone));
       const team = await teamNumbers();
       const hour = localHour(clock());
       const left = [];
-      for (const draft of (await messageDrafts.list({ settled: 0 })).waiting.filter((entry) => entry.status === "a_valider" && !entry.unsure && !entry.lastError && entry.phone)) {
+      for (const draft of (await messageDrafts.list({ settled: 0 })).waiting.filter((entry) => entry.status === "a_valider" && !entry.unsure && !entry.lastError && reachable(entry))) {
         const { cover } = await autonomy.coverOf(draft, { level, hour, isTeam: (number) => team.has(number) });
         if (!cover) {
           continue;
@@ -5626,7 +5682,7 @@ export function buildApi({
     // direction only.
     const autonomyView = async () => {
       const state = await autonomyState();
-      return { ...state, levels: AUTONOMY_LEVELS, kinds: AUTHORISABLE_KINDS, recipients: RECIPIENT_SCOPES, agents: Object.fromEntries(SPECIALIST_IDS.map((id) => [id, SPECIALISTS[id].label])) };
+      return { ...state, levels: AUTONOMY_LEVELS, kinds: AUTHORISABLE_KINDS, channels: AUTONOMY_CHANNELS, recipients: RECIPIENT_SCOPES, agents: Object.fromEntries(SPECIALIST_IDS.map((id) => [id, SPECIALISTS[id].label])) };
     };
     const sendAutonomyError = (reply, error) => (error instanceof AutonomyError ? reply.code(error.code === "AUTONOMY_UNKNOWN" ? 404 : 400).send({ error: error.message, details: { code: error.code } }) : sendDomainError(reply, "Autonomie : l'enregistrement a échoué.", error));
     const directionDecides = async (request, reply) => {
@@ -5655,7 +5711,7 @@ export function buildApi({
       }
       try {
         const entry = await autonomy.authorise(request.body ?? {}, { by: request.principal.name ?? request.principal.userId ?? "direction", agents: SPECIALIST_IDS });
-        await auditSecurityEvent(repository, { type: "autonomy_authorised", actorUserId: request.principal.userId, resourceType: "autonomy", resourceId: String(entry.number), metadata: { agent: entry.agent, kinds: entry.kinds, recipients: entry.recipients, perDay: entry.perDay, until: entry.until, maxAmount: entry.maxAmount } });
+        await auditSecurityEvent(repository, { type: "autonomy_authorised", actorUserId: request.principal.userId, resourceType: "autonomy", resourceId: String(entry.number), metadata: { agent: entry.agent, channels: entry.channels, kinds: entry.kinds, recipients: entry.recipients, perDay: entry.perDay, until: entry.until, maxAmount: entry.maxAmount } });
         return reply.code(201).send(await autonomyView());
       } catch (error) {
         return sendAutonomyError(reply, error);

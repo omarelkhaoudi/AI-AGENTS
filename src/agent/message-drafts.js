@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { DATA_DIR, createFileJsonBook, createMemoryJsonBook } from "./json-book.js";
 import { MESSAGE_KINDS, normalizeWhatsAppNumber } from "./whatsapp.js";
+import { emailDocuments, normalizeEmailAddress } from "./email-messages.js";
 
 // The messages the agents prepare, kept until a person decides (cahier des
 // charges WhatsApp, section 7, « Centre de validation »): each one shows its
@@ -18,6 +19,9 @@ export const DEFAULT_MESSAGE_DRAFTS_PATH = join(DATA_DIR, "messages-a-valider.js
 const MAX_DRAFTS = 400;
 const KEEP_SETTLED_DAYS = 90;
 const MAX_TEXT = 4000;
+// An e-mail says more than a WhatsApp message.
+const MAX_EMAIL_TEXT = 20_000;
+const MAX_SUBJECT = 200;
 const MAX_POSTPONE_DAYS = 60;
 
 export const DRAFT_STATUS_LABELS = Object.freeze({
@@ -26,6 +30,7 @@ export const DRAFT_STATUS_LABELS = Object.freeze({
   envoi_en_cours: "Envoi en cours",
   envoye: "Envoyé",
   ouvert: "Ouvert dans WhatsApp",
+  ouvert_email: "Ouvert dans la messagerie",
   refuse: "Refusé"
 });
 
@@ -115,12 +120,21 @@ export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clo
         for (const draft of list) {
           const kind = MESSAGE_KINDS.includes(draft.kind) ? draft.kind : "autre";
           const recipient = String(draft.recipient).trim().slice(0, 120);
+          // WhatsApp unless the agent wrote an e-mail (email-messages.js).
+          const channel = draft.channel === "email" ? "email" : "whatsapp";
+          const email = channel === "email" ? {
+            email: normalizeEmailAddress(draft.email),
+            subject: String(draft.subject ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_SUBJECT),
+            documents: emailDocuments(draft.documents)
+          } : {};
           const fields = {
             agent: String(draft.agent ?? "director"),
             recipient,
-            phone: normalizeWhatsAppNumber(draft.phone),
+            channel,
+            phone: channel === "email" ? null : normalizeWhatsAppNumber(draft.phone),
+            ...email,
             kind,
-            message: String(draft.message).trim().slice(0, MAX_TEXT),
+            message: String(draft.message).trim().slice(0, channel === "email" ? MAX_EMAIL_TEXT : MAX_TEXT),
             objective: String(objective ?? "").trim().slice(0, 400),
             priority: draft.priority === "haute" ? "haute" : PRIORITY_OF_KIND[kind] ?? "normale",
             origin,
@@ -128,7 +142,7 @@ export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clo
             // The task this message gives (improvement-book.js), if any.
             task: Number.isInteger(Number(draft.task)) && Number(draft.task) > 0 ? Number(draft.task) : null
           };
-          const same = state.drafts.find((entry) => WAITING.has(entry.status) && entry.recipient.toLowerCase() === recipient.toLowerCase() && entry.kind === kind && (entry.task ?? null) === fields.task);
+          const same = state.drafts.find((entry) => WAITING.has(entry.status) && entry.recipient.toLowerCase() === recipient.toLowerCase() && entry.kind === kind && (entry.channel ?? "whatsapp") === channel && (entry.task ?? null) === fields.task);
           if (same) {
             Object.assign(same, fields, { status: "a_valider", until: null });
             trace(same, "remplace", by);
@@ -166,21 +180,40 @@ export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clo
 
     // « Modifier »: the text or the number, kept with who changed what. The
     // message waits again, to be sent with the rights checked once more.
-    async edit(number, { message, phone } = {}, { by = "direction" } = {}) {
+    async edit(number, { message, phone, email, subject } = {}, { by = "direction" } = {}) {
       return book.change((state) => {
         const draft = find(state, number);
         waiting(draft);
         const changes = [];
+        const isEmail = draft.channel === "email";
         if (typeof message === "string" && message.trim() !== "" && message.trim() !== draft.message) {
           const text = message.trim();
-          if (text.length > MAX_TEXT) {
-            throw new MessageDraftError(`Le message tient en ${MAX_TEXT} caractères.`, "DRAFT_TOO_LONG");
+          const max = isEmail ? MAX_EMAIL_TEXT : MAX_TEXT;
+          if (text.length > max) {
+            throw new MessageDraftError(`Le message tient en ${max} caractères.`, "DRAFT_TOO_LONG");
           }
           changes.push("texte");
           draft.original ??= draft.message;
           draft.message = text;
         }
-        if (typeof phone === "string" && phone.trim() !== "") {
+        if (isEmail && typeof email === "string" && email.trim() !== "") {
+          const address = normalizeEmailAddress(email);
+          if (!address) {
+            throw new MessageDraftError("Cette adresse e-mail ne se lit pas : nom@domaine.ma.", "DRAFT_EMAIL_INVALID");
+          }
+          if (address !== draft.email) {
+            changes.push("adresse");
+            draft.email = address;
+          }
+        }
+        if (isEmail && typeof subject === "string" && subject.trim() !== "") {
+          const text = subject.replace(/\s+/g, " ").trim().slice(0, MAX_SUBJECT);
+          if (text !== draft.subject) {
+            changes.push("objet");
+            draft.subject = text;
+          }
+        }
+        if (!isEmail && typeof phone === "string" && phone.trim() !== "") {
           const normalized = normalizeWhatsAppNumber(phone);
           if (!normalized) {
             throw new MessageDraftError("Ce numéro WhatsApp ne se lit pas : 06 12 34 56 78 ou +212 6 12 34 56 78.", "DRAFT_PHONE_INVALID");
@@ -289,12 +322,12 @@ export function createMessageDrafts({ book = createMemoryMessageDraftBook(), clo
         if (line?.metaId) {
           draft.messageId = line.metaId;
         }
-        draft.status = status === "ouvert" ? "ouvert" : "envoye";
+        draft.status = ["ouvert", "ouvert_email"].includes(status) ? status : "envoye";
         draft.settledAt = clock().toISOString();
         draft.settledBy = by;
         draft.via = via;
         delete draft.lastError;
-        trace(draft, draft.status === "ouvert" ? "ouvert" : "envoye", by, via);
+        trace(draft, draft.status === "envoye" ? "envoye" : "ouvert", by, via);
         return shown(draft);
       });
       await journal(settled, { event: status === "echec" ? "echec" : settled.status, permission, error, line, actor, by });

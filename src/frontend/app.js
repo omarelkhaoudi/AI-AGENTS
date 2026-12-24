@@ -6501,6 +6501,7 @@ function showAutonomy() {
 
 function autonomyAuthorisationLine(entry, canChange) {
   const kinds = entry.kinds.map((kind) => autonomyState.kinds[kind] ?? kind).join(", ");
+  const channels = (entry.channels ?? ["whatsapp"]).map((channel) => autonomyState.channels?.[channel] ?? channel).join(" et ");
   const whom = `${(autonomyState.recipients[entry.recipients] ?? entry.recipients).toLowerCase()}${entry.numbers.length ? ` (${entry.numbers.join(", ")})` : ""}`;
   const until = entry.until.split("-").reverse().join("/");
   const state = entry.revokedAt ? "révoquée" : entry.active ? "active" : "expirée";
@@ -6508,7 +6509,7 @@ function autonomyAuthorisationLine(entry, canChange) {
     <li class="autonomy-auth${entry.active ? "" : " is-ended"}">
       <div class="min-w-0 flex-1">
         <strong>N° ${entry.number} · ${escapeHtml(autonomyState.agents[entry.agent] ?? entry.agent)}</strong> <span class="tag">${state}</span>
-        <p>${escapeHtml(kinds)} — ${escapeHtml(whom)} ; ${entry.perDay} par jour, de ${entry.fromHour} h à ${entry.toHour} h, jusqu'au ${until} ; ${entry.maxAmount > 0 ? `${entry.maxAmount} DH au plus` : "aucun montant"}.</p>
+        <p>${escapeHtml(channels)} · ${escapeHtml(kinds)} — ${escapeHtml(whom)} ; ${entry.perDay} par jour, de ${entry.fromHour} h à ${entry.toHour} h, jusqu'au ${until} ; ${entry.maxAmount > 0 ? `${entry.maxAmount} DH au plus` : "aucun montant"}.</p>
       </div>
       ${canChange && entry.active ? `<button type="button" class="danger" data-autonomy-revoke="${entry.number}">Révoquer</button>` : ""}
     </li>
@@ -6531,6 +6532,9 @@ function autonomyForm() {
         <div class="field"><label for="autonomy-until">Jusqu'au (90 jours au plus)</label><input id="autonomy-until" name="until" type="date" value="${limit}" required></div>
         <div class="field"><label for="autonomy-amount">Montant au plus (DH, 0 : aucun)</label><input id="autonomy-amount" name="maxAmount" type="number" min="0" step="1" value="0"></div>
       </div>
+      <fieldset class="autonomy-kinds"><legend>Canaux</legend>
+        ${Object.entries(autonomyState.channels ?? { whatsapp: "WhatsApp" }).map(([id, label]) => `<label><input type="checkbox" name="channels" value="${escapeHtml(id)}"${id === "whatsapp" ? " checked" : ""}> ${escapeHtml(label)}</label>`).join("")}
+      </fieldset>
       <fieldset class="autonomy-kinds"><legend>Types de message</legend>
         ${Object.entries(autonomyState.kinds).map(([id, label]) => `<label><input type="checkbox" name="kinds" value="${escapeHtml(id)}"> ${escapeHtml(label)}</label>`).join("")}
       </fieldset>
@@ -6617,8 +6621,9 @@ agentRoster?.addEventListener?.("submit", (event) => {
   }
   event.preventDefault();
   const data = new FormData(form);
-  const body = Object.fromEntries([...data.entries()].filter(([key]) => key !== "kinds"));
+  const body = Object.fromEntries([...data.entries()].filter(([key]) => !["kinds", "channels"].includes(key)));
   body.kinds = data.getAll("kinds");
+  body.channels = data.getAll("channels");
   body.perDay = Number(body.perDay);
   body.fromHour = Number(body.fromHour);
   body.toHour = Number(body.toHour);
@@ -8552,6 +8557,9 @@ const MESSAGE_KIND_LABELS = Object.freeze({
 // written in the card; otherwise the button opens WhatsApp with the number and
 // the text filled in, and the person presses Send there. Both stay editable.
 function messageCard(draft) {
+  if (draft.channel === "email") {
+    return emailDraftCard(draft);
+  }
   const viaApi = whatsAppView.configured;
   return `
     <article class="msg-card" data-recipient="${escapeHtml(draft.recipient)}" data-kind="${escapeHtml(draft.kind)}"${draft.number ? ` data-draft-number="${draft.number}"` : ""}>
@@ -8584,6 +8592,27 @@ function messageCard(draft) {
           : `<button type="button" class="whatsapp-button" data-whatsapp>${icon("send")}Envoyer via WhatsApp</button>
              <span class="muted">S'ouvre dans WhatsApp : vous relisez, puis vous appuyez sur Envoyer.</span>`}
       </div>
+    </article>
+  `;
+}
+
+// An e-mail an agent prepared: it waits in « Validations », where it is read,
+// changed and sent with its PDFs; here, what it will say and to whom.
+function emailDraftCard(draft) {
+  const documents = (draft.documents ?? []).map((entry) => `${DOCUMENT_LABELS[entry.type] ?? entry.type} n° ${entry.number}`);
+  return `
+    <article class="msg-card" data-recipient="${escapeHtml(draft.recipient)}" data-kind="${escapeHtml(draft.kind)}"${draft.number ? ` data-draft-number="${draft.number}"` : ""}>
+      <header>
+        ${avatar(draft.agent)}
+        <div>
+          <strong>${escapeHtml(draft.recipient)}</strong>
+          <span>E-mail · ${escapeHtml(MESSAGE_KIND_LABELS[draft.kind] ?? "Message")} · préparé par ${escapeHtml(formatAgent(draft.agent))}${draft.number ? ` · n° ${draft.number} dans Validations` : ""}</span>
+        </div>
+        <span class="tag ${draft.email ? "ok" : "warning"} msg-status">${draft.email ? "À valider" : "Adresse à compléter"}</span>
+      </header>
+      <p class="muted text-[13px]">${escapeHtml(draft.email ?? "adresse à compléter")} · Objet : ${escapeHtml(draft.subject ?? "")}${documents.length ? ` · PDF joints : ${escapeHtml(documents.join(", "))}` : ""}</p>
+      <blockquote class="draft-text">${escapeHtml(draft.message)}</blockquote>
+      <p class="muted text-[13px]">Il attend dans « Validations » : relisez-le, modifiez-le si besoin, puis validez-le là pour qu'il parte.</p>
     </article>
   `;
 }
@@ -9135,8 +9164,8 @@ const draftCenter = document.querySelector("#draft-center");
 const draftList = document.querySelector("#draft-list");
 const draftGroup = document.querySelector("#draft-group");
 const draftDone = document.querySelector("#draft-done");
-const draftView = { waiting: [], settled: [], configured: false, loaded: false, selected: new Set(), editing: null, later: null };
-const DRAFT_DONE_LABELS = Object.freeze({ envoye: "envoyé", ouvert: "ouvert dans WhatsApp", refuse: "refusé", envoi_en_cours: "envoi en cours" });
+const draftView = { waiting: [], settled: [], configured: false, emailConfigured: false, loaded: false, selected: new Set(), editing: null, later: null };
+const DRAFT_DONE_LABELS = Object.freeze({ envoye: "envoyé", ouvert: "ouvert dans WhatsApp", ouvert_email: "ouvert dans la messagerie", refuse: "refusé", envoi_en_cours: "envoi en cours" });
 
 async function refreshDrafts() {
   try {
@@ -9145,7 +9174,7 @@ async function refreshDrafts() {
       return;
     }
     const payload = await response.json();
-    Object.assign(draftView, { waiting: payload.waiting ?? [], settled: payload.settled ?? [], configured: payload.configured === true, loaded: true });
+    Object.assign(draftView, { waiting: payload.waiting ?? [], settled: payload.settled ?? [], configured: payload.configured === true, emailConfigured: payload.emailConfigured === true, loaded: true });
     const open = new Set(draftView.waiting.map((draft) => draft.number));
     draftView.selected = new Set([...draftView.selected].filter((number) => open.has(number)));
   } catch {
@@ -9179,10 +9208,23 @@ function spacedPhone(digits) {
   return moroccan ? `+212 ${moroccan.slice(1).join(" ")}` : `+${digits}`;
 }
 
+// Where a message goes: a WhatsApp number, or an e-mail address.
+function draftReachable(draft) {
+  return draft.channel === "email" ? Boolean(draft.email) && draftView.emailConfigured : Boolean(draft.phone) && draftView.configured;
+}
+
 function draftCard(draft) {
   const later = draft.status === "reporte";
-  const phone = draft.phone ? spacedPhone(draft.phone) : "numéro à compléter";
-  const consequence = !draft.phone
+  const isEmail = draft.channel === "email";
+  const phone = isEmail ? draft.email || "adresse à compléter" : draft.phone ? spacedPhone(draft.phone) : "numéro à compléter";
+  const documents = (draft.documents ?? []).map((entry) => `${DOCUMENT_LABELS[entry.type] ?? entry.type} n° ${entry.number} (PDF)`);
+  const consequence = isEmail
+    ? !draft.email
+      ? "Rien ne peut partir sans adresse : modifiez l'e-mail pour l'ajouter."
+      : draftView.emailConfigured
+        ? `Part par e-mail vers ${draft.email}, depuis l'adresse de l'entreprise${documents.length ? `, avec ${documents.length} PDF joint${documents.length > 1 ? "s" : ""}` : ""}.`
+        : "L'e-mail de l'entreprise n'est pas configuré : il ne peut pas partir d'ici."
+    : !draft.phone
     ? "Rien ne peut partir sans numéro : modifiez le message pour l'ajouter."
     : draftView.configured
       ? `Part sur WhatsApp vers ${phone}, depuis le numéro de l'entreprise. Si la personne n'a pas écrit depuis 24 h, elle est d'abord invitée à répondre, et le message part à sa réponse.`
@@ -9191,9 +9233,9 @@ function draftCard(draft) {
   return `
     <article class="approval-card draft-card${draft.priority === "haute" ? " is-high" : ""}${later ? " is-later" : ""}" data-draft="${draft.number}">
       <header>
-        <label class="draft-pick" title="Choisir pour une validation groupée"><input type="checkbox" data-draft-pick="${draft.number}" ${draftView.selected.has(draft.number) ? "checked" : ""} ${later || !draft.phone || !draftView.configured ? "disabled" : ""}><span class="visually-hidden">Choisir le message n° ${draft.number}</span></label>
+        <label class="draft-pick" title="Choisir pour une validation groupée"><input type="checkbox" data-draft-pick="${draft.number}" ${draftView.selected.has(draft.number) ? "checked" : ""} ${later || !draftReachable(draft) ? "disabled" : ""}><span class="visually-hidden">Choisir le message n° ${draft.number}</span></label>
         <div class="min-w-0 flex-1">
-          <h3>${escapeHtml(draft.recipient)} <small class="muted">n° ${draft.number}</small></h3>
+          <h3>${escapeHtml(draft.recipient)} <small class="muted">n° ${draft.number}</small>${isEmail ? ' <span class="tag">E-mail</span>' : ""}</h3>
           <p>${escapeHtml(MESSAGE_KIND_LABELS[draft.kind] ?? "Message")} · ${draft.origin === "whatsapp" ? "demandé sur WhatsApp" : draft.origin === "regle" ? "préparé par une règle de relance" : "demandé dans le cockpit"} · ${escapeHtml(formatStamp(draft.createdAt))}</p>
         </div>
         <span class="tag ${draft.priority === "haute" ? "danger" : "warning"}">Priorité ${draft.priority === "haute" ? "haute" : "normale"}</span>
@@ -9202,13 +9244,17 @@ function draftCard(draft) {
       <dl class="draft-facts">
         <div><dt>Objectif</dt><dd>${escapeHtml(draft.objective || MESSAGE_KIND_LABELS[draft.kind] || "Message")}</dd></div>
         <div><dt>Destinataire</dt><dd>${escapeHtml(draft.recipient)} · ${escapeHtml(phone)}</dd></div>
-        <div><dt>Pièces jointes</dt><dd>Aucune</dd></div>
+        ${isEmail ? `<div><dt>Objet</dt><dd>${escapeHtml(draft.subject || "")}</dd></div>` : ""}
+        <div><dt>Pièces jointes</dt><dd>${documents.length ? escapeHtml(documents.join(", ")) : "Aucune"}</dd></div>
         ${draft.language || draft.clientLanguage ? `<div><dt>Langue</dt><dd>${escapeHtml(draft.language?.label ?? "non reconnue")}${draft.clientLanguage ? ` · le client : ${escapeHtml(draft.clientLanguage.label)}` : ""}</dd></div>` : ""}
         <div><dt>Ce qui se passera</dt><dd>${escapeHtml(consequence)}</dd></div>
       </dl>
       ${editing ? `
         <form class="draft-edit" data-draft-edit="${draft.number}">
-          <label>Numéro WhatsApp<input name="phone" value="${escapeHtml(draft.phone ? `+${draft.phone}` : "")}" placeholder="06 12 34 56 78"></label>
+          ${isEmail
+            ? `<label>Adresse e-mail<input name="email" type="email" value="${escapeHtml(draft.email ?? "")}" placeholder="nom@domaine.ma"></label>
+          <label>Objet<input name="subject" value="${escapeHtml(draft.subject ?? "")}" maxlength="200"></label>`
+            : `<label>Numéro WhatsApp<input name="phone" value="${escapeHtml(draft.phone ? `+${draft.phone}` : "")}" placeholder="06 12 34 56 78"></label>`}
           <label>Message exact<textarea name="message" rows="${Math.min(10, Math.max(3, draft.message.split("\n").length + 1))}">${escapeHtml(draft.message)}</textarea></label>
           <div class="flex flex-wrap gap-2"><button type="submit">Enregistrer</button><button type="button" class="secondary" data-draft-cancel>Annuler</button></div>
         </form>` : `
@@ -9218,7 +9264,7 @@ function draftCard(draft) {
       ${draft.lastError ? `<p class="draft-error">${draft.unsure ? "Dernier essai incertain, le message est peut-être parti" : "Dernier essai non parti"} : ${escapeHtml(draft.lastError)}</p>` : ""}
       ${editing ? "" : `
         <div class="approval-actions">
-          <button type="button" data-draft-send="${draft.number}" ${draft.phone ? "" : "disabled"}>${icon("check")}Valider${later ? " maintenant" : ""}</button>
+          <button type="button" data-draft-send="${draft.number}" ${(isEmail ? draft.email : draft.phone) ? "" : "disabled"}>${icon("check")}Valider${later ? " maintenant" : ""}</button>
           <button type="button" class="secondary" data-draft-modify="${draft.number}">${icon("file-pen")}Modifier</button>
           <button type="button" class="secondary" data-draft-later="${draft.number}" aria-expanded="${draftView.later === draft.number}">${icon("clock")}Reporter</button>
           <button type="button" class="danger" data-draft-refuse="${draft.number}">${icon("x")}Refuser</button>
@@ -9246,7 +9292,7 @@ async function sendDraft(number, button) {
     if (result.link) {
       globalThis.open?.(result.link, "_blank", "noopener");
     }
-    showToast(result.link ? "Validé : WhatsApp s'ouvre avec le message, appuyez sur Envoyer." : result.waiting ? "Validé : la personne est invitée à répondre, et le message part à sa réponse." : "Validé et envoyé.");
+    showToast(result.draft?.channel === "email" ? "Validé : l'e-mail est parti." : result.link ? "Validé : WhatsApp s'ouvre avec le message, appuyez sur Envoyer." : result.waiting ? "Validé : la personne est invitée à répondre, et le message part à sa réponse." : "Validé et envoyé.");
   } catch (error) {
     showToast(error.message, "warn");
   }
@@ -9259,7 +9305,7 @@ async function sendDraftGroup(button) {
   if (chosen.length === 0) {
     return;
   }
-  const list = chosen.map((draft) => `• n° ${draft.number}, ${draft.recipient} (+${draft.phone}) :\n« ${draft.message.length > 220 ? `${draft.message.slice(0, 217)}…` : draft.message} »`).join("\n\n");
+  const list = chosen.map((draft) => `• n° ${draft.number}, ${draft.recipient} (${draft.channel === "email" ? draft.email : `+${draft.phone}`}) :\n« ${draft.message.length > 220 ? `${draft.message.slice(0, 217)}…` : draft.message} »`).join("\n\n");
   if (!globalThis.confirm?.(`Envoyer ces ${chosen.length} messages depuis le numéro de l'entreprise ?\n\n${list}`)) {
     return;
   }
@@ -9345,7 +9391,7 @@ draftCenter?.addEventListener?.("submit", (event) => {
   }
   event.preventDefault();
   const fields = new FormData(form);
-  changeDraft(Number(form.dataset.draftEdit), { action: "modifier", message: String(fields.get("message") ?? ""), phone: String(fields.get("phone") ?? "") }, "Message modifié : relisez-le, puis validez.");
+  changeDraft(Number(form.dataset.draftEdit), { action: "modifier", message: String(fields.get("message") ?? ""), phone: String(fields.get("phone") ?? ""), email: String(fields.get("email") ?? ""), subject: String(fields.get("subject") ?? "") }, "Message modifié : relisez-le, puis validez.");
 });
 
 function renderApprovals() {

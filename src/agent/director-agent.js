@@ -10,6 +10,7 @@ import { createCatalogueLoader, searchCatalogue } from "./catalogue.js";
 import { LOCKED_TOOLS, READ_ONLY_TOOLS, READ_TOOL_LABELS, REGISTER_REPLACES, SPECIALISTS, SPECIALIST_IDS, runSpecialist, specialistToolset } from "./agent-team.js";
 import { teamNote, tradeNote } from "./team-templates.js";
 import { draftWhatsAppMessage } from "./whatsapp.js";
+import { draftEmailMessage } from "./email-messages.js";
 import { STEP_LABELS, createMemoryPlanStore } from "./plan-store.js";
 import { createMemoryConversationStore } from "./conversation-store.js";
 import { DesignOfficeError, createDesignOffice, createMemoryDesignProfileBook, defaultPython, runEngine } from "./design-office.js";
@@ -3091,14 +3092,16 @@ async function runCoherence({ checkCoherence, outcome }) {
 }
 
 function recordMessage(args, agent, outcome) {
-  const result = draftWhatsAppMessage(args, { agent });
+  const email = args?.canal === "email";
+  const result = email ? draftEmailMessage(args, { agent }) : draftWhatsAppMessage(args, { agent });
   if (!result.ok) {
     return result;
   }
   // One message per recipient and purpose: when the Director rewrites what an
   // agent drafted, the newer text replaces the older one instead of doubling it.
-  const key = `${result.draft.recipient.toLowerCase()}|${result.draft.kind}`;
-  const existing = outcome.messages.findIndex((draft) => `${draft.recipient.toLowerCase()}|${draft.kind}` === key);
+  const keyOf = (draft) => `${draft.recipient.toLowerCase()}|${draft.kind}|${draft.channel ?? "whatsapp"}`;
+  const key = keyOf(result.draft);
+  const existing = outcome.messages.findIndex((draft) => keyOf(draft) === key);
   if (existing >= 0) {
     outcome.messages.splice(existing, 1, result.draft);
   } else {
@@ -3107,7 +3110,7 @@ function recordMessage(args, agent, outcome) {
   return {
     ok: true,
     destinataire: result.draft.recipient,
-    numero_connu: result.draft.phone !== null,
+    ...(email ? { canal: "e-mail", adresse_connue: result.draft.email !== null, documents_joints: result.draft.documents.length } : { numero_connu: result.draft.phone !== null }),
     // Checked against the client's sheet (« LUI ÉCRIRE EN … ») in the
     // validation centre.
     langue_du_message: LANGUAGES[detectLanguage(result.draft.message)] ?? "non reconnue",

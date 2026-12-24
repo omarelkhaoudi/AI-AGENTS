@@ -131,7 +131,7 @@ export function followUpCandidates({ state = EMPTY, pipeline = [], receivables =
     const status = !rule.active ? "regle_inactive"
       : done.count >= rule.maxCount ? "plafond"
         : silent === null || silent < wait ? "plus_tard"
-          : !sheet?.phone ? "sans_numero"
+          : !sheet?.phone && !sheet?.email ? "sans_numero"
             : "a_relancer";
     return Object.freeze({
       ...candidate,
@@ -141,7 +141,9 @@ export function followUpCandidates({ state = EMPTY, pipeline = [], receivables =
       wrote,
       nextOn: last ? addDays(last, wait) : null,
       status,
-      sheet: sheet ? Object.freeze({ reference: `C-${String(sheet.number).padStart(3, "0")}`, name: sheet.name, phone: sheet.phone || null }) : null,
+      sheet: sheet ? Object.freeze({ reference: `C-${String(sheet.number).padStart(3, "0")}`, name: sheet.name, phone: sheet.phone || null, email: sheet.email || null }) : null,
+      // WhatsApp when the sheet has a number; else by e-mail, when it has an address.
+      channel: sheet?.phone ? "whatsapp" : sheet?.email ? "email" : null,
       text: followUpText(rule, { ...candidate.facts, client: sheet?.name ?? candidate.client, entreprise: company }),
       mode: preauthorised(rule, today) ? "preautorise" : "valider"
     });

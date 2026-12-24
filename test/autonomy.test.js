@@ -46,7 +46,7 @@ test("an authorisation names its service, its kinds, its recipients, a number a 
   await assert.rejects(authorise({ maxAmount: -5 }), { code: "AUTONOMY_AMOUNT_INVALID" });
   const entry = await authorise({ recipients: "numeros", numbers: "0661000007; 0661000008", until: "15/01/2027" });
   assert.deepEqual([entry.number, entry.numbers, entry.until], [1, [ALAMI, "212661000008"], "2027-01-15"]);
-  assert.match((await book.state()).journal[0].text, /^Autorisation n° 1 : commercial, Relance d'un devis, des numéros choisis \(212661000007, 212661000008\), 1 par jour, de 9 h à 18 h, jusqu'au 15\/01\/2027, sans montant\.$/);
+  assert.match((await book.state()).journal[0].text, /^Autorisation n° 1 : commercial, WhatsApp, Relance d'un devis, des numéros choisis \(212661000007, 212661000008\), 1 par jour, de 9 h à 18 h, jusqu'au 15\/01\/2027, sans montant\.$/);
 });
 
 test("level 3 lets a message leave only within an authorisation; a contract, an amount above it, the hours, the day's number or a revocation hold it", async () => {
@@ -169,4 +169,17 @@ test("a follow-up authorised in advance leaves alone at level 2, as before, and 
   await inject({ method: "PUT", url: "/api/autonomy", payload: { level: 1 } });
   assert.deepEqual(await app.sweepClientFollowUps(), [{ key: "relance_devis:172", how: "a_valider" }]);
   assert.equal(sent.length, 0, "level 1: a person validates");
+});
+
+test("an authorisation names its channels: one given before e-mail covers WhatsApp only, and chosen numbers need WhatsApp", async () => {
+  const book = createMemoryAutonomyBook({ clock: () => TODAY });
+  await assert.rejects(book.authorise({ ...AUTH, channels: [] }, { agents: AGENTS }), { code: "AUTONOMY_CHANNELS_EMPTY" });
+  await assert.rejects(book.authorise({ ...AUTH, channels: ["email"], recipients: "numeros", numbers: "0661000007" }, { agents: AGENTS }), { code: "AUTONOMY_NUMBERS_CHANNEL" });
+  await book.authorise(AUTH, { agents: AGENTS });
+  const email = draft({ channel: "email", phone: null, email: "alami@example.com" });
+  assert.equal((await book.coverOf(email, { level: 3, hour: 11 })).cover, null, "WhatsApp only by default");
+  assert.deepEqual((await book.state()).authorisations[0].channels, ["whatsapp"]);
+  await book.authorise({ ...AUTH, channels: ["whatsapp", "email"] }, { agents: AGENTS });
+  assert.equal((await book.coverOf(email, { level: 3, hour: 11 })).cover.number, 2);
+  assert.match((await book.state()).journal[0].text, /^Autorisation n° 2 : commercial, WhatsApp et E-mail, /);
 });

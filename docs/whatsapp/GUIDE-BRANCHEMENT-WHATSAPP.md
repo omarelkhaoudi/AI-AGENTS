@@ -11,9 +11,11 @@ Les clés ne s'écrivent que dans le `.env` de l'entreprise sur le serveur, avec
 3. **Le numéro** : un numéro dédié, ou le numéro actuel en **coexistence** avec l'application WhatsApp Business (six mois d'historique récupérés). C'est une décision de la direction. Commencer par le **numéro de test** que Meta fournit.
 4. **Le jeton** : créer un **utilisateur système** dans le Business Manager, lui donner l'application et le compte WhatsApp, puis générer un **jeton permanent** avec les permissions `whatsapp_business_messaging` et `whatsapp_business_management`.
 5. Relever :
-   - l'**identifiant du numéro** (« Phone number ID », WhatsApp → Configuration de l'API) ;
+   - l'**identifiant du numéro** (« Phone number ID », WhatsApp → Étape 1. Faites un essai) ;
+   - l'**identifiant du compte WhatsApp Business** (« ID du compte de messagerie », sur la même page) ;
    - la **clé secrète de l'application** (Paramètres de l'application → Général).
-6. **Les modèles de message**, à soumettre dès maintenant (Gestionnaire WhatsApp → Modèles de message) :
+6. **Pour un essai seulement** : « Générer un token », sur la page de l'étape 1, donne un jeton **temporaire**. Il suffit pour essayer, mais il expire vite : Le Gérant ne répond alors plus sur WhatsApp. Le remplacer par le jeton permanent avant le pilote. Avec le numéro de test, ajouter aussi dans **Destinataire** chaque téléphone qui doit recevoir des messages (cinq au plus).
+7. **Les modèles de message**, à soumettre dès maintenant (Gestionnaire WhatsApp → Modèles de message) :
    - Catégorie **Utilitaire**, langue **Français**, par exemple `<entreprise>_message_en_attente` : « Bonjour {{1}}, <Entreprise> a un message pour vous concernant {{2}}. Répondez à ce message pour le recevoir. » (exemples demandés par Meta : « Mme Alami », « votre devis »).
    - Un modèle de rappel de tâche, sur le même principe, avant le pilote.
 
@@ -26,12 +28,14 @@ sh scripts/set-secret.sh --file=deploy/tenants/<slug>/.env WHATSAPP_ACCESS_TOKEN
 sh scripts/set-secret.sh --file=deploy/tenants/<slug>/.env WHATSAPP_APP_SECRET
 sh scripts/set-secret.sh --file=deploy/tenants/<slug>/.env WHATSAPP_VERIFY_TOKEN
 sh scripts/set-secret.sh --visible --file=deploy/tenants/<slug>/.env WHATSAPP_PHONE_NUMBER_ID
+sh scripts/set-secret.sh --visible --file=deploy/tenants/<slug>/.env WHATSAPP_BUSINESS_ACCOUNT_ID
 sh scripts/set-secret.sh --visible --file=deploy/tenants/<slug>/.env WHATSAPP_OWNER_NUMBERS
 ```
 
 Chaque commande demande la valeur sans l'afficher (sauf avec `--visible`).
 
 - `WHATSAPP_VERIFY_TOKEN` : une longue chaîne choisie au hasard. Elle sera retapée chez Meta à l'étape 3.
+- `WHATSAPP_BUSINESS_ACCOUNT_ID` : Le Gérant s'en sert pour relier seul le compte à l'application, à chaque démarrage. Sans cette liaison, Meta n'envoie aucun message, et ne le dit nulle part.
 - `WHATSAPP_OWNER_NUMBERS` : les numéros de la direction, chacun relié à l'identifiant de son compte du cockpit, par exemple `0661000001=sara, 0661000002=karim`. Un numéro relié à un compte peut valider avec le code de son application ; un numéro sans compte parle au Gérant, mais ne valide rien.
 - Une fois le modèle approuvé par Meta : `WHATSAPP_TEMPLATE_NAME` (son nom), et `WHATSAPP_TEMPLATE_LANGUAGE` (`fr` par défaut), tous deux avec `--visible`.
 - `WHATSAPP_API_VERSION` : `v27.0` par défaut ; à ne changer que si Meta retire cette version. Une valeur plus ancienne laissée dans le `.env` l'emporte : la retirer (Meta retire `v21.0` le 21 janvier 2027).
@@ -47,11 +51,13 @@ Les quatre premières clés sont indispensables. Il en manque une : le webhook r
 
 ## 3. Le webhook, chez Meta
 
-Dans l'application Meta → WhatsApp → **Configuration** :
+Dans l'application Meta → WhatsApp → **Étape 2. Configuration de la production** → **Configurer des webhooks** :
 
 - URL de rappel (*Callback URL*) : `https://<slug>.legerant.ma/webhooks/whatsapp`. La vue WhatsApp du cockpit l'affiche aussi.
 - Jeton de vérification : le même `WHATSAPP_VERIFY_TOKEN`.
-- S'abonner au champ **messages**.
+- « Vérifier et enregistrer », puis s'abonner au champ **messages** dans la liste qui apparaît.
+
+Puis passer l'application en mode **Live** (le bouton en haut de la page). En mode développement, Meta ne transmet que ses propres messages de test, pas les vrais. Meta demande d'abord une page de confidentialité : Paramètres de l'app → Général → **URL de Politique de confidentialité**, par exemple `https://legerant.ma/confidentialite`.
 
 Chaque appel de Meta est vérifié avec la signature faite à partir de `WHATSAPP_APP_SECRET` ; un appel non signé est refusé.
 
@@ -86,4 +92,7 @@ Dans le même compte WhatsApp Business : relever son identifiant chez Meta, puis
 | « Le jeton d'accès WhatsApp est refusé ou expiré » | Générer un nouveau jeton permanent (étape 1.4), le remettre avec `set-secret.sh`, puis redémarrer le cockpit. |
 | « Cette personne n'a pas écrit depuis plus de 24 h » | Normal : sans modèle approuvé, le message ne peut pas partir. Renseigner `WHATSAPP_TEMPLATE_NAME` une fois le modèle approuvé. |
 | « Le message est peut-être parti » | La connexion a coupé pendant l'envoi. Regarder la conversation avant de renvoyer : le cockpit ne renvoie jamais tout seul. |
-| Rien n'arrive dans le cockpit | Vérifier l'URL de rappel, le jeton de vérification et l'abonnement au champ **messages** chez Meta. |
+| Rien n'arrive dans le cockpit | Dans l'ordre : l'application est en mode **Live** ; le champ **messages** est abonné ; `WHATSAPP_BUSINESS_ACCOUNT_ID` est rempli et la vue WhatsApp ne signale pas de compte non relié ; l'URL de rappel et le jeton de vérification sont les bons. |
+| « Le compte WhatsApp n'est pas relié à l'application chez Meta » | Vérifier l'identifiant du compte et les permissions du jeton (`whatsapp_business_management`), puis redémarrer le cockpit. |
+| « Le compte OpenAI n'a plus de crédit ou est limité pour le moment » | WhatsApp marche : c'est la clé OpenAI de l'entreprise. Vérifier le crédit de son compte, ou que la clé est la bonne. |
+| Aucun devis n'est préparé, « aucun échéancier de paiement n'est fixé » | Les régler dans le cockpit : Entreprise, Règles de vente. |

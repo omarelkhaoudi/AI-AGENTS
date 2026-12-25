@@ -64,6 +64,9 @@ export function loadWhatsAppCloudConfig(env = process.env) {
     phoneNumberId: value("WHATSAPP_PHONE_NUMBER_ID"),
     verifyToken: value("WHATSAPP_VERIFY_TOKEN"),
     appSecret: value("WHATSAPP_APP_SECRET"),
+    // The WhatsApp Business account the number belongs to (« ID du compte de
+    // messagerie »): the cockpit links it to the application at its start.
+    accountId: value("WHATSAPP_BUSINESS_ACCOUNT_ID"),
     apiVersion: value("WHATSAPP_API_VERSION") || DEFAULT_API_VERSION,
     // The template approved by Meta that reopens the 24-hour window, with two
     // variables: {{1}} the person's name, {{2}} what the message is about.
@@ -217,6 +220,27 @@ export function createWhatsAppCloudClient({ config, fetchImpl = globalThis.fetch
         }
         throw new WhatsAppCloudError("WhatsApp est injoignable : vérifiez la connexion internet.", "WHATSAPP_UNREACHABLE", { cause: error.message });
       }
+    },
+
+    // The WhatsApp account linked to the application: without it Meta sends
+    // nothing to the webhook, however well it is declared, and says nothing
+    // of it. Asking again changes nothing, so it is asked at each start.
+    async subscribeAccount() {
+      let response;
+      let payload;
+      try {
+        response = await fetchImpl(`${GRAPH}/${config.apiVersion}/${encodeURIComponent(config.accountId)}/subscribed_apps`, { method: "POST", headers: { authorization: `Bearer ${config.accessToken}` } });
+        payload = await response.json().catch(() => ({}));
+      } catch (error) {
+        throw new WhatsAppCloudError("WhatsApp est injoignable : vérifiez la connexion internet.", "WHATSAPP_UNREACHABLE", { cause: error.message });
+      }
+      if (Number(payload?.error?.code) === 190 || response.status === 401) {
+        throw metaError(payload?.error, response.status);
+      }
+      if (!response.ok || payload?.success !== true) {
+        throw new WhatsAppCloudError(`Meta n'a pas relié le compte WhatsApp à l'application${payload?.error?.message ? ` : ${payload.error.message}` : ""}.`, "WHATSAPP_SUBSCRIBE_FAILED", { status: response.status });
+      }
+      return Object.freeze({ accountId: config.accountId });
     },
 
     // What Meta says of one of the company's numbers: the number shown, the

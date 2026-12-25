@@ -5367,6 +5367,10 @@
   }
 
   /* --- WhatsApp Business ------------------------------------------------ */
+  .wa-banner + .wa-banner {
+    margin-top: 12px;
+  }
+
   .wa-banner {
     @apply flex items-start gap-3 rounded-3xl border border-warn/30 bg-warn-soft px-5 py-4 text-warn;
   }

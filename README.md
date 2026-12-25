@@ -501,6 +501,8 @@ Mise en route, une fois :
    numéro dédié à H-KIDS (un numéro qui n'est pas déjà utilisé dans l'application
    WhatsApp).
 2. Dans `.env`, remplir `WHATSAPP_PHONE_NUMBER_ID` (identifiant du numéro),
+   `WHATSAPP_BUSINESS_ACCOUNT_ID` (identifiant du compte WhatsApp Business, que
+   le cockpit relie seul à l'application à chaque démarrage),
    `WHATSAPP_ACCESS_TOKEN` (jeton permanent d'un utilisateur système),
    `WHATSAPP_APP_SECRET` (Paramètres de l'application → Général),
    `WHATSAPP_VERIFY_TOKEN` (une longue chaîne au choix) et
@@ -512,7 +514,8 @@ Mise en route, une fois :
    Dans Meta → WhatsApp → Configuration, donner comme URL de rappel (*Callback
    URL*) `https://<votre-domaine>/webhooks/whatsapp` (la vue WhatsApp du cockpit
    l'affiche), le même `WHATSAPP_VERIFY_TOKEN`, puis s'abonner au champ
-   **messages**.
+   **messages**. Passer enfin l'application en mode **Live** : en
+   développement, Meta ne transmet que ses propres messages de test.
 4. Dans le Gestionnaire WhatsApp → **Modèles de message** → **Créer** : catégorie
    **Utilitaire**, langue **Français**, nom `hkids_message_en_attente`, texte :
    « Bonjour {{1}}, H-KIDS a un message pour vous concernant {{2}}. Répondez à

@@ -7075,12 +7075,22 @@ document.querySelector("#whatsapp-line-form").addEventListener("submit", async (
   form.reset();
 });
 
+// Meta sends nothing while the account is not linked to the application.
+function whatsAppLinkWarning(data) {
+  const said = data.accountLink?.ok === false
+    ? ["Le compte WhatsApp n'est pas relié à l'application chez Meta", `Les messages reçus peuvent ne pas arriver ici. ${escapeHtml(data.accountLink.error)}`]
+    : data.accountMissing
+      ? ["Liaison avec Meta à vérifier", `Ajoutez <code>${escapeHtml(data.accountMissing)}</code> dans .env (l'identifiant du compte WhatsApp Business) : Le Gérant relie alors seul le compte à l'application, sans quoi les messages reçus peuvent ne pas arriver ici.`]
+      : null;
+  return said ? `<div class="wa-banner">${icon("alert")}<div><strong>${said[0]}</strong><small>${said[1]}</small></div></div>` : "";
+}
+
 function renderWhatsApp() {
   const data = whatsAppView.data;
   renderWhatsAppLines(data);
   const callbackUrl = `${globalThis.location?.origin ?? ""}${data.callbackPath}`;
   whatsAppStatus.innerHTML = data.configured
-    ? `<div class="wa-banner is-on">${icon("check-circle")}<div><strong>Numéro H-KIDS connecté</strong><small>${data.owners > 0 ? `${data.owners} numéro(s) de la direction parlent au Gérant par WhatsApp.` : "Aucun numéro de la direction : ajoutez WHATSAPP_OWNER_NUMBERS dans .env pour parler au Gérant par WhatsApp."} URL de rappel à donner à Meta : <code>${escapeHtml(callbackUrl)}</code></small></div></div>`
+    ? `<div class="wa-banner is-on">${icon("check-circle")}<div><strong>Numéro H-KIDS connecté</strong><small>${data.owners > 0 ? `${data.owners} numéro(s) de la direction parlent au Gérant par WhatsApp.` : "Aucun numéro de la direction : ajoutez WHATSAPP_OWNER_NUMBERS dans .env pour parler au Gérant par WhatsApp."} URL de rappel à donner à Meta : <code>${escapeHtml(callbackUrl)}</code></small></div></div>${whatsAppLinkWarning(data)}`
     : `<div class="wa-banner">${icon("alert")}<div><strong>WhatsApp Business n'est pas encore branché</strong><small>Les messages partent pour l'instant en ouvrant WhatsApp sur votre téléphone. Pour envoyer et recevoir depuis le numéro H-KIDS, complétez .env : ${data.missing.map((name) => `<code>${escapeHtml(name)}</code>`).join(", ")}. La marche à suivre est dans le README.</small></div></div>`;
 
   // Newest first from the server: the first message of each number is its latest.

@@ -1283,6 +1283,7 @@ export function buildApi({
   // The workshop book read anywhere is where anomalies are found. An agent
   // given by a test may not know them: the book is then synced directly.
   const whatsAppSettings = whatsAppConfig ?? loadWhatsAppCloudConfig();
+  let whatsAppAccountLink = null;
   // Every line the inbox keeps is linked to the document it is about
   // (whatsapp-dossiers.js): the documents issued, the workshop's orders and
   // the client sheet of the number tell how sure the link is.
@@ -1572,6 +1573,22 @@ export function buildApi({
       await teamFeed.log({ agent: "community_manager", kind: "reseaux", text: `Réseaux : la Page Facebook n'a pas pu être abonnée chez Meta, aucun message ni commentaire n'arrivera (${result.erreur}). Vérifier le jeton de la Page et ses autorisations (guide de branchement des réseaux), puis redémarrer le cockpit.`, by: "meta" }).catch(() => {});
     }
     return result;
+  });
+  // The WhatsApp account linked to the application, at each start too: seen
+  // on 25/12/2026, everything was set and no message arrived until it was.
+  // Null when WhatsApp is not set, or when its account is not named.
+  app.decorate("subscribeWhatsAppAccount", async () => {
+    if (!whatsAppClient || !whatsAppSettings.accountId) {
+      return null;
+    }
+    try {
+      await whatsAppClient.subscribeAccount();
+      whatsAppAccountLink = { ok: true, at: clock().toISOString(), error: null };
+    } catch (error) {
+      whatsAppAccountLink = { ok: false, at: clock().toISOString(), error: error.message ?? String(error) };
+      await teamFeed.log({ agent: "director", kind: "whatsapp", text: `WhatsApp : le compte n'a pas pu être relié à l'application chez Meta, les messages reçus peuvent ne pas arriver (${error.message}). Vérifier le jeton d'accès et l'identifiant du compte (guide de branchement WhatsApp), puis redémarrer le cockpit.`, by: "meta" }).catch(() => {});
+    }
+    return { ...whatsAppAccountLink };
   });
   // For tests and a clean shutdown: resolves once the linked tasks freed are prepared.
   app.decorate("linkedTasksIdle", () => linkedWork);
@@ -5470,6 +5487,10 @@ export function buildApi({
       owners: whatsAppSettings.ownerNumbers.length,
       // Where Meta calls us ("Callback URL" in Meta's settings).
       callbackPath: "/webhooks/whatsapp",
+      // Whether the account is linked to the application, as last asked; the
+      // setting to fill when the cockpit cannot ask for it.
+      accountLink: whatsAppAccountLink,
+      accountMissing: whatsApp.configured && !whatsAppSettings.accountId ? "WHATSAPP_BUSINESS_ACCOUNT_ID" : null,
       // The company's numbers and their state; the template approved by Meta.
       lines: await whatsAppLines.list(),
       lineStatuses: LINE_STATUSES,

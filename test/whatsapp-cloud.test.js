@@ -236,6 +236,44 @@ test("a template Meta refuses is said, and without one the closed window is said
   assert.equal((await inbox.heldFor("212677000000")).length, 0, "nothing waits behind a template that did not go");
 });
 
+test("the cockpit links the WhatsApp account to the application itself, and tells the direction when Meta refuses", async (t) => {
+  const calls = [];
+  const meta = (answer, status = 200) => async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method, authorization: init.headers?.authorization });
+    return new Response(JSON.stringify(answer), { status, headers: { "content-type": "application/json" } });
+  };
+  const build = async (whatsAppFetch, env) => {
+    const teamBook = createMemoryTeamBook({ clock, agents: SPECIALIST_IDS });
+    const built = await buildAuthenticatedApi({ repository: new InMemoryRepository(), directorAgent: { isConfigured: () => false, chat: async () => ({}) }, whatsAppConfig: loadWhatsAppCloudConfig(env), whatsAppFetch, whatsAppTranscriber: null, teamBook, clock });
+    t.after(() => built.app.close());
+    return { ...built, teamBook, view: async () => JSON.parse((await built.inject({ method: "GET", url: "/api/whatsapp" })).body) };
+  };
+  const named = { ...ENV, WHATSAPP_BUSINESS_ACCOUNT_ID: "waba-1" };
+
+  const working = await build(meta({ success: true }), named);
+  assert.equal((await working.app.subscribeWhatsAppAccount()).ok, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "POST");
+  assert.match(calls[0].url, /\/waba-1\/subscribed_apps$/, "the token is never in the address");
+  assert.equal(calls[0].authorization, `Bearer ${ENV.WHATSAPP_ACCESS_TOKEN}`);
+  const linked = await working.view();
+  assert.deepEqual([linked.accountLink.ok, linked.accountMissing], [true, null]);
+
+  const refused = await build(meta({ error: { code: 100, message: "Unsupported post request" } }, 400), named);
+  assert.equal((await refused.app.subscribeWhatsAppAccount()).ok, false);
+  assert.match((await refused.view()).accountLink.error, /n'a pas relié le compte/);
+  assert.equal((await refused.teamBook.activity({ limit: 20 })).filter((entry) => /compte n'a pas pu être relié/.test(entry.text)).length, 1);
+
+  calls.length = 0;
+  const unnamed = await build(meta({ success: true }), ENV);
+  assert.equal(await unnamed.app.subscribeWhatsAppAccount(), null, "its account is not known: nothing is asked");
+  assert.equal((await unnamed.view()).accountMissing, "WHATSAPP_BUSINESS_ACCOUNT_ID", "and the cockpit says which setting is missing");
+  const unplugged = await build(meta({ success: true }), {});
+  assert.equal(await unplugged.app.subscribeWhatsAppAccount(), null);
+  assert.equal((await unplugged.view()).accountMissing, null);
+  assert.equal(calls.length, 0);
+});
+
 test("without the WHATSAPP_* keys the webhook stays closed and nothing is sent", async (t) => {
   const meta = fakeMeta();
   const { app, inject } = await whatsAppApi(t, { config: loadWhatsAppCloudConfig({}), meta });

@@ -232,16 +232,19 @@ chaque nuit « copie hors serveur envoyée » ou « ÉCHEC ».
 
 **Tester la restauration chaque mois** (le cahier des charges le demande) : le
 script remonte la dernière sauvegarde (celle du compartiment quand il est
-réglé, téléchargée et déchiffrée) dans une base temporaire, compare chaque
-table avec la base en service et lit les archives, sans rien toucher au
-cockpit :
+réglé, téléchargée et déchiffrée) de H-KIDS, du portail et de chaque entreprise
+cliente en marche. Chaque base est remontée dans un PostgreSQL temporaire, sans
+réseau et supprimé à la fin, puis comparée table par table avec la base en
+service, qui est seulement lue. Les archives sont lues aussi :
 
 ```
 0 4 1 * * cd /opt/hkids/deploy && sh ../scripts/restore-test.sh >> backups/restore-test.log 2>&1
 ```
 
-À la main : `sh ../scripts/restore-test.sh`. Il finit par « restauration
-réussie » ou par « ÉCHEC » et la raison.
+À la main : `sh ../scripts/restore-test.sh`. Il donne une ligne par entreprise,
+puis finit par « restauration réussie », ou par « ÉCHEC » dès qu'une seule ne se
+restaure pas ou manque dans la sauvegarde. Une entreprise arrêtée n'est plus
+sauvegardée : il le dit, avec la date de sa dernière sauvegarde.
 
 **Restaurer** une sauvegarde, sur le serveur, depuis `/opt/hkids/deploy` (cela
 remplace les données actuelles : faites d'abord une sauvegarde de l'état

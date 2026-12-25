@@ -155,6 +155,11 @@ deliberate edit of the model.
   with the machine. The hosted cockpit's nightly backups are copied to a
   Windows PC every day by `scripts/copier-sauvegardes.ps1`, and, encrypted, to
   an Oracle Object Storage bucket by `scripts/backup-offsite.sh`; each month
-  `scripts/restore-test.sh` restores the latest one into a scratch database and
-  compares it table by table (`docs/DEPLOIEMENT-ORACLE.md`, section 8).
+  `scripts/restore-test.sh` restores the latest one — H-KIDS, the portal and
+  every running company — into a throwaway PostgreSQL and compares each table
+  by table (`docs/DEPLOIEMENT-ORACLE.md`, section 8).
+- **A stopped company is not backed up again.** `scripts/backup.sh` leaves it
+  out, and its last backup expires with the others (30 nights by default). The
+  restore test says so; export it (`scripts/tenant.sh export`) before leaving
+  it stopped for long.
 - **No point-in-time recovery.** That needs WAL archiving, which is not set up.

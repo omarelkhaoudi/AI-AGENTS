@@ -26,7 +26,7 @@ démonstration du parcours complet avec deux entreprises fictives.
 | 12 | Plusieurs entreprises pour un e-mail : rôle et contexte de la bonne société | `portal-entry.test.js` (le rôle suit le portail à chaque entrée, un ticket ne vaut que pour son entreprise), `platform-isolation.test.js` | Automatisé ; démontré en ligne le 6 décembre 2026 |
 | 13 | Limite d'offre atteinte : message clair, aucun supplément non accepté | `platform-offers.test.js` (utilisateurs, agents, budget IA appliqués), `platform-members.test.js` (offre pleine), `platform-administration.test.js` (offre plus petite : ajustements dits) | Automatisé |
 | 14 | Migration H-KIDS : documents, fichiers et références conservés et contrôlés | `company-settings.test.js` (étiquette `HKIDS` des fichiers gardée, anciens échéanciers lus), `document-register.test.js`, `hkids-official-data.test.js` | Automatisé ; documents de H-KIDS comptés en ligne le 6 décembre 2026 (51, inchangés) |
-| 15 | Sauvegarde et restauration d'une entreprise sans modifier les autres | `scripts/restore-test.sh` (restauration du serveur, chaque mois) ; `sh scripts/tenant.sh restore <slug> --from=… --confirm=<slug>` (une seule entreprise) | Démontré le 6 décembre 2026 sur la recette (voir plus bas) |
+| 15 | Sauvegarde et restauration d'une entreprise sans modifier les autres | `scripts/restore-test.sh` (H-KIDS, le portail et chaque entreprise en marche, chaque mois) ; `sh scripts/tenant.sh restore <slug> --from=… --confirm=<slug>` (une seule entreprise) | Démontré le 6 décembre 2026 sur la recette (voir plus bas) |
 
 ## Restaurer une seule entreprise
 

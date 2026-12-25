@@ -4091,7 +4091,7 @@ async function loadClientChannels(panel) {
     }
     const label = (channel, platform) => (channel === "reseaux" && platform ? (platform === "instagram" ? "Instagram" : "Facebook") : EXCHANGE_CHANNEL_LABELS[channel] ?? channel);
     const head = payload.lastChannel
-      ? `<p><b>Dernier message du client :</b> ${escapeHtml(label(payload.lastChannel))}, le ${escapeHtml(formatStamp(payload.lastHeard))}. Répondez de préférence sur ce canal.</p>`
+      ? `<p><b>Dernier message du client :</b> ${escapeHtml(label(payload.lastChannel))}, ${escapeHtml(formatStamp(payload.lastHeard))}. Répondez de préférence sur ce canal.</p>`
       : `<p class="muted">Le client n'a encore écrit sur aucun canal.</p>`;
     const waiting = payload.waiting.length > 0
       ? `<p><b>En attente dans « Validations » :</b></p><ul class="summary-list">${payload.waiting.map((draft) => `<li><span class="tag warning">${escapeHtml(label(draft.channel))}</span> ${escapeHtml(draft.subject ? `${draft.subject} — ` : "")}${escapeHtml(draft.text)}</li>`).join("")}</ul>`

@@ -59,6 +59,8 @@ Dans l'application Meta → WhatsApp → **Étape 2. Configuration de la product
 
 Puis passer l'application en mode **Live** (le bouton en haut de la page). En mode développement, Meta ne transmet que ses propres messages de test, pas les vrais. Meta demande d'abord une page de confidentialité : Paramètres de l'app → Général → **URL de Politique de confidentialité**, par exemple `https://legerant.ma/confidentialite`.
 
+**Un vrai numéro** (pas celui de test) doit encore être enregistré auprès de Meta par une commande, avec un code PIN de 6 chiffres à garder : elle est dans [FICHE-BRANCHEMENT-HKIDS.md](FICHE-BRANCHEMENT-HKIDS.md), étape 5. Pour une autre entreprise, elle se lance dans le conteneur de son cockpit.
+
 Chaque appel de Meta est vérifié avec la signature faite à partir de `WHATSAPP_APP_SECRET` ; un appel non signé est refusé.
 
 ## 4. Dans le cockpit (la direction)

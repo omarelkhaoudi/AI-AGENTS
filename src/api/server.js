@@ -1476,7 +1476,16 @@ export function buildApi({
           if (!normalized) {
             throw error;
           }
-          return { ok: false, erreur: WHATSAPP_DOCUMENT_REFUSALS[normalized.body.details?.code] ?? "le cockpit l'a refusé ; ouvrez-le pour voir pourquoi." };
+          const { code, missing } = normalized.body.details ?? {};
+          // The sheet can be completed in a minute: the document keeps waiting.
+          if (code === "COMPANY_PROFILE_INCOMPLETE") {
+            return { ok: false, keep: true, erreur: `la fiche de l'entreprise est incomplète (${missing.join(", ")}). Complétez-la dans le cockpit, vue « Entreprise », puis validez de nouveau avec un nouveau code. Il attend toujours.` };
+          }
+          const known = WHATSAPP_DOCUMENT_REFUSALS[code];
+          if (!known) {
+            app.log.error({ err: error }, "A document validated on WhatsApp was refused");
+          }
+          return { ok: false, erreur: known ?? `le cockpit l'a refusé (${code ?? "raison inconnue"}). Donnez ce code à la personne qui gère le cockpit.` };
         }
       },
       async issuedPdf(found) {

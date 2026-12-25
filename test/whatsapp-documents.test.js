@@ -6,6 +6,9 @@ import { join } from "node:path";
 import test from "node:test";
 import { HkidsDocumentService, InMemoryRepository } from "../src/index.js";
 import { decisionWord, withoutCode } from "../src/agent/whatsapp-gateway.js";
+import { createDirectorAgent } from "../src/agent/director-agent.js";
+import { createMemoryConversationStore } from "../src/agent/conversation-store.js";
+import { applyCompanySettings } from "../src/company/company-profile.js";
 import { createTotpSecret, currentStep, totpCode } from "../src/security/two-factor.js";
 import { loadWhatsAppCloudConfig } from "../src/integrations/whatsapp-cloud.js";
 import { buildAuthenticatedApi } from "../test-support/api-auth.js";
@@ -180,4 +183,55 @@ test("« annule » drops what waits, and nothing is generated", async (t) => {
   await post("annule", "wamid.in.3");
   assert.match(meta.texts.at(-1), /Abandonné : Devis n° 172\. Rien n'a été généré ni envoyé\./);
   assert.equal(await documents.readIssued("quote", "172"), null);
+});
+
+test("a quote refused for an incomplete company sheet says what is missing, and still waits", async (t) => {
+  const outputDir = await mkdtemp(join(tmpdir(), "hkids-whatsapp-docs-"));
+  t.after(() => rm(outputDir, { recursive: true, force: true }));
+  const documents = new HkidsDocumentService({ repository: new InMemoryRepository(), outputDir });
+  const meta = fakeMeta();
+  const remembered = [];
+  const { repository, code } = await directionAccount();
+  const { app } = await buildAuthenticatedApi({
+    repository,
+    clock,
+    documentService: documents,
+    directorAgent: {
+      isConfigured: () => true,
+      remember: async (exchange) => { remembered.push(exchange); },
+      chat: async () => ({ conversationId: "c1", reply: "Devis prêt.", messages: [], documents: [{ input: QUOTE, preview: await documents.preview(QUOTE), replaces: false }], agentRuns: [] })
+    },
+    whatsAppConfig: loadWhatsAppCloudConfig(ENV),
+    whatsAppFetch: meta.fetchImpl,
+    whatsAppTranscriber: null
+  });
+  t.after(() => app.close());
+  const post = async (body, id) => {
+    await app.inject({ method: "POST", url: "/webhooks/whatsapp", ...signed(inbound(body, id)) });
+    await app.whatsApp.idle();
+  };
+  t.after(() => applyCompanySettings({ fields: {} }));
+  applyCompanySettings({ fields: { addressLines: [] } });
+
+  await post("Un devis pour Client Exemple", "wamid.in.1");
+  assert.match(meta.texts.at(-1), /Avant de valider, complétez la fiche de l'entreprise .* il manque adresse\./);
+  await post(`valide ${code()}`, "wamid.in.2");
+  assert.match(meta.texts.at(-1), /Devis n° 172 non généré : la fiche de l'entreprise est incomplète \(adresse\)/);
+  assert.deepEqual([remembered.length, remembered[0].conversationId, remembered[0].userId], [1, "c1", `whatsapp:${OWNER}`]);
+  assert.equal(remembered[0].said.includes(code()), false, "the code is never kept");
+
+  applyCompanySettings({ fields: {} });
+  await post(`valide ${code(1)}`, "wamid.in.3");
+  assert.match(meta.texts.at(-1), /Devis n° 172 généré/, "the same quote is validated once the sheet is complete");
+  assert.ok(await documents.readIssued("quote", "172"));
+});
+
+test("the Director keeps in its conversation what the cockpit answered itself", async () => {
+  const conversationStore = createMemoryConversationStore();
+  await conversationStore.save("c1", { userId: "whatsapp:1", items: [{ role: "user", content: "Un devis" }, { role: "assistant", content: "Devis n° 172 préparé." }], photos: [], fileCount: 0 });
+  const agent = createDirectorAgent({ apiKey: "test", conversationStore, clock });
+  const exchange = { conversationId: "c1", said: "annule", answer: "Abandonné : Devis n° 172." };
+  assert.equal(await agent.remember({ ...exchange, userId: "whatsapp:2" }), false, "nobody writes in another's conversation");
+  assert.equal(await agent.remember({ ...exchange, userId: "whatsapp:1" }), true);
+  assert.deepEqual((await conversationStore.get("c1")).items.slice(-2), [{ role: "user", content: "annule" }, { role: "assistant", content: "Abandonné : Devis n° 172." }]);
 });

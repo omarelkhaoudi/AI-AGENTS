@@ -341,6 +341,11 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       lines.push(prepared.length === 1
         ? `${pending[0].label} préparé${pending[0].replaces ? " (correction : l'ancienne version sera archivée)" : ""} : l'aperçu PDF suit. Répondez « valide » pour le générer, ou « annule ».`
         : `${prepared.length} documents préparés (${pending.map((item) => item.label).join(", ")}) : les aperçus PDF suivent. Répondez « valide » pour tout générer, « valide ${pending[0].number} » pour un seul, ou « annule ».`);
+      // Said with the preview, not once the code has been typed.
+      const missing = prepared[0].preview.companyMissing ?? [];
+      if (missing.length > 0) {
+        lines.push(`Avant de valider, complétez la fiche de l'entreprise dans le cockpit, vue « Entreprise » : il manque ${missing.join(", ")}.`);
+      }
     } else if (prepared.length > 0) {
       lines.push(`${prepared.length} document(s) préparé(s) : à retrouver dans le cockpit.`);
     }
@@ -523,17 +528,22 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     }
     const lines = [];
     const files = [];
+    const kept = [];
     for (const item of chosen) {
       const generated = await documents.generate(item, { by: `whatsapp:${message.from}` });
       if (!generated.ok) {
         lines.push(`${item.label} non généré : ${generated.erreur}`);
+        // Refused for what the direction can put right: it still waits.
+        if (generated.keep) {
+          kept.push(item.key);
+        }
         continue;
       }
       lines.push(`${item.label} généré${item.client ? ` pour ${item.client}` : ""}${item.total ? ` : ${item.total} TTC` : ""}.`);
       files.push({ load: async () => generated.pdf.bytes, filename: generated.pdf.name, caption: `${item.label}${item.client ? ` — ${item.client}` : ""}${item.total ? ` — ${item.total} TTC` : ""}` });
       await teamBook.log({ agent: "director", kind: "document", text: `${item.label}${item.client ? ` pour ${item.client}` : ""} validé par la direction sur WhatsApp et généré.`, ref: `${item.input?.documentType ?? "document"}:${item.number}`, by: "direction (WhatsApp)" }).catch(log);
     }
-    await inbox.removePending(message.from, chosen.map((item) => item.key));
+    await inbox.removePending(message.from, chosen.map((item) => item.key).filter((key) => !kept.includes(key)));
     return { text: lines.join("\n"), files };
   }
 
@@ -994,6 +1004,9 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       if (word) {
         await reply(message, word);
       } else if (decision) {
+        // The Director did not see this exchange: without it, it believes that
+        // a dropped document still waits.
+        await agent.remember?.({ conversationId: await inbox.conversationOf(message.from), userId: `whatsapp:${message.from}`, said: withoutCode(message.text), answer: decision.text }).catch(log);
         await reply(message, decision.text);
         await sendFiles(message, decision.files ?? []);
       } else {

@@ -1162,6 +1162,22 @@ export function createDirectorAgent({
     // agents then use only the tools of those modules. Null: everything.
     // ownership: for a person held to « ses propres dossiers », what is theirs
     // (security/ownership.js); the agents then read only that.
+    // An exchange the cockpit answered itself (« valide », « annule » on
+    // WhatsApp), kept in the conversation so the Director knows what became of
+    // what it prepared. No model is called.
+    async remember({ conversationId = null, userId = null, said = "", answer = "" } = {}) {
+      const stored = conversationId ? await conversationStore.get(conversationId) : null;
+      if (!stored || stored.userId !== (userId ?? null) || !said || !answer) {
+        return false;
+      }
+      await conversationStore.save(conversationId, {
+        ...stored,
+        updatedAt: clock().toISOString(),
+        items: recentTurns([...stored.items, { role: "user", content: said }, { role: "assistant", content: answer }])
+      });
+      return true;
+    },
+
     async chat({ message, photos = [], files = [], conversationId = null, userId = null, confidential = true, channel = "cockpit", agent = null, author = "", rights = null, mayRemove = true, ownership = null, secondFactor = null } = {}) {
       const direct = agent && agent !== "director" ? String(agent) : null;
       if (direct && !SPECIALISTS[direct]) {

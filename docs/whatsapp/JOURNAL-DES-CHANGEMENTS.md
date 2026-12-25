@@ -52,6 +52,6 @@ Pendant la même période, sans lien avec WhatsApp, le commit `3f53c61` (18/12) 
   - le coût d'une heure administrative, les heures d'avant, et la confirmation des minutes par acte ;
   - les dates du pilote et les deux collaborateurs.
 - **Chez Meta** : la vérification de l'entreprise et l'approbation des modèles de message (voir [GUIDE-BRANCHEMENT-WHATSAPP.md](GUIDE-BRANCHEMENT-WHATSAPP.md)).
-- **Chez Meta, pour les réseaux** : brancher la Page Facebook et le compte Instagram de l'entreprise, puis essayer une réponse et une publication réelles. Rien n'a encore été essayé avec le vrai Meta, ni pour WhatsApp ni pour les réseaux.
+- **Chez Meta, pour les réseaux** : brancher la Page Facebook et le compte Instagram de l'entreprise (voir [GUIDE-BRANCHEMENT-RESEAUX.md](GUIDE-BRANCHEMENT-RESEAUX.md)), puis essayer une réponse et une publication réelles. Rien n'a encore été essayé avec le vrai Meta, ni pour WhatsApp ni pour les réseaux.
 - **La section 18 du cahier** : Hiba confirme les trois niveaux d'autonomie, les validations sensibles et le pilote.
 - **Le pilote H-KIDS** : deux semaines au niveau 1, suivies avec [PLAN-DE-TESTS.md](PLAN-DE-TESTS.md), puis le bilan. P0, P1 et P2 sont tous livrés : le pilote peut porter sur l'ensemble.

@@ -568,7 +568,7 @@ Meta n'autorise une réponse en message privé que dans les **24 heures** qui
 suivent le dernier message de la personne. Au-delà, le cockpit marque la réponse
 « non envoyée » avec la raison.
 
-Mise en route, une fois :
+Mise en route, une fois (le pas à pas complet, avec les essais : [docs/whatsapp/GUIDE-BRANCHEMENT-RESEAUX.md](docs/whatsapp/GUIDE-BRANCHEMENT-RESEAUX.md)) :
 
 1. Relier le compte Instagram professionnel à la Page Facebook H-KIDS (dans les
    paramètres du compte Instagram ou de la Page).
@@ -593,7 +593,9 @@ Mise en route, une fois :
 4. Dans Webhooks, déclarer l'URL de rappel `https://<votre-domaine>/webhooks/meta`
    avec le même `META_VERIFY_TOKEN`. Abonner l'objet **Page** aux champs
    `messages` et `feed`, et l'objet **Instagram** aux champs `messages` et
-   `comments`.
+   `comments`. Puis abonner la Page à l'application
+   (`POST {page-id}/subscribed_apps?subscribed_fields=messages,feed`) : sans
+   cela, Meta n'envoie rien.
 
 Sans ces clés, tout fonctionne dans le cockpit (boîte, prospects, publications à
 valider), mais rien n'est envoyé.

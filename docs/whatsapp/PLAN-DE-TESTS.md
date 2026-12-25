@@ -60,13 +60,14 @@ Faits par Omar le 25/12/2026 sur l'entreprise d'essai, avec le numéro de test d
 | « Tout arrêter », puis « Reprendre » | Tenu pour une action demandée au Gérant : elle attend, s'exécute une fois validée, et la suivante passe seule après la reprise. |
 | Instruction en trois tâches | Tenu après correction : le message au client a attendu les deux réponses. Il a été refusé quand elles contredisaient les carnets, puis écrit avec les réponses corrigées, et il a attendu la validation. |
 | Vocal en darija, corrigé par écrit | Tenu : la phrase est bien transcrite (en lettres arabes), le texte écrit ensuite remplace le vocal, et la réponse est juste (deux devis, avec leurs PDF). À noter : la question, en darija avec des mots français (« devis », « les clients »), a reçu une réponse en français. Corrigé ensuite : la même question, renvoyée après la mise à jour, a reçu sa réponse en darija. |
+| Export du journal des actions | Tenu : le fichier s'ouvre, 560 lignes, sans clé ni code. Corrigé ensuite : un vocal remplacé par écrit et un document émis n'y étaient pas ; ils y entrent maintenant. À réexporter après la mise à jour. |
 
 **Pas encore essayé avec le vrai Meta :**
 
 - un client qui écrit à l'entreprise, et un message envoyé à un client ;
 - un collaborateur qui reçoit une tâche et y répond, avec une photo ;
 - les rappels, les rapports et les publications pendant l'arrêt ;
-- l'export du journal, un droit retiré puis rendu, un numéro erroné ;
+- un droit retiré puis rendu, un numéro erroné ;
 - Facebook et Instagram.
 
 ## Ce qui n'est pas testé automatiquement

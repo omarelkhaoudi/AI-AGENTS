@@ -2805,12 +2805,14 @@ function auditQueryOf() {
 
 // A message's line in the journal: what was asked, prepared, sent, by whose
 // leave and with what result, in words.
-const AUDIT_RESULTS = Object.freeze({ envoye: "envoyé", ouvert: "ouvert dans WhatsApp du téléphone", echec: "non parti", incertain: "incertain, peut-être parti", refuse: "refusé", remplace: "remplacé par une version modifiée" });
+const AUDIT_RESULTS = Object.freeze({ envoye: "envoyé", ouvert: "ouvert dans WhatsApp du téléphone", echec: "non parti", incertain: "incertain, peut-être parti", refuse: "refusé", emis: "émis", version_remplacee: "émis à la place de la version d'avant", remplace: "remplacé par une version modifiée" });
 function auditMessageDetail(metadata) {
   const parts = [
     metadata.recipient || metadata.phone ? `Pour ${[metadata.recipient, metadata.phone ? `+${metadata.phone}` : ""].filter(Boolean).join(" ")}` : "",
     metadata.instruction ? `${metadata.voice ? "Vocal validé" : "Instruction"} : « ${metadata.instruction.replace(/^\(Message vocal\)\s*/, "")} »` : "",
     metadata.heard ? `Transcription validée : « ${metadata.heard} »` : "",
+    metadata.misheard ? `Compris au départ : « ${metadata.misheard} »` : "",
+    metadata.amount ? `Montant : ${metadata.amount}` : "",
     metadata.edited && metadata.prepared ? `Préparé : « ${metadata.prepared} »` : "",
     metadata.sent ? `${metadata.edited ? "Envoyé après modification" : "Message"} : « ${metadata.sent} »` : "",
     !metadata.sent && metadata.prepared ? `Préparé : « ${metadata.prepared} »` : "",
@@ -2822,7 +2824,7 @@ function auditMessageDetail(metadata) {
   ];
   return parts.filter(Boolean).join(" · ");
 }
-const AUDIT_MESSAGE_TYPES = new Set(["message_sent", "message_send_failed", "message_refused", "voice_instruction_confirmed"]);
+const AUDIT_MESSAGE_TYPES = new Set(["message_sent", "message_send_failed", "message_refused", "voice_instruction_confirmed", "voice_instruction_corrected", "document_issued"]);
 
 async function refreshAudit() {
   const response = await fetch(`/api/audit?${auditQueryOf()}`, { headers: await authHeaders() }).catch(() => null);

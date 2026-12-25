@@ -94,6 +94,11 @@ test("generate revalidates, stores PDF and DOCX metadata, and download returns f
   assert.equal(body.files.pdf.mimeType, "application/pdf");
   assert.equal(body.files.docx.mimeType, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
 
+  // Issued from the cockpit, it enters the direction's journal too, once.
+  const journal = JSON.parse((await inject({ method: "GET", url: "/api/audit?type=document_issued" })).body);
+  assert.deepEqual(journal.events.map((event) => [event.label, event.metadata.channel, event.metadata.result]), [["Document émis", "cockpit", "emis"]]);
+  assert.ok(journal.events[0].actor, "who issued it");
+
   const pdfDownload = await inject({ method: "GET", url: body.files.pdf.downloadUrl });
   const docxDownload = await inject({ method: "GET", url: body.files.docx.downloadUrl });
   assert.equal(pdfDownload.statusCode, 200);

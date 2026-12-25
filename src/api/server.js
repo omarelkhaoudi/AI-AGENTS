@@ -1,5 +1,5 @@
 import { DirectorAgentError, createDirectorAgentFromEnv, withObjectiveMeasure } from "../agent/director-agent.js";
-import { createDocumentArchive, frenchDate } from "../agent/document-register.js";
+import { DOCUMENT_LABELS, createDocumentArchive, frenchDate } from "../agent/document-register.js";
 import { renderXlsx, xlsxFileName } from "../documents/xlsx-writer.js";
 import { OBJECTIVE_DOMAINS } from "../agent/sales-objective.js";
 import Fastify from "fastify";
@@ -487,7 +487,22 @@ export function buildApi({
   const automate = (event, payload) => {
     automation.emit(event, payload).catch((error) => app.log.error(error));
   };
-  const stopDocumentEvents = hkidsDocuments.onGenerated?.(({ document, replaced }) => {
+  // Each document issued enters the journal, wherever it was validated.
+  const documentJournal = ({ document, replaced = false, createdById = null, channel = "cockpit" }) => auditSecurityEvent(repository, {
+    type: "document_issued",
+    actorUserId: createdById,
+    resourceType: "document",
+    resourceId: `${DOCUMENT_LABELS[document.documentType] ?? "Document"} n° ${document.documentNumber}`,
+    metadata: {
+      recipient: document.client?.name ?? null,
+      amount: document.totals?.totalTtc === undefined ? null : `${dirhams(document.totals.totalTtc)} TTC`,
+      channel,
+      permission: channel === "whatsapp" ? "Numéro de la direction sur WhatsApp, code de l'application vérifié" : null,
+      result: replaced ? "version_remplacee" : "emis"
+    }
+  });
+  const stopDocumentEvents = hkidsDocuments.onGenerated?.(async ({ document, replaced, createdById, channel }) => {
+    await documentJournal({ document, replaced, createdById, channel });
     const event = DOCUMENT_EVENTS[document.documentType];
     if (!event || replaced) {
       return;
@@ -1418,7 +1433,13 @@ export function buildApi({
   const whatsApp = createWhatsAppGateway({
     config: whatsAppSettings,
     lines: whatsAppLines,
-    audit: ({ type, from, heard, at }) => auditSecurityEvent(repository, { type, resourceType: "whatsapp", resourceId: from, metadata: { heard, saidAt: at } }),
+    audit: ({ type, from, heard, at, said = null }) => auditSecurityEvent(repository, {
+      type,
+      actorUserId: whatsAppSettings.ownerAccounts?.[from] ?? null,
+      resourceType: "whatsapp",
+      resourceId: from,
+      metadata: said === null ? { heard, saidAt: at } : { instruction: said, misheard: heard, saidAt: at }
+    }),
     suspended,
     halted: () => stoppedNow(),
     // Meta failing for a moment is tried again (retry.js); a test's own
@@ -1468,11 +1489,11 @@ export function buildApi({
     // step as « Valider et générer » in the cockpit.
     documents: {
       previewPdf: (prepared) => renderPreviewPdf(prepared.preview.document),
-      async generate(item) {
+      async generate(item, { from }) {
         const replaceExisting = item.replaces === true;
         try {
           const preview = await hkidsDocuments.preview(item.input, { replaceExisting });
-          const generated = await hkidsDocuments.generate({ ...item.input, previewToken: preview.previewToken, userConfirmation: true }, { replaceExisting });
+          const generated = await hkidsDocuments.generate({ ...item.input, previewToken: preview.previewToken, userConfirmation: true }, { createdById: whatsAppSettings.ownerAccounts?.[from] ?? null, replaceExisting, channel: "whatsapp" });
           await app.syncArchive();
           return { ok: true, pdf: await hkidsDocuments.readIssuedPdf(generated.document.documentType, generated.document.documentNumber) };
         } catch (error) {
@@ -6719,10 +6740,12 @@ export function buildApi({
         if (limit !== null && percent > Number(limit) + 1e-9) {
           return reply.code(403).send({ error: `Remise de ${Math.round(percent * 100) / 100} % au-delà de votre seuil de ${limit} % : préparez le document dans « Documents », il partira à l'accord de la direction.`, details: { code: "DISCOUNT_OVER_LIMIT", limit } });
         }
-        return reply.code(201).send(await commercialFiles.render(file, {
+        const rendered = await commercialFiles.render(file, {
           deliverable,
           createdById: request.principal.userId
-        }));
+        });
+        await documentJournal({ document: rendered.document, createdById: request.principal.userId });
+        return reply.code(201).send(rendered);
       } catch (error) {
         const normalized = normalizeCommercialFileError(error) ?? normalizeDocumentError(error);
         if (normalized) {

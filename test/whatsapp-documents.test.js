@@ -141,6 +141,8 @@ test("a quote prepared on WhatsApp comes as a preview PDF and is generated on «
   assert.match(meta.texts.at(-1), /Devis n° 172 généré pour Client Exemple : 3 000 DH TTC\./);
   assert.match(meta.files.at(-1).filename, /^devis_HKIDS_172_/);
   assert.ok((await documents.readIssued("quote", "172")), "the quote is issued under its number");
+  const issued = (await repository.listAuditEvents({})).filter((event) => event.type === "document_issued");
+  assert.deepEqual(issued.map((event) => [event.actorUserId, event.resourceId, event.metadata.recipient, event.metadata.amount, event.metadata.channel, event.metadata.result]), [["hiba", "Devis n° 172", "Client Exemple", "3 000,00 DH TTC", "whatsapp", "emis"]]);
 
   await post(`valide ${code(1)}`, "wamid.in.3");
   assert.equal(chats.length, 2, "with nothing waiting, « valide » goes to the Director like any message");

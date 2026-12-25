@@ -530,7 +530,7 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     const files = [];
     const kept = [];
     for (const item of chosen) {
-      const generated = await documents.generate(item, { by: `whatsapp:${message.from}` });
+      const generated = await documents.generate(item, { from: message.from });
       if (!generated.ok) {
         lines.push(`${item.label} non généré : ${generated.erreur}`);
         // Refused for what the direction can put right: it still waits.
@@ -644,6 +644,11 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     if (NO.test(said)) {
       await reply(message, "Entendu, je laisse tomber ce vocal. Rien n'a été fait.");
       return true;
+    }
+    // Other words written in its place: the journal keeps both. A « valide »
+    // is about a document that waits, not about the voice note.
+    if (!decisionWord(message.text)) {
+      await Promise.resolve(audit?.({ type: "voice_instruction_corrected", from: message.from, heard: waiting.text, said, at: waiting.at })).catch(log);
     }
     return false;
   }

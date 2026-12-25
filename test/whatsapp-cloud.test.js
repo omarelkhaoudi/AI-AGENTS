@@ -304,7 +304,7 @@ test("the direction corrects a voice note by writing, drops it with « non », a
   } });
   const heard = ["Relance le client du devis 107", "Envoie la facture à Atlas Bois", "Commande du bois chez le fournisseur"];
   const transcriber = { async transcribe() { return heard.shift(); } };
-  const { app, director } = await whatsAppApi(t, { meta, transcriber, clock: () => now });
+  const { app, inject, director } = await whatsAppApi(t, { meta, transcriber, clock: () => now });
   const say = async (body) => {
     await app.inject({ method: "POST", url: "/webhooks/whatsapp", ...signed(body) });
     await app.whatsApp.idle();
@@ -326,6 +326,10 @@ test("the direction corrects a voice note by writing, drops it with « non », a
   now = new Date("2026-12-17T11:30:00Z");
   await say(webhook("212661000001", "oui", "wamid.tard"));
   assert.deepEqual(director.chats.map((chat) => chat.message), ["Relance le client du devis 170", "oui"], "the late « oui » is an ordinary message");
+
+  // The journal keeps what was understood and what the direction wrote instead.
+  const journal = JSON.parse((await inject({ method: "GET", url: "/api/audit?type=voice_instruction_corrected" })).body);
+  assert.deepEqual(journal.events.map((event) => [event.label, event.metadata.misheard, event.metadata.instruction]), [["Vocal de la direction remplacé par écrit", "Relance le client du devis 107", "Relance le client du devis 170"]]);
 });
 
 function fakeTranscriber(words) {

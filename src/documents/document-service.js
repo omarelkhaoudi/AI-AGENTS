@@ -74,7 +74,7 @@ export class HkidsDocumentService {
     });
   }
 
-  async generate(input = {}, { createdById = null, replaceExisting = false } = {}) {
+  async generate(input = {}, { createdById = null, replaceExisting = false, channel = "cockpit" } = {}) {
     assertCompanyComplete();
     const { document, template, pdf, docx } = await this.#oneAtATime(() => this.#issue(input, { createdById, replaceExisting }));
 
@@ -83,7 +83,7 @@ export class HkidsDocumentService {
     // over, so a listener may issue a document in turn.
     for (const listener of this.#listeners) {
       try {
-        await listener({ document, replaced: replaceExisting, createdById });
+        await listener({ document, replaced: replaceExisting, createdById, channel });
       } catch {
         // A listener reports its own failures.
       }

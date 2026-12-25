@@ -79,6 +79,11 @@ export const AUDIT_EVENT_TYPES = Object.freeze([
   "message_refused",
   // A voice note of the direction, said back and confirmed by « oui ».
   "voice_instruction_confirmed",
+  // The same, but the direction wrote other words in its place.
+  "voice_instruction_corrected",
+  // A quote, an invoice, an order… issued under its number, or issued again
+  // in place of the one before: which, for whom, from where.
+  "document_issued",
   // One of the company's numbers added, suspended, taken back, disconnected
   // or made the main one (whatsapp-lines.js).
   "whatsapp_line_changed",
@@ -139,6 +144,8 @@ export const AUDIT_EVENT_LABELS = Object.freeze({
   message_send_failed: "Message non parti",
   message_refused: "Message refusé",
   voice_instruction_confirmed: "Vocal de la direction confirmé",
+  voice_instruction_corrected: "Vocal de la direction remplacé par écrit",
+  document_issued: "Document émis",
   whatsapp_line_changed: "Numéro WhatsApp modifié",
   whatsapp_link_changed: "Échange WhatsApp rattaché",
   audit_exported: "Journal exporté",

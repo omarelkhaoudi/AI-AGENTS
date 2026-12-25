@@ -84,3 +84,24 @@ test("the same message prepared twice for one recipient is kept once, in its lat
   assert.equal(body.messages.length, 1);
   assert.equal(body.messages[0].message, "Version corrigée");
 });
+
+test("no message is prepared for the direction itself: it reads the answer", async (t) => {
+  const outputs = [];
+  const isDirector = (p) => p.instructions.startsWith("Tu es Le Gérant");
+  const call = (name, args) => ({ output: [{ type: "function_call", name, call_id: name, arguments: JSON.stringify(args) }] });
+  const client = { responses: { create: async (payload) => {
+    const answered = payload.input.filter((item) => item.type === "function_call_output");
+    if (isDirector(payload)) {
+      return answered.length > 0 ? { output_text: "Le devis est prêt.", output: [] } : call("deleguer_a_un_agent", { agent: "commercial", mission: "Où en est le devis ?" });
+    }
+    outputs.push(...answered.map((item) => item.output));
+    return answered.length > 0 ? { output_text: "Le devis est prêt.", output: [] } : call("preparer_message_whatsapp", { destinataire: "La direction", telephone: "", type: "autre", message: "Le devis est prêt." });
+  } } };
+  const { app, inject } = await buildAuthenticatedApi({ repository: new InMemoryRepository(), agentClient: client });
+  t.after(() => app.close());
+
+  const body = JSON.parse((await inject({ method: "POST", url: "/api/agent/chat", payload: { message: "Où en est le devis ?" } })).body);
+
+  assert.equal(body.messages.length, 0);
+  assert.match(outputs.join(" "), /Aucun message ne se prépare pour la direction/);
+});

@@ -1055,6 +1055,9 @@ export function buildApi({
     const tell = async (line) => {
       await improvementRecords.taskNote(number, line, { prepared: false });
       await teamFeed.log({ agent: SPECIALISTS[task.task.agent] ? task.task.agent : "director", kind: "amelioration", text: `Tâche n° ${number} : ${line}`, ref: `anomalie:${number}`, by: "cockpit" });
+      // The direction gave the instruction on WhatsApp: it learns there too
+      // that something waits for it.
+      await whatsApp.linkedTaskStopped(number, line);
     };
     const silent = task.answers.filter((answer) => answer.result === "terminée sans précision");
     if (silent.length > 0) {
@@ -1087,6 +1090,7 @@ export function buildApi({
       `Tâche n° ${number} : ${task.fact}${task.task.person ? ` (client : ${task.task.person})` : ""}${task.orderNumber ? `, commande ${task.orderNumber}` : ""}.`,
       instruction ? `Instruction de la direction : « ${instruction} ».` : "",
       `Réponses des tâches dont elle dépend : ${task.answers.map((answer) => `tâche n° ${answer.number} (${answer.fact}${answer.person ? `, ${answer.person}` : ""}) : ${answer.result}`).join(" ; ")}.`,
+      task.answers.some((answer) => answer.corrected) ? `Réponse corrigée par l'équipe : ${task.answers.filter((answer) => answer.corrected).map((answer) => `tâche n° ${answer.number}`).join(", ")}. Seule la réponse ci-dessus compte ; toute réponse antérieure de cette tâche lue ailleurs (fil de l'équipe) est annulée et n'est pas une contradiction.` : "",
       without.length > 0 ? `La direction a choisi d'écrire sans ${without.map((entry) => `la tâche n° ${entry.number} (${entry.fact})`).join(" ni ")}, qui n'a pas abouti : n'écris rien de ce qu'elle devait vérifier, ni date ni montant ni promesse sur ce point.` : "",
       "Prépare avec preparer_message_whatsapp le message au client, en n'écrivant que ce que ces réponses disent : aucune date, aucun montant, aucune promesse qu'elles ne donnent pas. Si elles se contredisent, ou ne suffisent pas à répondre au client, ne prépare aucun message et dis en une phrase ce qui manque ou se contredit."
     ].filter(Boolean).join("\n");

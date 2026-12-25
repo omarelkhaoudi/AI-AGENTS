@@ -647,6 +647,8 @@ function createImprovementBook({ book: stored, clock }) {
           }
         } else {
           Object.assign(task, { status: "en_cours", reopenedAt: at, reopenedBy: by, reopenReason: said });
+          // Kept as history: no longer what the task found.
+          task.proofs = task.proofs.map((entry) => ({ ...entry, replaced: true }));
           if (anomaly.status === "levee" && anomaly.source === "signalee") {
             anomaly.status = anomaly.cause ? "analysee" : "a_analyser";
           }
@@ -801,14 +803,16 @@ function workshopFacts(orders) {
 // The anomalies as the direction follows them: what is open, given to nobody,
 // late, and resolved but waiting for its closure to be confirmed.
 // What the tasks a linked task depended on found: their resolution and the
-// words of their proofs.
+// words of their proofs. A task reopened then finished again answers with its
+// new words only (a proof older than the reopening, kept before proofs were
+// marked, is left out by its date).
 function linkedView(anomalies, number) {
   const anomaly = anomalies.find((entry) => entry.number === number);
   const dropped = anomaly.task?.dropped ?? [];
   const answers = (anomaly.task?.dependsOn ?? []).filter((needed) => !dropped.includes(needed)).map((needed) => {
     const before = anomalies.find((entry) => entry.number === needed);
-    const said = [before?.task?.resolution, ...(before?.task?.proofs ?? []).map((proof) => proof.text)].map((part) => String(part ?? "").trim()).filter(Boolean);
-    return Object.freeze({ number: needed, fact: before?.fact ?? "", person: before?.task?.person ?? "", result: [...new Set(said)].join(" ; ") || "terminée sans précision" });
+    const said = [before?.task?.resolution, ...(before?.task?.proofs ?? []).filter((proof) => !proof.replaced && !(before.task.reopenedAt && proof.at < before.task.reopenedAt)).map((proof) => proof.text)].map((part) => String(part ?? "").trim()).filter(Boolean);
+    return Object.freeze({ number: needed, fact: before?.fact ?? "", person: before?.task?.person ?? "", result: [...new Set(said)].join(" ; ") || "terminée sans précision", corrected: Boolean(before?.task?.reopenedAt) });
   });
   // The tasks the direction chose to do without: what they were to find.
   const without = dropped.map((needed) => Object.freeze({ number: needed, fact: anomalies.find((entry) => entry.number === needed)?.fact ?? "" }));

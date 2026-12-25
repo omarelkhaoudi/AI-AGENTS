@@ -243,3 +243,32 @@ test("a team task waiting for another gets its message, with the answer, once th
   assert.match(waiting[0].message, /priorité moyenne/);
   assert.equal(meta.to(COMPTA).length, 0, "not before validation");
 });
+
+test("a task reopened then finished again answers with its new words only, and the direction is told on WhatsApp what was not written", async (t) => {
+  const { inject, meta, missions, finish, drafts, rewrite } = await cockpit(t, { write: () => ({ answer: "Les réponses se contredisent.", messages: [] }) });
+  await inject({ method: "POST", url: "/api/agent/chat", payload: { message: INSTRUCTION } });
+  for (const number of [1, 2]) {
+    await inject({ method: "POST", url: `/api/whatsapp/drafts/${number}/send`, payload: {} });
+  }
+  await finish(1, "Commande 165 en fabrication");
+  await finish(2, "Acompte reçu");
+  assert.ok(meta.sent.some((entry) => /^Tâche n° 3 : le message au client n'est pas rédigé : Les réponses se contredisent\. La tâche attend votre décision/.test(entry.text)));
+
+  rewrite(() => ({ answer: "Préparé.", messages: [{ agent: "commercial", recipient: "Client Exemple", phone: CLIENT, kind: "autre", message: "Bonjour, la fabrication commencera après l'acompte." }] }));
+  const reopened = await inject({ method: "POST", url: "/api/improvement/anomalies/1/closure", payload: { decision: "rouvrir", note: "réponse à corriger" } });
+  assert.equal(reopened.statusCode, 200);
+  await finish(1, "Fabrication pas commencée");
+  const { mission } = missions.at(-1);
+  assert.match(mission, /Fabrication pas commencée/);
+  assert.doesNotMatch(mission, /en fabrication/, "the replaced answer is gone");
+  assert.match(mission, /Réponse corrigée par l'équipe : tâche n° 1\./);
+  assert.ok((await drafts()).waiting.some((draft) => draft.task === 3));
+});
+
+test("the day's summary tells the direction's own tasks apart from the anomalies", async (t) => {
+  const { app, inject, meta } = await cockpit(t);
+  await inject({ method: "POST", url: "/api/agent/chat", payload: { message: INSTRUCTION } });
+  const open = (await inject({ method: "GET", url: "/api/improvement" })).json().anomalies.filter((entry) => entry.source === "instruction");
+  await app.whatsApp.anomalySummary({ open, severe: [], unassigned: [], late: [], blocked: [], toConfirm: [] }, NOW);
+  assert.match(meta.sent.at(-1).text, /: 0 ouverte\(s\)\. Tâches de vos instructions en cours : 3\./);
+});

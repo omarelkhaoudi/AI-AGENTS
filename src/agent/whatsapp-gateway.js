@@ -1164,6 +1164,11 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
       await toDirection(`Tâche n° ${anomaly.number} terminée par ${anomaly.task.resolvedBy} : ${anomaly.task.resolution} (${anomaly.fact}).${files > 0 ? ` ${files === 1 ? "Une pièce jointe" : `${files} pièces jointes`} à voir dans le cockpit.` : ""} Après vérification, répondez « clôture tâche ${anomaly.number} », ou « rouvrir tâche ${anomaly.number} : pourquoi ».`);
     },
 
+    // A linked task the cockpit could not prepare: why, and that it waits.
+    async linkedTaskStopped(number, line) {
+      await toDirection(`Tâche n° ${number} : ${clip(line, 900)} La tâche attend votre décision dans le cockpit, vue « Amélioration ».`);
+    },
+
     async taskReopened(anomaly) {
       const { task } = anomaly;
       if (client && task.phone) {
@@ -1175,8 +1180,13 @@ export function createWhatsAppGateway({ config, client, inbox, teamBook, agent, 
     async anomalySummary(board, today) {
       const list = (entries, describe) => entries.slice(0, 6).map((anomaly) => `  · n° ${anomaly.number} ${describe(anomaly)}`);
       const short = (anomaly) => clip(anomaly.fact.replace(/^BC \S+ \([^)]*\) : /, `BC ${anomaly.orderNumber} : `), 90);
+      // The direction's own instructions are tasks, not anomalies.
+      const isTask = (anomaly) => anomaly.source === "instruction";
+      const open = board.open.filter((anomaly) => !isTask(anomaly)).length;
+      const severe = board.severe.filter((anomaly) => !isTask(anomaly)).length;
+      const given = board.open.length - open;
       await toDirection([
-        `Résumé des anomalies du ${frenchDate(isoDate(today))} : ${board.open.length} ouverte(s)${board.severe.length > 0 ? `, dont ${board.severe.length} grave(s)` : ""}.`,
+        `Résumé des anomalies du ${frenchDate(isoDate(today))} : ${open} ouverte(s)${severe > 0 ? `, dont ${severe} grave(s)` : ""}.${given > 0 ? ` Tâches de vos instructions en cours : ${given}.` : ""}`,
         ...(board.unassigned.length > 0 ? [`- Sans responsable (${board.unassigned.length}) :`, ...list(board.unassigned, short)] : []),
         ...(board.late.length > 0 ? [`- En retard sur l'échéance (${board.late.length}) :`, ...list(board.late, (anomaly) => `${anomaly.task.person || anomaly.task.agent}, prévue le ${frenchDate(anomaly.task.dueDate)}`)] : []),
         ...((board.blocked ?? []).length > 0 ? [`- Bloquées (${board.blocked.length}) :`, ...list(board.blocked, (anomaly) => `${anomaly.task.person || anomaly.task.agent} : ${clip(anomaly.task.blockedReason ?? "", 80)}`)] : []),

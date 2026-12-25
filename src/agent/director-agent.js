@@ -3107,7 +3107,14 @@ async function runCoherence({ checkCoherence, outcome }) {
   };
 }
 
+// The direction reads the answer itself: a message drafted to it would wait
+// in « Validations » for its own approval.
+const TO_DIRECTION = /^(?:(?:la|le)\s+)?(?:direction|dirigeante?|g[ée]rante?|directeur|directrice)$/i;
+
 function recordMessage(args, agent, outcome) {
+  if (TO_DIRECTION.test(text(args?.destinataire))) {
+    return { ok: false, erreur: "Aucun message ne se prépare pour la direction : elle lit déjà ta réponse. Dis-lui directement ce que tu as à lui dire." };
+  }
   const email = args?.canal === "email";
   const result = email ? draftEmailMessage(args, { agent }) : draftWhatsAppMessage(args, { agent });
   if (!result.ok) {

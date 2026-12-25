@@ -26,7 +26,7 @@ import { needsValidation, toolHasAmount } from "./held-actions.js";
 import { defaultHeldTools } from "./agent-config.js";
 import { readsOnlyTool } from "../security/rights.js";
 import { configTools } from "./config-tools.js";
-import { COMPANY, brandPayload, defaultVatRate, isPilotCompany } from "../company/company-profile.js";
+import { COMPANY, brandPayload, defaultVatRate, isPilotCompany, noPlansText } from "../company/company-profile.js";
 import { percentOfRate, rateOfPercent } from "../company/currency.js";
 import { AUTOMATION_TOOL_NAMES, CREATE_AUTOMATION_TOOL, LIST_AUTOMATIONS_TOOL, runAutomationTool } from "./automation-tools.js";
 import { createMemoryHrBook } from "./hr-book.js";
@@ -1743,7 +1743,7 @@ async function prepareDocument(args, { documentService, clock, outcome, books, o
     return { ok: false, erreur: "Un reçu dit ce qu'il règle : donner reference_devis (ou reference_facture). S'il manque, demande-le à la direction." };
   }
   if (Object.keys(PAYMENT_RULES).length === 0) {
-    return { ok: false, erreur: "Aucun échéancier de paiement n'est fixé pour l'entreprise : la direction les règle dans Entreprise, Règles de vente. Aucun document n'est préparé avant." };
+    return { ok: false, erreur: `Document non préparé : ${noPlansText()}.` };
   }
   const termsRule = PAYMENT_RULES[args.conditions_paiement] ?? PAYMENT_RULES[STANDARD_PLAN];
   if (!COMPANY.paymentPlans && termsRule === PAYMENT_RULES["50/50"] && !purchaseOrder) {

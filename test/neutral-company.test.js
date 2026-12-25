@@ -94,7 +94,7 @@ test("another company's workshop follows the route of its trade, with the CNC on
 });
 
 test("nothing of the pilot reaches the model when another company's agents work", () => {
-  const seen = asCompany(`
+  const script = `
     const { mkdtemp } = await import("node:fs/promises");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
@@ -109,9 +109,15 @@ test("nothing of the pilot reaches the model when another company's agents work"
     for (const agent of Object.keys(SPECIALISTS)) await director.chat({ message: "Bonjour", agent });
     const all = sent.join(" ");
     const traces = new RegExp("H-KIDS|H KIDS|HKIDS|Hiba|Omar|Marrakech|enfant|nuage|cabane|60/20/20|la laque |de laque |Laque|chevet|MDF|Sodipeint|meuble", "g");
-    console.log(JSON.stringify({ calls: sent.length, traces: [...new Set([...all.matchAll(traces)].map((match) => all.slice(Math.max(0, match.index - 50), match.index + 30)))], atlas: all.includes("Atlas"), leader: all.includes("Sara Benali"), plan: all.includes("50 % à la commande") }));`,
-  { COMPANY_LEADERS: "Sara Benali", COMPANY_PAYMENT_PLANS: "50 % à la commande ; 50 % à la livraison", OPENAI_API_KEY: "" });
+    console.log(JSON.stringify({ calls: sent.length, traces: [...new Set([...all.matchAll(traces)].map((match) => all.slice(Math.max(0, match.index - 50), match.index + 30)))], atlas: all.includes("Atlas"), leader: all.includes("Sara Benali"), plan: all.includes("50 % à la commande"), missing: all.includes("aucun échéancier de paiement n'est fixé") }));`;
+  const seen = asCompany(script, { COMPANY_LEADERS: "Sara Benali", COMPANY_PAYMENT_PLANS: "50 % à la commande ; 50 % à la livraison", OPENAI_API_KEY: "" });
   assert.ok(seen.calls > 5, "the Director and its agents were asked");
   assert.deepEqual(seen.traces, [], "no trace of the pilot in what the model reads");
   assert.ok(seen.atlas && seen.leader && seen.plan, "the company's own name, leader and plans instead");
+
+  // Before it sets its plans (seen on 25/12/2026: the Director of a company
+  // without any asked for the pilot's 60/20/20 to be put back).
+  const before = asCompany(script, { COMPANY_LEADERS: "Sara Benali", OPENAI_API_KEY: "" });
+  assert.deepEqual(before.traces, [], "nor before it has set its plans");
+  assert.ok(before.missing, "the agents say the plans are missing");
 });

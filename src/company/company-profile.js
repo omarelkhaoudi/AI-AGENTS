@@ -401,12 +401,28 @@ const PILOT_EXAMPLES = Object.freeze([
   ["« le MDF 18 mesure 18,3 »", "« la tôle de 2 mesure 2,1 »"]
 ].map((pair) => Object.freeze(pair)));
 
+// Why a company without payment plans prepares no document, and what its
+// direction does about it.
+export function noPlansText(company = COMPANY) {
+  return company.paymentPlansPending
+    ? "les échéanciers de paiement sont enregistrés, mais pas encore appliqués : la direction redémarre le cockpit (Entreprise), aucun document n'est préparé avant"
+    : "aucun échéancier de paiement n'est fixé pour l'entreprise : la direction les règle dans le cockpit (Entreprise, Règles de vente), aucun document n'est préparé avant ; n'en propose et n'en suppose aucun";
+}
+
 // The pilot's schedules, as its instructions name them, told in the
 // company's own plans.
 function brandPlans(text, company) {
   const plans = company.paymentPlans;
   if (!plans) {
-    return text;
+    // None set yet: the agents say what is missing and where it is set,
+    // instead of naming the pilot's.
+    const none = noPlansText(company);
+    return text
+      .replaceAll("conditions 60/20/20 par défaut (seuls échéanciers approuvés : 60/20/20 ; en exception 50/30/20, 40/40/20, 100 % ; 50/50 sur bon de commande)", none)
+      .replaceAll("60/20/20 par défaut, 50/50 seulement sur un bon de commande si c'est demandé.", `Conditions de paiement : ${none}.`)
+      .replaceAll("60/20/20 par défaut ; 50/50 seulement pour un bon de commande.", `Conditions de paiement : ${none}.`)
+      .replaceAll(" (20 % après installation en 60/20/20)", "")
+      .replaceAll("60/20/20", "l'échéancier de l'entreprise");
   }
   const standard = plans[0].key;
   const all = plans.map((plan) => `${plan.key} (${plan.label.replace(/\.$/, "")})`).join(" ; ");

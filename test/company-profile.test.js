@@ -73,7 +73,12 @@ test("a client company has its own payment plans and its own tag in document fil
   assert.match(told, /conditions 50\/50 par défaut \(seuls échéanciers approuvés : 50\/50 \(50 % à la commande ; 50 % à la livraison\) ; 100 \(100 % à la commande\)\)/);
   assert.doesNotMatch(told, /60\/20\/20/);
   // Without its own plans, a client company is told the pilot's, unchanged.
-  assert.match(brandText("Le BC suit le 60/20/20.", OTHER), /60\/20\/20/);
+  // Without plans of its own, it is never told the pilot's: what is missing,
+  // and where it is set.
+  const none = brandText("conditions 60/20/20 par défaut (seuls échéanciers approuvés : 60/20/20 ; en exception 50/30/20, 40/40/20, 100 % ; 50/50 sur bon de commande). Le BC suit le 60/20/20.", { ...OTHER, paymentPlans: null });
+  assert.doesNotMatch(none, /60\/20\/20|50\/50|40\/40/);
+  assert.match(none, /aucun échéancier de paiement n'est fixé.*Règles de vente/);
+  assert.match(brandText("60/20/20 par défaut ; 50/50 seulement pour un bon de commande.", { ...OTHER, paymentPlans: null, paymentPlansPending: true }), /redémarre le cockpit/);
 });
 
 test("a subscription sets the AI budget and counts the people who sign in", async () => {

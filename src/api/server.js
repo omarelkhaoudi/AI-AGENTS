@@ -1563,6 +1563,16 @@ export function buildApi({
   // server process calls this on a timer, so the anomaly is found anyway.
   app.decorate("sweepAnomalies", async () => syncAnomalies(await workshop.book()));
   app.decorate("whatsApp", whatsApp);
+  // The Facebook Page subscribed to the application, at each start of the
+  // server process: without it Meta sends no message nor comment. A failure
+  // is told to the direction on the team's feed, with what to do.
+  app.decorate("subscribeSocialPage", async () => {
+    const result = await social.subscribePage();
+    if (result && !result.ok) {
+      await teamFeed.log({ agent: "community_manager", kind: "reseaux", text: `Réseaux : la Page Facebook n'a pas pu être abonnée chez Meta, aucun message ni commentaire n'arrivera (${result.erreur}). Vérifier le jeton de la Page et ses autorisations (guide de branchement des réseaux), puis redémarrer le cockpit.`, by: "meta" }).catch(() => {});
+    }
+    return result;
+  });
   // For tests and a clean shutdown: resolves once the linked tasks freed are prepared.
   app.decorate("linkedTasksIdle", () => linkedWork);
   // Files every document in its client's folder; run after each document,
@@ -6085,6 +6095,15 @@ export function buildApi({
         }
         return sendDomainError(reply, "La réponse n'a pas pu être modifiée.", error);
       }
+    });
+
+    // The Page subscribed again on demand, by the direction (after a new token).
+    app.post("/api/social/subscribe", decisionRouteOptions(), async (request, reply) => {
+      const result = await app.subscribeSocialPage();
+      if (!result) {
+        return reply.code(409).send({ error: "Les réseaux ne sont pas branchés : il manque des réglages Meta.", details: { missing: social.status().manquant } });
+      }
+      return reply.code(result.ok ? 200 : 502).send({ abonnementPage: result });
     });
 
     // Meta's webhook for the Page (messages, feed) and the Instagram account

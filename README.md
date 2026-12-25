@@ -593,9 +593,9 @@ Mise en route, une fois (le pas à pas complet, avec les essais : [docs/whatsapp
 4. Dans Webhooks, déclarer l'URL de rappel `https://<votre-domaine>/webhooks/meta`
    avec le même `META_VERIFY_TOKEN`. Abonner l'objet **Page** aux champs
    `messages` et `feed`, et l'objet **Instagram** aux champs `messages` et
-   `comments`. Puis abonner la Page à l'application
-   (`POST {page-id}/subscribed_apps?subscribed_fields=messages,feed`) : sans
-   cela, Meta n'envoie rien.
+   `comments`. Le cockpit abonne lui-même la Page à l'application à chaque
+   démarrage (sans cela, Meta n'envoie rien) et dit un échec sur le fil de
+   l'équipe.
 
 Sans ces clés, tout fonctionne dans le cockpit (boîte, prospects, publications à
 valider), mais rien n'est envoyé.

@@ -41,6 +41,7 @@ function fakeGraph({ refuse = null, containerStatus = ["IN_PROGRESS", "FINISHED"
     if (path === "ig-1/media_publish") return answer({ id: "ig-post-1" });
     if (path === "page-1/photos") return answer({ id: "photo-1", post_id: "page-1_post-1" });
     if (path === "page-1/feed") return answer({ id: "page-1_post-2" });
+    if (path === "page-1/subscribed_apps") return answer({ success: true });
     if (path === "page-1") return answer({ name: "H-Kids", followers_count: 1200 });
     if (path === "page-1/posts") return answer({ data: [{ id: "p1", message: "Lit cabane", created_time: "2026-11-10", reactions: { summary: { total_count: 40 } }, comments: { summary: { total_count: 5 } } }] });
     if (path === "ig-1") return answer({ username: "hkids.ma", followers_count: 5400, media_count: 210 });
@@ -321,4 +322,34 @@ test("the server: a reply is changed before it is decided — the new text waits
   assert.deepEqual([sent.platform, sent.edited, sent.kind], ["instagram", true, "reponse_message"]);
   assert.match(sent.prepared, /^Oui, partout au Maroc\.\n\nLoi 09-08 : /, "what the agent prepared, as it was");
   assert.match(sent.sent, /^Oui, nous livrons à Tanger/);
+});
+
+test("the cockpit subscribes the Page to the application itself — without it Meta sends nothing — and tells the direction when Meta refuses", async (t) => {
+  const graph = fakeGraph();
+  const client = createMetaSocialClient({ config, fetchImpl: graph.fetchImpl });
+  assert.deepEqual(await client.subscribePage(), { fields: ["messages", "feed"] });
+  const call = graph.calls.at(-1);
+  assert.deepEqual([call.method, call.path, new URL(call.url).searchParams.get("subscribed_fields")], ["POST", "page-1/subscribed_apps", "messages,feed"]);
+  assert.equal(call.url.includes("test-page-token"), false, "the token travels in the header, never in the address");
+
+  const build = async (fetchImpl, socialConfig = config) => {
+    const teamBook = createMemoryTeamBook({ clock, agents: SPECIALIST_IDS });
+    const built = await buildAuthenticatedApi({ repository: new InMemoryRepository(), directorAgent: { isConfigured: () => false, chat: async () => ({}) }, socialConfig, socialStore: createMemorySocialInbox({ clock }), socialFetch: fetchImpl, teamBook, whatsAppTranscriber: null, clock });
+    t.after(() => built.app.close());
+    return { ...built, teamBook };
+  };
+  const working = await build(graph.fetchImpl);
+  assert.equal((await working.app.subscribeSocialPage()).ok, true);
+  assert.deepEqual(JSON.parse((await working.inject({ method: "GET", url: "/api/social" })).body).abonnementPage.champs, ["messages", "feed"]);
+
+  const refused = await build(fakeGraph({ refuse: { path: "page-1/subscribed_apps", code: 200 } }).fetchImpl);
+  const failed = await refused.app.subscribeSocialPage();
+  assert.deepEqual([failed.ok, failed.code], [false, "META_REQUEST_FAILED"]);
+  const told = (await refused.teamBook.activity({ limit: 20 })).filter((entry) => /Page Facebook n'a pas pu être abonnée/.test(entry.text));
+  assert.equal(told.length, 1, "the direction is told, with what to do");
+  assert.equal((await refused.inject({ method: "POST", url: "/api/social/subscribe", payload: {} })).statusCode, 502);
+
+  const unplugged = await build(graph.fetchImpl, loadMetaSocialConfig({}));
+  assert.equal(await unplugged.app.subscribeSocialPage(), null, "nothing is asked of Meta without its settings");
+  assert.equal((await unplugged.inject({ method: "POST", url: "/api/social/subscribe", payload: {} })).statusCode, 409);
 });

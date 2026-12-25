@@ -218,6 +218,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
 try {
   await app.listen({ port, host });
   app.syncArchive();
+  app.subscribeSocialPage().catch((error) => app.log.error(error));
 } catch (error) {
   app.log.error(error);
   process.exit(1);

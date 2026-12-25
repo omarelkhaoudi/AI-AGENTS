@@ -70,13 +70,7 @@ Dans l'application Meta → **Webhooks** :
 - Objet **Page** : s'abonner aux champs **messages** et **feed** (les commentaires de la Page arrivent par `feed`).
 - Objet **Instagram** : s'abonner aux champs **messages** et **comments**.
 
-Ensuite, **abonner la Page à l'application**, une seule fois. Sans cette étape, Meta n'envoie rien, même si le webhook est bien déclaré. Le cockpit ne fait pas cette étape lui-même. Dans le Graph API Explorer, avec le jeton de la Page :
-
-```
-POST {id-de-la-page}/subscribed_apps?subscribed_fields=messages,feed
-```
-
-Meta doit répondre `{"success": true}`.
+La Page doit aussi être **abonnée à l'application**, sinon Meta n'envoie rien, même si le webhook est bien déclaré. **Le cockpit le fait lui-même à chaque démarrage**, avec le jeton de la Page (champs `messages` et `feed`). S'il échoue, il l'écrit à la direction sur le fil de l'équipe, avec la raison donnée par Meta : le plus souvent, il manque l'autorisation `pages_manage_metadata` au jeton. Après un nouveau jeton, redémarrer le cockpit suffit.
 
 Chaque appel de Meta est vérifié avec une signature faite à partir de `META_APP_SECRET`. Un appel non signé est refusé.
 
@@ -108,4 +102,4 @@ Puis passer l'application en mode « Publié », et refaire un message privé de
 | « Meta a refusé la demande » avec un code de permission | Il manque une autorisation au jeton (étape 1.4), ou il faut l'accès avancé (étape 1.6). Générer un nouveau jeton, le remettre avec `set-secret.sh`, puis redémarrer le cockpit. |
 | « Aucun compte Instagram n'est relié » | Il manque `META_INSTAGRAM_ID` : le relever (étape 1.8), puis le mettre avec `set-secret.sh --visible`. |
 | « Instagram exige une photo à une adresse publique https » | Une publication Instagram doit avoir une photo JPEG en ligne. Facebook accepte un texte seul. |
-| Rien n'arrive dans le cockpit | Dans l'ordre : l'URL de rappel et le jeton de vérification (étape 3), les champs abonnés, l'abonnement de la Page à l'application (`subscribed_apps`), puis le mode de l'application. En mode développement, seuls les comptes qui ont un rôle sont transmis. |
+| Rien n'arrive dans le cockpit | Dans l'ordre : l'URL de rappel et le jeton de vérification (étape 3), les champs abonnés, le message d'échec de l'abonnement de la Page sur le fil de l'équipe, puis le mode de l'application. En mode développement, seuls les comptes qui ont un rôle sont transmis. |

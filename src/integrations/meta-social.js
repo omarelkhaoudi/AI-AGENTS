@@ -22,6 +22,9 @@ export const MAX_MESSAGE_LENGTH = Object.freeze({ facebook: 2000, instagram: 100
 export const MAX_COMMENT_REPLY_LENGTH = 2000;
 export const MAX_CAPTION_LENGTH = 2200;
 export const SOCIAL_PLATFORMS = Object.freeze({ instagram: "Instagram", facebook: "Facebook" });
+// What the Page is subscribed to, so that Meta sends its messages and its
+// comments to the webhook (Instagram's come through the same Page).
+export const PAGE_SUBSCRIBED_FIELDS = Object.freeze(["messages", "feed"]);
 // Meta's codes for a message sent outside the 24-hour window.
 const OUTSIDE_WINDOW_SUBCODES = new Set([2018278, 2534022]);
 const REQUIRED_KEYS = Object.freeze({
@@ -97,6 +100,17 @@ export function createMetaSocialClient({ config, fetchImpl = globalThis.fetch, s
   return Object.freeze({
     configured: true,
     instagram: Boolean(config.instagramId),
+
+    // The Page subscribed to the application: without it, Meta sends nothing
+    // to the webhook, however well it is declared. Asking again changes
+    // nothing, so it is asked at each start.
+    async subscribePage() {
+      const answer = await graph("POST", `${config.pageId}/subscribed_apps`, { query: { subscribed_fields: PAGE_SUBSCRIBED_FIELDS.join(",") } });
+      if (answer?.success !== true) {
+        throw new MetaSocialError("Meta n'a pas confirmé l'abonnement de la Page.", "META_SUBSCRIBE_UNCONFIRMED");
+      }
+      return { fields: [...PAGE_SUBSCRIBED_FIELDS] };
+    },
 
     // A private message, to the person who wrote (their Page- or
     // Instagram-scoped id, as the webhook gave it). Returns Meta's message id.

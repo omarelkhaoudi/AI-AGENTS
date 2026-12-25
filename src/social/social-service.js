@@ -62,6 +62,9 @@ export function createSocialService({ inbox, client = null, config = { configure
     }
   }
 
+  // Whether the Page is subscribed to the application, as last asked.
+  let subscription = null;
+
   const service = Object.freeze({
     connected: Boolean(client),
 
@@ -69,8 +72,24 @@ export function createSocialService({ inbox, client = null, config = { configure
       return {
         connecte: Boolean(client),
         instagram: Boolean(client?.instagram),
-        manquant: [...(config.missing ?? [])]
+        manquant: [...(config.missing ?? [])],
+        abonnementPage: subscription ? { ...subscription } : null
       };
+    },
+
+    // Subscribes the Page to the application (Meta sends nothing without
+    // it). Never throws: the result is kept for the status and returned.
+    async subscribePage() {
+      if (!client) {
+        return null;
+      }
+      try {
+        const { fields } = await client.subscribePage();
+        subscription = { ok: true, champs: fields, at: clock().toISOString(), erreur: null };
+      } catch (error) {
+        subscription = { ok: false, champs: [], at: clock().toISOString(), erreur: error.message ?? String(error), code: error.code ?? null };
+      }
+      return { ...subscription };
     },
 
     // A webhook call from Meta, already authenticated by its signature.

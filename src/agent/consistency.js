@@ -35,7 +35,7 @@ export function checkConsistency(recordsByDomain = {}) {
       findings.push(finding({
         severity: deposit.dueStatus === "overdue" ? "high" : "medium",
         code: "PRODUCTION_WITHOUT_DEPOSIT",
-        fact: `La commande ${file.orderId} est en atelier (${file.status}) alors que l'acompte ${deposit.id}${amountOf(deposit)} n'est pas encaissé${deposit.dueStatus === "overdue" ? " et en retard" : ""}.`,
+        fact: `La commande ${named(order)} est en atelier (${stateOf(file)}) ${deposit.statement ? `alors qu'${deposit.statement}` : `alors que l'acompte ${deposit.id}${amountOf(deposit)} n'est pas encaissé${deposit.dueStatus === "overdue" ? " et en retard" : ""}`}.`,
         agents: ["production", "finance", "commercial"],
         action: "Décider si la fabrication continue avant l'acompte, et relancer le client."
       }));
@@ -62,7 +62,7 @@ export function checkConsistency(recordsByDomain = {}) {
       findings.push(finding({
         severity: "medium",
         code: "ORDER_WITHOUT_ACCEPTED_QUOTE",
-        fact: `La commande ${order.id} existe alors que son devis ${quote.id} est au statut « ${quote.status} ».`,
+        fact: `La commande ${named(order)} existe alors que son devis ${named(quote)} est au statut « ${stateOf(quote)} ».`,
         agents: ["commercial", "production"],
         action: "Faire confirmer le devis par le client ou mettre la commande en attente."
       }));
@@ -88,7 +88,7 @@ export function checkConsistency(recordsByDomain = {}) {
       findings.push(finding({
         severity: "medium",
         code: "PURCHASE_FOR_CLOSED_ORDER",
-        fact: `L'achat ${need.item ?? need.id} est prévu pour la commande ${orderId}, déjà ${order.status}.`,
+        fact: `L'achat ${need.item ?? need.id} est prévu pour la commande ${named(order)}, déjà ${stateOf(order)}.`,
         agents: ["purchasing", "production"],
         action: "Vérifier si cet achat est encore nécessaire."
       }));
@@ -96,7 +96,7 @@ export function checkConsistency(recordsByDomain = {}) {
       findings.push(finding({
         severity: "medium",
         code: "PURCHASE_BEFORE_DEPOSIT",
-        fact: `L'achat urgent ${need.item ?? need.id} sert la commande ${orderId}, dont l'acompte n'est pas encaissé.`,
+        fact: `L'achat ${need.urgency ? "urgent " : ""}${need.item ?? need.id} sert la commande ${named(order)}, ${unpaidDeposit(orderId).statement ? `et ${unpaidDeposit(orderId).statement}` : "dont l'acompte n'est pas encaissé"}.`,
         agents: ["purchasing", "finance"],
         action: "Décider si l'achat est engagé avant l'acompte."
       }));
@@ -110,7 +110,7 @@ export function checkConsistency(recordsByDomain = {}) {
       findings.push(finding({
         severity: "high",
         code: "DELIVERED_NOT_PAID",
-        fact: `La commande ${order.id} est ${order.status} mais le paiement ${payment.id}${amountOf(payment)} est en retard.`,
+        fact: `La commande ${named(order)} est ${stateOf(order)} mais ${payment.statement ?? `le paiement ${payment.id}${amountOf(payment)} est en retard`}.`,
         agents: ["finance", "commercial"],
         action: "Relancer le client pour le solde."
       }));
@@ -120,6 +120,11 @@ export function checkConsistency(recordsByDomain = {}) {
   const rank = { high: 0, medium: 1, low: 2 };
   return Object.freeze(findings.sort((a, b) => rank[a.severity] - rank[b.severity]));
 }
+
+// How a record is said: the company's own records carry the words of the
+// cockpit (label, statusLabel, statement); without them, the raw id and status.
+const named = (entry) => entry.label ?? entry.id;
+const stateOf = (entry) => entry.statusLabel ?? entry.status;
 
 function amountOf(payment) {
   return typeof payment.amount === "number" ? ` (${payment.amount} ${payment.currency ?? "MAD"})` : "";

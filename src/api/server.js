@@ -135,6 +135,8 @@ import { JOURNAL_COLUMNS, accountsFromEnv, buildJournal, journalRows } from "../
 import { AccountingPackError, buildAccountingPack, packFileName } from "../agent/accounting-pack.js";
 import { sageExport } from "../agent/sage-export.js";
 import { createCommercialFileService, normalizeCommercialFileError } from "../documents/commercial-file-service.js";
+import { companyRecords } from "../agent/company-records.js";
+import { BUSINESS_DATA_SOURCES } from "../business-memory/source.js";
 
 // The one outbound tool. It is never routed by a planner, so the only way to
 // raise it is the dedicated endpoint below, and the only way to send it is a
@@ -350,6 +352,10 @@ export function buildApi({
   // The product catalogue (data/catalogue-hkids.xlsx, or HKIDS_CATALOGUE_PATH):
   // its costs of revient give the margin planned on a quote.
   loadCatalogue = createCatalogueLoader(String(process.env.HKIDS_CATALOGUE_PATH ?? "").trim() ? { path: String(process.env.HKIDS_CATALOGUE_PATH).trim() } : {}),
+  // Whether the invented records of src/demo may answer. A company's cockpit
+  // (src/server.js) says no: its figures come from its own books or are
+  // said to be missing.
+  exampleData = true,
   // A seam, not a feature: the derived idempotency key names a day, and a test
   // cannot cross a day boundary by waiting for one.
   clock = () => new Date()
@@ -361,6 +367,7 @@ export function buildApi({
   // Same factory as the tools: BUSINESS_MEMORY_PROVIDER moves the reports and
   // the customer directory to PostgreSQL together, never one without the other.
   const directoryMemory = businessMemory ?? createBusinessMemoryRepository();
+  const examplesOff = !exampleData && directoryMemory.getBusinessDataSource?.()?.recordSource === BUSINESS_DATA_SOURCES.DEMO_MOCK;
   const securityConfig = security ?? foundationConfig.security ?? createSecurityConfig();
   const hkidsDocuments = documentService ?? new HkidsDocumentService({ repository, outputDir: documentOutputDir });
   const archive = createDocumentArchive({ documentService: hkidsDocuments, dir: archiveDir });
@@ -369,7 +376,10 @@ export function buildApi({
   const storage = createStorageMeter({ dirs: [dataDir ?? DATA_DIR, hkidsDocuments.outputDir, archiveDir] });
   // The conversational Director. Its "point entreprise" tool runs the same
   // orchestration as POST /api/director/requests, so both answer alike.
-  const runDirectorRequest = async ({ message, userId }) => {
+  const runDirectorRequest = async ({ message, userId, confidential = true, rights: person = null }) => {
+    if (examplesOff) {
+      return { companyBrief: await composeBrief({ can: (module) => moduleInPlan(module) && (person ? person.can(module) : true), own: null, direction: confidential }) };
+    }
     const orchestratedRequest = await createAndOrchestrateRequest({
       request: { message, createdById: userId, source: "director_agent" },
       repository,
@@ -386,7 +396,8 @@ export function buildApi({
   // The specialised agents read through the same tools, permissions and audit
   // as the planner. A tool call by an agent is recorded under a request of its
   // own, so the trail says which agent read what, and when.
-  const teamToolRegistry = toolRegistry ?? createMvpToolRegistry({ repository, businessMemory: directoryMemory });
+  const everyTool = toolRegistry ?? createMvpToolRegistry({ repository, businessMemory: directoryMemory });
+  const teamToolRegistry = examplesOff ? withoutExampleTools(everyTool) : everyTool;
   const teamExecutionService = new ToolExecutionService({ repository, toolRegistry: teamToolRegistry });
   const executeTeamTool = async (agentId, toolId) => {
     try {
@@ -420,7 +431,15 @@ export function buildApi({
   };
   // The Director's cross-check reads the trades together from the same source
   // the tools read, and reports only its findings.
+  const readCompanyRecords = async () => {
+    const [issued, followUpState, orders, entries, stockState] = await Promise.all([hkidsDocuments.listIssued(), followUps.state(), workshop.book(), cashRecords.entries(), stock.state()]);
+    return companyRecords({ issued, followUpState, followUpDays: followUps.days, orders, entries, purchases: supplierOrdersOverview(stockState ?? {}, localDay(clock())).orders, today: clock() });
+  };
   const checkTeamCoherence = async () => {
+    if (examplesOff) {
+      const own = await readCompanyRecords();
+      return { findings: checkConsistency(own), empty: CONSISTENCY_DOMAINS.every((domain) => own[domain].length === 0) };
+    }
     const source = directoryMemory.getBusinessDataSource?.()?.recordSource;
     const records = {};
     for (const domain of CONSISTENCY_DOMAINS) {
@@ -430,6 +449,9 @@ export function buildApi({
   };
   // An objective is measured on the same records: quotes, orders, payments.
   const loadObjectiveRecords = async () => {
+    if (examplesOff) {
+      return readCompanyRecords();
+    }
     const source = directoryMemory.getBusinessDataSource?.()?.recordSource;
     const records = {};
     for (const domain of OBJECTIVE_DOMAINS) {
@@ -861,8 +883,10 @@ export function buildApi({
     const allowed = await rightsOfPrincipal(principal);
     const can = (module) => moduleInPlan(module) && (allowed ? allowed.can(module) : true);
     const own = await ownershipFor(principal);
+    return composeBrief({ can, own, direction: seesConfidential(request) });
+  };
+  const composeBrief = async ({ can, own, direction }) => {
     const whole = !own;
-    const direction = seesConfidential(request);
     const quiet = (promise) => Promise.resolve(promise).catch(() => null);
     const allOrders = can("atelier") ? await quiet(workshop.book()) : null;
     if (allOrders) {
@@ -2643,6 +2667,9 @@ export function buildApi({
     });
 
     app.post("/api/requests", writeRouteOptions(), async (request, reply) => {
+      if (examplesOff) {
+        return reply.code(503).send({ error: EXAMPLES_OFF_MESSAGE, details: { code: "EXAMPLE_DATA_OFF" } });
+      }
       const validation = normalizeRequestBody(request.body);
       if (!validation.ok) {
         return reply.code(400).send({ error: validation.error });
@@ -2668,6 +2695,9 @@ export function buildApi({
     });
 
     app.post("/api/director/requests", writeRouteOptions(), async (request, reply) => {
+      if (examplesOff) {
+        return reply.code(503).send({ error: EXAMPLES_OFF_MESSAGE, details: { code: "EXAMPLE_DATA_OFF" } });
+      }
       const validation = normalizeRequestBody(request.body);
       if (!validation.ok) {
         return reply.code(400).send({ error: validation.error });
@@ -7560,6 +7590,24 @@ async function runSeedOnce({ repository, getSeedPromise, setSeedPromise }) {
 
   setSeedPromise(seedPromise);
   return seedPromise;
+}
+
+// The planner answers from the invented records only: a company's cockpit does
+// not run it, and says where its real figures are.
+const EXAMPLES_OFF_MESSAGE = "Le Gérant ne peut pas répondre : la clé de l'intelligence artificielle n'est pas réglée sur ce serveur. Les vrais chiffres sont dans le point du jour et dans chaque rubrique.";
+
+// The registry without the tools that read invented records.
+function withoutExampleTools(registry) {
+  const real = (tool) => tool.adapter?.getMetadata?.().dataSource !== BUSINESS_DATA_SOURCES.DEMO_MOCK;
+  return new Proxy(registry, {
+    get(target, key) {
+      if (key === "list") {
+        return () => target.list().filter(real);
+      }
+      const value = target[key];
+      return typeof value === "function" ? value.bind(target) : value;
+    }
+  });
 }
 
 function createDirectorDemoResponse(request, directory = EMPTY_BUSINESS_DIRECTORY) {

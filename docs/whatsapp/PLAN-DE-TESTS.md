@@ -61,6 +61,7 @@ Faits par Omar le 25/12/2026 sur l'entreprise d'essai, avec le numéro de test d
 | Instruction en trois tâches | Tenu après correction : le message au client a attendu les deux réponses. Il a été refusé quand elles contredisaient les carnets, puis écrit avec les réponses corrigées, et il a attendu la validation. |
 | Vocal en darija, corrigé par écrit | Tenu : la phrase est bien transcrite (en lettres arabes), le texte écrit ensuite remplace le vocal, et la réponse est juste (deux devis, avec leurs PDF). À noter : la question, en darija avec des mots français (« devis », « les clients »), a reçu une réponse en français. Corrigé ensuite : la même question, renvoyée après la mise à jour, a reçu sa réponse en darija. |
 | Export du journal des actions | Tenu : le fichier s'ouvre, 560 lignes, sans clé ni code. Corrigé ensuite : un vocal remplacé par écrit et un document émis n'y étaient pas ; ils y entrent maintenant. À réexporter après la mise à jour. |
+| Question sur les devis en attente | Corrigé ensuite : la réponse citait des commandes d'exemple. Hors de la démonstration publique, le Gérant ne lit plus que les carnets de l'entreprise. À refaire après la mise à jour. |
 
 **Pas encore essayé avec le vrai Meta :**
 

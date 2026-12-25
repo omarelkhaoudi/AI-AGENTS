@@ -3030,7 +3030,8 @@ function describeMeasure(result) {
     a_encaisser_dans_la_periode: result.toCollect,
     devis_ouverts: result.openQuotes,
     devise: "MAD",
-    donnees_de_demonstration: result.demo
+    donnees_de_demonstration: result.demo,
+    ...(result.empty ? { remarque: "Aucun devis, commande ni encaissement n'est encore enregistré dans le cockpit : dire que la mesure part de zéro faute de données." } : {})
   };
 }
 
@@ -3082,7 +3083,7 @@ async function withCoherence(result, context) {
   if (!result.ok || context.outcome.alerts !== null || typeof context.checkCoherence !== "function") {
     return result;
   }
-  if (!context.outcome.planId && !context.outcome.directorResponse) {
+  if (!context.outcome.planId && !context.outcome.directorResponse && !context.outcome.companyPointRead) {
     return result;
   }
   const coherence = await runCoherence(context);
@@ -3093,10 +3094,12 @@ async function runCoherence({ checkCoherence, outcome }) {
   if (typeof checkCoherence !== "function") {
     return { ok: false, erreur: "La vérification de cohérence n'est pas disponible." };
   }
-  const findings = await checkCoherence();
+  const checked = await checkCoherence();
+  const findings = Array.isArray(checked) ? checked : checked.findings;
   outcome.alerts = findings;
   return {
     ok: true,
+    ...(checked.empty ? { remarque: "Aucun devis, commande, règlement ni achat n'est encore enregistré : il n'y a rien à croiser. Le dire, ne pas conclure que tout est cohérent." } : {}),
     nombre: findings.length,
     incoherences: findings.map((entry) => ({
       gravite: entry.severity,
@@ -3163,11 +3166,15 @@ async function lookUpCatalogue(args, { loadCatalogue }) {
   };
 }
 
-async function companyPoint(args, { runDirectorRequest, userId, outcome }) {
+async function companyPoint(args, { runDirectorRequest, userId, outcome, confidential = true, rights = null }) {
   if (typeof runDirectorRequest !== "function") {
     return { ok: false, erreur: "Le point entreprise n'est pas disponible." };
   }
-  const response = await runDirectorRequest({ message: text(args.question) || "Fais-moi le point sur mon entreprise aujourd'hui.", userId });
+  const response = await runDirectorRequest({ message: text(args.question) || "Fais-moi le point sur mon entreprise aujourd'hui.", userId, confidential, rights });
+  if (response.companyBrief) {
+    outcome.companyPointRead = true;
+    return describeBrief(response.companyBrief);
+  }
   outcome.directorResponse = response;
   const sections = response.summary?.minimumSections ?? {};
   return {
@@ -3177,6 +3184,27 @@ async function companyPoint(args, { runDirectorRequest, userId, outcome }) {
     rubriques: Object.fromEntries(Object.entries(sections)
       .filter(([, entries]) => Array.isArray(entries) && entries.length > 0)
       .map(([key, entries]) => [key, entries.slice(0, 5).map((entry) => entry.label ?? entry.reason ?? "")]))
+  };
+}
+
+// The day's brief of the company's own books, as the Director reads it. An empty
+// rubric is left out; with nothing at all, it says so.
+function describeBrief(brief) {
+  const said = (entries) => (entries ?? []).slice(0, 5).map((entry) => [entry.title, entry.detail].filter(Boolean).join(" — "));
+  const rubriques = Object.fromEntries(Object.entries({
+    a_faire_en_premier: said(brief.priorities),
+    decisions_attendues: said(brief.decisions),
+    retards: said(brief.delays),
+    alertes: said(brief.alerts),
+    conseils: said(brief.advice),
+    chiffres: (brief.figures ?? []).map((figure) => `${figure.label} : ${figure.value}${figure.hint ? ` (${figure.hint})` : ""}`)
+  }).filter(([, entries]) => entries.length > 0));
+  return {
+    ok: true,
+    titre: [brief.summary ?? []].flat().join(" ") || null,
+    source_des_donnees: ["livres du cockpit"],
+    rubriques,
+    consigne: "Ne cite que ce qui est écrit ici. Une rubrique absente n'a rien d'enregistré : le dire si on te le demande, ne rien supposer."
   };
 }
 

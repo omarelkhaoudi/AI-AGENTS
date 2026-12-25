@@ -84,6 +84,7 @@ export function measureObjective(recordsByDomain = {}, { indicator = "ventes_sig
         .slice(0, 5)
         .map((quote) => Object.freeze({ id: quote.id, customerId: quote.customerId ?? quote.prospectId ?? null, amount: Number(quote.amount), noResponseDays: quote.noResponseDays ?? null })))
     }),
+    empty: quotes.length + orders.length + payments.length === 0,
     demo: sources.length > 0 && sources.every((source) => /demo/i.test(source))
   });
 }

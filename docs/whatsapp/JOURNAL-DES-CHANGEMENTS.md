@@ -42,6 +42,12 @@ Puis P2, l'automatisation avancée :
 | 24/12 | `c650e55` | Les e-mails : les agents les préparent comme les messages WhatsApp (adresse jamais inventée, objet, texte exact, PDF du registre à joindre). Ils attendent dans « Validations » et partent de l'adresse de l'entreprise une fois validés, au journal avec leur canal. Un client sans numéro mais avec une adresse est relancé par e-mail. Une autorisation de niveau 3 nomme ses canaux. | 7, 9, 11 |
 | 24/12 | `bb88824` | Les réseaux sociaux : une réponse Instagram ou Facebook se **modifie** dans « Validations » avant d'être décidée (la nouvelle version attend sa validation, la mention loi 09-08 est gardée). Le journal garde chaque réponse envoyée, refusée, remplacée ou non partie, et chaque publication validée, refusée, mise en ligne ou non partie. Les réponses au public restent toujours validées par une personne. | 7, 11 |
 | 25/12 | `e76f477` | La coordination entre les canaux : un client qui a répondu par e-mail, sur Instagram ou sur Facebook n'est plus relancé sur WhatsApp, et la relance part sur le canal où il a écrit en dernier. La fiche client montre « Tous les échanges » (WhatsApp, e-mail, réseaux), le dernier canal utilisé et ce qui l'attend dans « Validations » ; chacun n'y voit que les canaux que ses droits lui ouvrent. | 9, 10 |
+| 25/12 | `142e5bc` | Une entreprise qui n'a pas fixé ses échéanciers de paiement ne se voit plus proposer ceux de H-KIDS (60/20/20) : ses agents le disent, et aucun document n'est préparé avant. | 12 |
+| 25/12 | `d2198ed` | Le cockpit relie seul le compte WhatsApp à l'application de Meta, à chaque démarrage, et prévient la direction si Meta refuse. Le Gérant dit que l'aperçu PDF suit, et plus qu'il manque. | 2, 14 |
+| 25/12 | `1f043f5` | Un document validé sur WhatsApp puis refusé dit pourquoi. Si la fiche de l'entreprise est incomplète, c'est dit dès l'aperçu, et le document reste en attente. Le Gérant sait ce que sont devenus les documents après « valide » et « annule ». | 7, 14 |
+| 25/12 | `115ff76` | Une tâche rouverte puis refaite ne garde que sa nouvelle réponse. Quand le message au client ne peut pas être écrit, la direction l'apprend aussi sur WhatsApp, avec la raison. Le résumé du jour ne compte plus les tâches de la direction comme des anomalies, et aucun message n'est préparé pour la direction elle-même. | 3, 9, 14 |
+
+Les quatre dernières corrections viennent des premiers essais avec le vrai WhatsApp, le 25/12 (voir [PLAN-DE-TESTS.md](PLAN-DE-TESTS.md)).
 
 Pendant la même période, sans lien avec WhatsApp, le commit `3f53c61` (18/12) a ajouté au devis les unités, les lots avec sous-totaux et les lignes en option, comme Hiba l'avait demandé pour le devis de bureau de 70 m².
 
@@ -53,6 +59,6 @@ Pendant la même période, sans lien avec WhatsApp, le commit `3f53c61` (18/12) 
   - les dates du pilote et les deux collaborateurs.
 - **Chez Meta** : la vérification de l'entreprise et l'approbation des modèles de message (voir [GUIDE-BRANCHEMENT-WHATSAPP.md](GUIDE-BRANCHEMENT-WHATSAPP.md)).
 - **Chez Meta, pour les réseaux** : brancher la Page Facebook et le compte Instagram de l'entreprise (voir [GUIDE-BRANCHEMENT-RESEAUX.md](GUIDE-BRANCHEMENT-RESEAUX.md)), puis essayer une réponse et une publication réelles. Les réseaux n'ont pas encore été essayés avec le vrai Meta.
-- **WhatsApp avec le vrai Meta** : premier essai réussi le 25/12 sur l'entreprise d'essai, avec le numéro de test de Meta (texte, vocal confirmé par « oui », devis reçu en aperçu PDF). Restent le vrai numéro et le jeton permanent.
+- **WhatsApp avec le vrai Meta** : essais réussis le 25/12 sur l'entreprise d'essai, avec le numéro de test de Meta : le détail est dans [PLAN-DE-TESTS.md](PLAN-DE-TESTS.md). Restent l'accord de Hiba, le choix du numéro de H-KIDS (nouveau ou actuel), le jeton permanent et un vrai échange avec un client.
 - **La section 18 du cahier** : Hiba confirme les trois niveaux d'autonomie, les validations sensibles et le pilote.
 - **Le pilote H-KIDS** : deux semaines au niveau 1, suivies avec [PLAN-DE-TESTS.md](PLAN-DE-TESTS.md), puis le bilan. P0, P1 et P2 sont tous livrés : le pilote peut porter sur l'ensemble.

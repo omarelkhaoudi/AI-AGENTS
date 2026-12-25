@@ -45,8 +45,32 @@ Chaque essai manuel ci-dessus est fait au moins une fois pendant les deux semain
 
 Le bilan à deux semaines avec Hiba reprend ce tableau critère par critère, et décide d'ouvrir ou non WhatsApp aux autres entreprises.
 
+## Essais avec le vrai Meta, avant le pilote
+
+Faits par Omar le 25/12/2026 sur l'entreprise d'essai, avec le numéro de test de Meta et des données inventées. Ils ne remplacent pas les essais du pilote.
+
+| Essai | Résultat |
+| --- | --- |
+| Message écrit de la direction | Tenu : le Gérant répond. |
+| Vocal de la direction | Tenu : « J'ai compris : … », puis traité après « oui ». |
+| Devis demandé sur WhatsApp | Tenu : aperçu PDF reçu, montants justes. |
+| « valide » sans code, puis avec un faux code | Tenu : refusé, rien n'est généré. |
+| « annule » | Tenu : devis abandonné. Corrigé ensuite : le Gérant croyait qu'il attendait encore. |
+| « valide » avec le vrai code | Tenu au deuxième essai : le premier a été refusé, la fiche de l'entreprise étant incomplète. Corrigé ensuite : la raison est dite dès l'aperçu. |
+| « Tout arrêter », puis « Reprendre » | Tenu pour une action demandée au Gérant : elle attend, s'exécute une fois validée, et la suivante passe seule après la reprise. |
+| Instruction en trois tâches | Tenu après correction : le message au client a attendu les deux réponses. Il a été refusé quand elles contredisaient les carnets, puis écrit avec les réponses corrigées, et il a attendu la validation. |
+
+**Pas encore essayé avec le vrai Meta :**
+
+- un client qui écrit à l'entreprise, et un message envoyé à un client ;
+- un collaborateur qui reçoit une tâche et y répond, avec une photo ;
+- un vocal en darija, et un vocal corrigé par écrit ;
+- les rappels, les rapports et les publications pendant l'arrêt ;
+- l'export du journal, un droit retiré puis rendu, un numéro erroné ;
+- Facebook et Instagram.
+
 ## Ce qui n'est pas testé automatiquement
 
-- Le vrai Meta : les tests utilisent un faux Meta. Le pilote est le premier essai réel.
+- Le vrai Meta : les tests utilisent un faux Meta. Les premiers essais réels sont ci-dessus ; le pilote fait les autres.
 - La qualité de la transcription en darija : elle se juge sur les vocaux du pilote.
 - Les modèles de message : ils doivent être approuvés par Meta avant le pilote.

@@ -36,7 +36,7 @@ Chaque commande demande la valeur sans l'afficher (sauf avec `--visible`).
 
 - `WHATSAPP_VERIFY_TOKEN` : une longue chaîne choisie au hasard. Elle sera retapée chez Meta à l'étape 3.
 - `WHATSAPP_BUSINESS_ACCOUNT_ID` : Le Gérant s'en sert pour relier seul le compte à l'application, à chaque démarrage. Sans cette liaison, Meta n'envoie aucun message, et ne le dit nulle part.
-- `WHATSAPP_OWNER_NUMBERS` : les numéros de la direction, chacun relié à l'identifiant de son compte du cockpit, par exemple `0661000001=sara, 0661000002=karim`. Un numéro relié à un compte peut valider avec le code de son application ; un numéro sans compte parle au Gérant, mais ne valide rien.
+- `WHATSAPP_OWNER_NUMBERS` : les numéros de la direction, chacun relié à l'identifiant de son compte du cockpit, par exemple `0661000001=sara, 0661000002=karim`. Un numéro relié à un compte peut valider avec le code de son application ; un numéro sans compte parle au Gérant, mais ne valide rien. Pour créer un compte : `sh scripts/tenant.sh user <slug> --id=sara --email=… --name=… --role=leader`, qui demande le mot de passe sans l'afficher.
 - Une fois le modèle approuvé par Meta : `WHATSAPP_TEMPLATE_NAME` (son nom), et `WHATSAPP_TEMPLATE_LANGUAGE` (`fr` par défaut), tous deux avec `--visible`.
 - `WHATSAPP_API_VERSION` : `v27.0` par défaut ; à ne changer que si Meta retire cette version. Une valeur plus ancienne laissée dans le `.env` l'emporte : la retirer (Meta retire `v21.0` le 21 janvier 2027).
 
@@ -63,6 +63,13 @@ Chaque appel de Meta est vérifié avec la signature faite à partir de `WHATSAP
 
 ## 4. Dans le cockpit (la direction)
 
+Avant le premier devis, deux choses sans lesquelles aucun document ne se valide :
+
+- **La fiche de l'entreprise** : Entreprise → Fiche et règles de vente. Il faut la raison sociale, l'adresse, l'ICE (15 chiffres), un e-mail ou un téléphone, la devise, le taux de TVA et les échéanciers de paiement. Tant qu'il manque quelque chose, un nombre orange reste à côté d'« Entreprise ». Des échéanciers enregistrés ici ne s'appliquent qu'après un redémarrage du cockpit.
+- **Le code à 6 chiffres** : la personne se connecte une fois au cockpit avec son compte, active la double authentification avec Google Authenticator ou Microsoft Authenticator, et garde ses codes de secours. C'est ce code qui valide sur WhatsApp : « valide 123456 ».
+
+Ensuite :
+
 1. **WhatsApp** : le bandeau doit dire que le numéro est connecté. Le panneau **Numéros de l'entreprise** montre le numéro principal ; « Vérifier chez Meta » doit répondre avec le numéro et le nom approuvé.
 2. **Entreprise → Droits** : décider qui, en plus de la direction, ouvre la messagerie WhatsApp de l'entreprise (par défaut, personne).
 3. **Équipe IA** : sur la carte de chaque agent, **Relier** la personne qui reçoit ses tâches (nom, fonction, numéro WhatsApp).
@@ -74,6 +81,8 @@ Avec le numéro de test de Meta, puis le vrai numéro :
 
 - La direction écrit « Bonjour » : le Gérant répond.
 - La direction envoie un vocal : « J'ai compris : … », puis « oui ».
+- La direction demande un devis : l'aperçu PDF arrive. « valide » sans code est refusé ; avec le code, le PDF définitif arrive.
+- Une instruction en plusieurs tâches : elles apparaissent dans **Amélioration**, carte **Tâches**. Les réponses de l'équipe doivent correspondre aux carnets, sinon le message au client n'est pas écrit.
 - Un agent prépare un message : il attend dans **Validations**, et part une fois validé.
 - Un numéro qui n'est pas celui de la direction écrit : le message attend dans la vue WhatsApp, sans réponse automatique.
 - **Tout arrêter** puis **Reprendre** (vue Équipe IA).
@@ -90,6 +99,9 @@ Dans le même compte WhatsApp Business : relever son identifiant chez Meta, puis
 | Ce que dit le cockpit | Que faire |
 | --- | --- |
 | « Le jeton d'accès WhatsApp est refusé ou expiré » | Générer un nouveau jeton permanent (étape 1.4), le remettre avec `set-secret.sh`, puis redémarrer le cockpit. |
+| Le Gérant ne répond plus, et le message reçu est bien dans la vue WhatsApp | Le plus souvent, le jeton temporaire a expiré : voir la ligne ci-dessus. Juste après une mise à jour, attendre une minute que le cockpit redémarre, puis réécrire. |
+| « La fiche de l'entreprise est incomplète » | Compléter ce qui est nommé dans Entreprise → Fiche et règles de vente, puis valider de nouveau avec un nouveau code : le document attend toujours. |
+| « Ce numéro n'est relié à aucun compte de la direction » | Relier le numéro à un compte dans `WHATSAPP_OWNER_NUMBERS` (étape 2), puis redémarrer le cockpit. |
 | « Cette personne n'a pas écrit depuis plus de 24 h » | Normal : sans modèle approuvé, le message ne peut pas partir. Renseigner `WHATSAPP_TEMPLATE_NAME` une fois le modèle approuvé. |
 | « Le message est peut-être parti » | La connexion a coupé pendant l'envoi. Regarder la conversation avant de renvoyer : le cockpit ne renvoie jamais tout seul. |
 | Rien n'arrive dans le cockpit | Dans l'ordre : l'application est en mode **Live** ; le champ **messages** est abonné ; `WHATSAPP_BUSINESS_ACCOUNT_ID` est rempli et la vue WhatsApp ne signale pas de compte non relié ; l'URL de rappel et le jeton de vérification sont les bons. |

@@ -34,7 +34,7 @@ Chaque commande demande la valeur sans l'afficher (sauf avec `--visible`).
 - `WHATSAPP_VERIFY_TOKEN` : une longue chaîne choisie au hasard. Elle sera retapée chez Meta à l'étape 3.
 - `WHATSAPP_OWNER_NUMBERS` : les numéros de la direction, chacun relié à l'identifiant de son compte du cockpit, par exemple `0661000001=sara, 0661000002=karim`. Un numéro relié à un compte peut valider avec le code de son application ; un numéro sans compte parle au Gérant, mais ne valide rien.
 - Une fois le modèle approuvé par Meta : `WHATSAPP_TEMPLATE_NAME` (son nom), et `WHATSAPP_TEMPLATE_LANGUAGE` (`fr` par défaut), tous deux avec `--visible`.
-- `WHATSAPP_API_VERSION` : `v21.0` par défaut ; à ne changer que si Meta retire cette version.
+- `WHATSAPP_API_VERSION` : `v27.0` par défaut ; à ne changer que si Meta retire cette version. Une valeur plus ancienne laissée dans le `.env` l'emporte : la retirer (Meta retire `v21.0` le 21 janvier 2027).
 
 Puis redémarrer le cockpit de l'entreprise :
 

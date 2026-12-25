@@ -17,7 +17,7 @@ import { neverSent } from "./retry.js";
 // cockpit says the window is closed and keeps the wa.me button.
 
 const GRAPH = "https://graph.facebook.com";
-const DEFAULT_API_VERSION = "v21.0";
+const DEFAULT_API_VERSION = "v27.0";
 // Meta's limit for the body of a text message.
 export const MAX_TEXT_LENGTH = 4096;
 // WhatsApp's own limit for a voice note is 16 MB; a photo or a document the

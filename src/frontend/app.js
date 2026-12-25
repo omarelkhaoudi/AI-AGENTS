@@ -4065,10 +4065,44 @@ async function openClient(reference) {
       throw new Error(payload.error ?? "Fiche introuvable.");
     }
     renderClientDetail(payload.client);
+    const channels = clientsDetail.querySelector("[data-client-channels]");
+    channels?.addEventListener("toggle", () => {
+      if (channels.open) {
+        loadClientChannels(channels);
+      }
+    });
     loadExchanges(clientsDetail.querySelector("[data-client-exchanges]"), `client=${encodeURIComponent(payload.client.reference)}`, "Aucun échange WhatsApp avec ce numéro.");
     clientsDetail.scrollIntoView?.({ behavior: "smooth", block: "start" });
   } catch (error) {
     showToast(error.message, "warn");
+  }
+}
+
+// A client's exchanges on every channel, newest first, and where they last
+// wrote: the channel to answer on (coordination of the channels).
+const EXCHANGE_CHANNEL_LABELS = Object.freeze({ whatsapp: "WhatsApp", email: "E-mail", reseaux: "Réseaux" });
+async function loadClientChannels(panel) {
+  const body = panel.querySelector("[data-client-channels-body]");
+  try {
+    const response = await fetch(`/api/clients/${encodeURIComponent(panel.dataset.clientChannels)}/exchanges`, { headers: await authHeaders() });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(payload.error ?? "Échanges indisponibles.");
+    }
+    const label = (channel, platform) => (channel === "reseaux" && platform ? (platform === "instagram" ? "Instagram" : "Facebook") : EXCHANGE_CHANNEL_LABELS[channel] ?? channel);
+    const head = payload.lastChannel
+      ? `<p><b>Dernier message du client :</b> ${escapeHtml(label(payload.lastChannel))}, le ${escapeHtml(formatStamp(payload.lastHeard))}. Répondez de préférence sur ce canal.</p>`
+      : `<p class="muted">Le client n'a encore écrit sur aucun canal.</p>`;
+    const waiting = payload.waiting.length > 0
+      ? `<p><b>En attente dans « Validations » :</b></p><ul class="summary-list">${payload.waiting.map((draft) => `<li><span class="tag warning">${escapeHtml(label(draft.channel))}</span> ${escapeHtml(draft.subject ? `${draft.subject} — ` : "")}${escapeHtml(draft.text)}</li>`).join("")}</ul>`
+      : "";
+    const lines = payload.exchanges.length > 0
+      ? `<ul class="summary-list">${payload.exchanges.map((line) => `<li><small class="muted">${escapeHtml(formatStamp(line.at))}</small> <span class="tag ${line.direction === "in" ? "info" : ""}">${escapeHtml(label(line.channel, line.platform))} · ${line.direction === "in" ? "reçu" : "envoyé"}</span> ${escapeHtml(line.subject ? `${line.subject} — ` : "")}${escapeHtml(line.text)}</li>`).join("")}</ul>`
+      : `<p class="muted">Aucun échange enregistré.</p>`;
+    const hidden = payload.hidden.length > 0 ? `<p class="muted text-[13px]">Non affiché (selon vos droits) : ${escapeHtml(payload.hidden.map((channel) => label(channel)).join(", "))}.</p>` : "";
+    body.innerHTML = head + waiting + lines + hidden;
+  } catch (error) {
+    body.innerHTML = `<p class="muted">${escapeHtml(error.message)}</p>`;
   }
 }
 
@@ -4086,6 +4120,7 @@ function renderClientDetail(client) {
     <p><b>Prospection (loi 09-08) :</b> <span class="tag ${client.marketingConsent?.value === "refuse" ? "warning" : ""}">${escapeHtml(client.consentLabel)}</span>${client.marketingConsent ? ` <small class="muted">${escapeHtml(client.marketingConsent.source)}, noté le ${escapeHtml(day(client.marketingConsent.at))}</small>` : ""}</p>
     <form data-client-consent="${escapeHtml(client.reference)}" class="register-form"><label>Ce que la personne a dit<select name="consent"><option value="accepte">Accepte de recevoir les offres</option><option value="refuse">Refuse toute prospection</option></select></label><label>Comment elle l'a dit<input name="source" required maxlength="200" placeholder="par WhatsApp le 10/12, au showroom…"></label><button type="submit" class="secondary">Noter</button></form>
     <p><button type="button" class="secondary" data-client-personal-data="${escapeHtml(client.reference)}">${icon("file")}Extraire ses données</button> <small class="muted">Direction : le fichier à remettre à la personne qui demande à lire ses données.</small></p>
+    <details class="mail-send" data-client-channels="${escapeHtml(client.reference)}"><summary>${icon("history")}Tous les échanges (WhatsApp, e-mail, réseaux)</summary><div data-client-channels-body><p class="muted">Ouvrez pour charger.</p></div></details>
     ${seesWhatsApp() && client.phone ? `<details class="mail-send" data-client-exchanges-panel><summary>${icon("chat")}Échanges WhatsApp</summary><div data-client-exchanges="${escapeHtml(client.reference)}"><p class="muted">Chargement…</p></div></details>` : ""}
     <details class="mail-send"><summary>${icon("history")}Historique (${client.history.length})</summary><ul class="summary-list">${[...client.history].reverse().map((entry) => `<li><small class="muted">${escapeHtml(day(entry.at))} · ${escapeHtml(entry.by)}</small> ${escapeHtml(entry.text)}</li>`).join("")}</ul></details>
     <form data-client-note="${escapeHtml(client.reference)}" class="register-form"><label>Noter ce qui a été dit<input name="note" required maxlength="2000" placeholder="Rappeler lundi, veut le lit en blanc…"></label><button type="submit" class="secondary">Noter</button></form>

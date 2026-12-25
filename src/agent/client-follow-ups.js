@@ -94,7 +94,11 @@ export function followUpText(rule, facts) {
 // receivables, with the invoices' dates). Each candidate says if it is due,
 // waiting, done, or lacks a number.
 // heard: the day each number last wrote to the company on WhatsApp.
-export function followUpCandidates({ state = EMPTY, pipeline = [], receivables = [], issued = [], sheets = [], heard = {}, today = new Date(), company = "" }) {
+// heard: the day each number last wrote on WhatsApp; heardEmail: each
+// address by e-mail; heardSocial: each prospect sheet of the networks (P-001)
+// on Instagram or Facebook. A client who answered on any of them is not
+// followed up on another (coordination of the channels, CDC P2).
+export function followUpCandidates({ state = EMPTY, pipeline = [], receivables = [], issued = [], sheets = [], heard = {}, heardEmail = {}, heardSocial = {}, today = new Date(), company = "" }) {
   const day = isoDay(today);
   const sheetOf = (client) => {
     const found = sheets.filter((sheet) => !sheet.removed && clientFolderName(sheet.name) === clientFolderName(client));
@@ -124,7 +128,14 @@ export function followUpCandidates({ state = EMPTY, pipeline = [], receivables =
     const rule = ruleOf(state, candidate.kind);
     const done = state.done?.[`${candidate.kind}:${candidate.number}`] ?? { count: 0, last: null };
     const sheet = sheetOf(candidate.client);
-    const wrote = sheet?.phone ? heard[sheet.phone] ?? null : null;
+    // The last word of the client, whatever the channel, and where it came.
+    const words = [
+      ["whatsapp", sheet?.phone ? heard[sheet.phone] : null],
+      ["email", sheet?.email ? heardEmail[String(sheet.email).toLowerCase()] : null],
+      ["reseaux", sheet?.prospect ? heardSocial[sheet.prospect] : null]
+    ].filter(([, at]) => at).sort((a, b) => b[1].localeCompare(a[1]));
+    const wrote = words[0]?.[1] ?? null;
+    const wroteOn = words[0]?.[0] ?? null;
     const last = [candidate.since, done.last, wrote].filter(Boolean).sort().at(-1) ?? null;
     const wait = done.count === 0 ? rule.afterDays : rule.everyDays;
     const silent = last ? daysBetween(last, day) : null;
@@ -139,11 +150,13 @@ export function followUpCandidates({ state = EMPTY, pipeline = [], receivables =
       count: done.count,
       silent,
       wrote,
+      wroteOn,
       nextOn: last ? addDays(last, wait) : null,
       status,
       sheet: sheet ? Object.freeze({ reference: `C-${String(sheet.number).padStart(3, "0")}`, name: sheet.name, phone: sheet.phone || null, email: sheet.email || null }) : null,
-      // WhatsApp when the sheet has a number; else by e-mail, when it has an address.
-      channel: sheet?.phone ? "whatsapp" : sheet?.email ? "email" : null,
+      // The channel the client last wrote on, when the sheet can reach it
+      // there; else WhatsApp when it has a number, else e-mail.
+      channel: wroteOn === "email" && sheet?.email ? "email" : sheet?.phone ? "whatsapp" : sheet?.email ? "email" : null,
       text: followUpText(rule, { ...candidate.facts, client: sheet?.name ?? candidate.client, entreprise: company }),
       mode: preauthorised(rule, today) ? "preautorise" : "valider"
     });

@@ -25,6 +25,7 @@ import {
 } from "../security/approval-flow.js";
 import { applyPublicationApprovalDecision, isPublicationApproval } from "../social/publication-service.js";
 import { SocialServiceError, createSocialService, isSocialReplyApproval } from "../social/social-service.js";
+import { clientExchanges } from "../agent/client-exchanges.js";
 import { approvedContent, isDiscountApproval, needsDiscountApproval, requestDiscountApproval } from "../documents/discount-approval.js";
 import { createMemorySocialInbox } from "../agent/social-inbox.js";
 import { createMetaSocialClient, loadMetaSocialConfig } from "../integrations/meta-social.js";
@@ -49,7 +50,7 @@ import { assertSeatAvailable, planFromEnv } from "../company/plans.js";
 import { AUTOMATION_ACTIONS, AUTOMATION_EVENTS, AutomationError, MAX_RUNS_PER_RULE_PER_DAY, createAutomation, createMemoryAutomationBook } from "../agent/automation.js";
 import { HrBookError, LEAVE_STATUSES as HR_LEAVE_STATUSES, createMemoryHrBook } from "../agent/hr-book.js";
 import { AdminBookError, createMemoryAdminBook } from "../agent/admin-book.js";
-import { CLIENT_STATUSES, ClientBookError, clientView, createMemoryClientBook, nameKey, searchClients } from "../agent/client-book.js";
+import { CLIENT_STATUSES, ClientBookError, clientReference, clientView, createMemoryClientBook, nameKey, searchClients } from "../agent/client-book.js";
 import { letterhead } from "../agent/admin-tools.js";
 import { SubscriptionError, createMemorySubscriptionBook } from "../agent/subscription-book.js";
 import { CASH_CATEGORIES, CASH_METHODS, CONFIDENTIAL_CATEGORIES, CashBookError, EXPENSE_STATUSES, OPENING_CATEGORY, createMemoryCashBook, describeEntry, localDay } from "../agent/cash-book.js";
@@ -1642,6 +1643,27 @@ export function buildApi({
     const [team, records] = await Promise.all([hr.state().catch(() => ({})), improvementRecords.state().catch(() => ({ anomalies: [] }))]);
     return new Set([...(team.employees ?? []).map((person) => normalizeWhatsAppNumber(person.phone)), ...records.anomalies.map((anomaly) => anomaly.task?.phone)].filter(Boolean));
   };
+  // The day each address last wrote by e-mail, and each prospect of the
+  // networks on Instagram or Facebook: a client who answered there is not
+  // followed up elsewhere.
+  const heardElsewhere = async () => {
+    const heardEmail = {};
+    for (const entry of await receivedEmails.list({ limit: 5000 }).catch(() => [])) {
+      const address = String(entry.from?.address ?? "").toLowerCase();
+      const at = String(entry.receivedAt ?? entry.date ?? "").slice(0, 10);
+      if (address && /^\d{4}-\d{2}-\d{2}$/.test(at) && (!heardEmail[address] || heardEmail[address] < at)) {
+        heardEmail[address] = at;
+      }
+    }
+    const heardSocial = {};
+    for (const item of await social.inbox({ limit: 5000 }).catch(() => [])) {
+      const at = String(item.at ?? item.receivedAt ?? "").slice(0, 10);
+      if (item.prospect && /^\d{4}-\d{2}-\d{2}$/.test(at) && (!heardSocial[item.prospect] || heardSocial[item.prospect] < at)) {
+        heardSocial[item.prospect] = at;
+      }
+    }
+    return { heardEmail, heardSocial };
+  };
   const followUpCandidatesNow = async () => {
     const issued = await hkidsDocuments.listIssued();
     const pipeline = quotePipeline(issued, await followUps.state(), { today: clock(), days: followUps.days });
@@ -1652,7 +1674,8 @@ export function buildApi({
         heard[message.number] = String(message.at).slice(0, 10);
       }
     }
-    return followUpCandidates({ state: await clientFollowUps.state(), pipeline, receivables: owed.lines, issued, sheets: await clients.list(), heard, today: clock(), company: COMPANY.name ?? "" });
+    const { heardEmail, heardSocial } = await heardElsewhere();
+    return followUpCandidates({ state: await clientFollowUps.state(), pipeline, receivables: owed.lines, issued, sheets: await clients.list(), heard, heardEmail, heardSocial, today: clock(), company: COMPANY.name ?? "" });
   };
   app.decorate("sweepClientFollowUps", async () => {
     if (!workingHours(clock()) || await stoppedNow()) {
@@ -4353,6 +4376,32 @@ export function buildApi({
           return notYours(reply, "Fiche introuvable.");
         }
         return { client: (await clientViews())(client) };
+      } catch (error) {
+        return clientError(reply, error);
+      }
+    });
+
+    // The client's exchanges on every channel, newest first, and where they
+    // last wrote; each channel only for whom reads it.
+    app.get("/api/clients/:reference/exchanges", readRouteOptions(), async (request, reply) => {
+      try {
+        const client = await clients.get(request.params.reference);
+        const own = await ownershipFor(request.principal);
+        if (own && !own.ownClient(client)) {
+          return notYours(reply, "Fiche introuvable.");
+        }
+        const allowed = await rightsOfPrincipal(request.principal);
+        const module = { whatsapp: "whatsapp", email: "ventes", reseaux: "marketing" };
+        const can = (channel) => moduleInPlan(module[channel]) && (allowed ? allowed.can(module[channel]) : true);
+        const [whatsapp, received, sent, socialItems, socialReplies, drafts] = await Promise.all([
+          can("whatsapp") ? whatsAppInbox.messages({ limit: 5000 }) : [],
+          can("email") ? receivedEmails.list({ limit: 5000 }) : [],
+          can("email") ? emails.messages({ limit: 5000 }) : [],
+          can("reseaux") ? social.inbox({ limit: 5000 }) : [],
+          can("reseaux") ? social.replies({ limit: 1000 }) : [],
+          messageDrafts.all()
+        ]);
+        return { reference: clientReference(client.number), ...clientExchanges({ client: { ...client, reference: clientReference(client.number) }, whatsapp, received, sent, socialItems, socialReplies, drafts, can }) };
       } catch (error) {
         return clientError(reply, error);
       }

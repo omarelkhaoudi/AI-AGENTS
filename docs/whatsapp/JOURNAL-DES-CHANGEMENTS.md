@@ -1,6 +1,6 @@
 # Journal des changements — WhatsApp (cahier des charges du 17/12/2026)
 
-Ce qui a été livré pour le MVP WhatsApp (P0), dans l'ordre, avec le commit de chaque livraison. Chaque livraison est passée par la recherche de secrets, le contrôle du code et toute la suite de tests, puis a été mise en ligne sur les cinq cockpits du serveur. Les fonctionnalités qui existaient avant sont gardées.
+Ce qui a été livré pour WhatsApp — le MVP (P0), puis P1 et P2 —, dans l'ordre, avec le commit de chaque livraison. Chaque livraison est passée par la recherche de secrets, le contrôle du code et toute la suite de tests, puis a été mise en ligne sur les cinq cockpits du serveur. Les fonctionnalités qui existaient avant sont gardées.
 
 | Date | Commit | Ce qui change pour l'utilisateur | Section du cahier |
 | --- | --- | --- | --- |
@@ -17,7 +17,7 @@ Ce qui a été livré pour le MVP WhatsApp (P0), dans l'ordre, avec le commit de
 | 20/12 | `0fcf562` | La mesure du pilote : temps gagné, tâches administratives faites par les agents, suivi des clients, argent économisé. Chaque chiffre est estimé à partir d'une hypothèse, que la direction confirme. | 13 |
 | 20/12 | `977f77a` | Le plan de tests, les fiches par rôle, le guide de branchement et la matrice des droits (ce dossier). S'y ajoute le test de sécurité du message client qui se fait passer pour un ordre. | 17 |
 
-Puis le début de P1 :
+Puis P1, l'intelligence opérationnelle :
 
 | Date | Commit | Ce qui change pour l'utilisateur | Section du cahier |
 | --- | --- | --- | --- |
@@ -28,7 +28,20 @@ Puis le début de P1 :
 | 22/12 | `b860167` | La coordination des agents : une tâche qui attend une tâche refusée, bloquée ou en retard est signalée à la direction (fil de l'équipe, point du jour), qui choisit d'attendre, de la préparer sans elle ou de l'annuler. Une tâche rouverte retire le message préparé avec son ancienne réponse. Chaque instruction se lit en un bloc T1, T2, T3. | 3, 9, 13 |
 | 22/12 | `b5a6ce8` | L'analyse des réponses : la réponse libre d'un collaborateur va à sa tâche quand le lien est sûr (« Répondre » sur le message de la tâche, ou sa seule tâche ouverte), sinon le cockpit demande laquelle ; sa question est notée et transmise. Le message d'un client est lu (accord, refus, question, délai, paiement annoncé, réclamation), en français, darija et arabe, et seulement proposé, à confirmer : vue WhatsApp, fiche client, point du jour. | 9, 12, 14 |
 | 23/12 | `4504293` | Le multilingue : la langue de chaque personne est repérée dans ses messages (français, darija en lettres latines, darija ou arabe en lettres arabes, autre), gardée sur la fiche client où la direction peut la fixer, et montrée sur la conversation et la transcription d'un vocal. Les messages du cockpit aux collaborateurs (accusés, tâches) partent dans leur langue ; un message préparé pour un client dans une autre langue que la sienne est signalé dans « Validations ». Les messages en darija sont à relire : [MESSAGES-DARIJA-A-RELIRE.md](MESSAGES-DARIJA-A-RELIRE.md). | 3 |
-| 23/12 | à venir | Le résumé quotidien personnalisable : le rapport du jour gagne une partie « WhatsApp et équipe » (messages à valider, contacts sans réponse, réponses de clients à confirmer, tâches retenues, actions des agents, temps économisé estimé) ; la direction choisit ses parties, son heure d'envoi (8 h à 19 h), sa forme (complète ou courte) et ses destinataires (tous ses numéros, certains, ou le cockpit seulement). | 13 |
+| 23/12 | `0366027` | Le résumé quotidien personnalisable : le rapport du jour gagne une partie « WhatsApp et équipe » (messages à valider, contacts sans réponse, réponses de clients à confirmer, tâches retenues, actions des agents, temps économisé estimé) ; la direction choisit ses parties, son heure d'envoi (8 h à 19 h), sa forme (complète ou courte) et ses destinataires (tous ses numéros, certains, ou le cockpit seulement). | 13 |
+
+Puis P2, l'automatisation avancée :
+
+| Date | Commit | Ce qui change pour l'utilisateur | Section du cahier |
+| --- | --- | --- | --- |
+| 23/12 | `c6f949c` | L'anticipation des retards : une étape due dans deux jours ouvrés alors que la précédente n'est pas finie, une matière attendue après le jour où elle sert, une tâche proche que personne n'a prise, une promesse que la charge de l'atelier tient sans marge. Chacun est un « Risque de retard » dans Amélioration et le point du jour, jamais envoyé sur WhatsApp, et disparaît seul quand il n'est plus vrai. | 9, 13 |
+| 23/12 | `b9feb25` | Les performances, sur une période (30 jours par défaut) : l'atelier par étape (jours réels contre jours prévus, retards), l'équipe par personne (tâches données, prises, finies, délais, blocages), les agents par métier et les relances (devis signés, factures réglées). Chaque chiffre dit sur combien de cas il repose ; lu par la direction seule. | 13 |
+| 23/12 | `574a2c4` | Les recommandations, en tête des performances : ce que la direction peut changer (jours prévus d'une étape, délais donnés, texte ou rythme des relances, clients à appeler…), chacune avec ses chiffres et l'endroit où agir. Le cockpit n'applique rien lui-même. | 13 |
+| 23/12 | `e6a7bca` | Un message que WhatsApp a pris puis n'a pas pu remettre n'est plus montré comme envoyé : il est marqué « non parti » avec la raison, revient dans « Validations » ou « à envoyer », et la direction est prévenue une fois. Rien n'est renvoyé tout seul. | 11, 14 |
+| 24/12 | `1900d46` | L'autonomie personnalisable, dans Équipe IA sous « Tout arrêter » : niveau 1 « Assistant » par défaut (rien ne part sans une personne), niveau 2 « Semi-autonome » (demandes d'avancement et de preuve à l'équipe, relances préautorisées), niveau 3 « Autonomie encadrée » (un message part seul s'il est couvert par une autorisation : service, types, destinataires, nombre par jour, horaires, date de fin à 90 jours au plus, montant maximal). Un contrat, une question juridique ou RH, une commande fournisseur ou un montant au-delà attend toujours. Révocation immédiate, chaque décision au journal, choix de la direction seule. | 6, 12 |
+| 24/12 | `c650e55` | Les e-mails : les agents les préparent comme les messages WhatsApp (adresse jamais inventée, objet, texte exact, PDF du registre à joindre). Ils attendent dans « Validations » et partent de l'adresse de l'entreprise une fois validés, au journal avec leur canal. Un client sans numéro mais avec une adresse est relancé par e-mail. Une autorisation de niveau 3 nomme ses canaux. | 7, 9, 11 |
+| 24/12 | `bb88824` | Les réseaux sociaux : une réponse Instagram ou Facebook se **modifie** dans « Validations » avant d'être décidée (la nouvelle version attend sa validation, la mention loi 09-08 est gardée). Le journal garde chaque réponse envoyée, refusée, remplacée ou non partie, et chaque publication validée, refusée, mise en ligne ou non partie. Les réponses au public restent toujours validées par une personne. | 7, 11 |
+| 25/12 | `e76f477` | La coordination entre les canaux : un client qui a répondu par e-mail, sur Instagram ou sur Facebook n'est plus relancé sur WhatsApp, et la relance part sur le canal où il a écrit en dernier. La fiche client montre « Tous les échanges » (WhatsApp, e-mail, réseaux), le dernier canal utilisé et ce qui l'attend dans « Validations » ; chacun n'y voit que les canaux que ses droits lui ouvrent. | 9, 10 |
 
 Pendant la même période, sans lien avec WhatsApp, le commit `3f53c61` (18/12) a ajouté au devis les unités, les lots avec sous-totaux et les lignes en option, comme Hiba l'avait demandé pour le devis de bureau de 70 m².
 
@@ -39,5 +52,6 @@ Pendant la même période, sans lien avec WhatsApp, le commit `3f53c61` (18/12) 
   - le coût d'une heure administrative, les heures d'avant, et la confirmation des minutes par acte ;
   - les dates du pilote et les deux collaborateurs.
 - **Chez Meta** : la vérification de l'entreprise et l'approbation des modèles de message (voir [GUIDE-BRANCHEMENT-WHATSAPP.md](GUIDE-BRANCHEMENT-WHATSAPP.md)).
-- **Le pilote H-KIDS** : deux semaines, suivies avec [PLAN-DE-TESTS.md](PLAN-DE-TESTS.md), puis le bilan.
-- **Après le pilote** : P1, puis P2 du cahier des charges.
+- **Chez Meta, pour les réseaux** : brancher la Page Facebook et le compte Instagram de l'entreprise, puis essayer une réponse et une publication réelles. Rien n'a encore été essayé avec le vrai Meta, ni pour WhatsApp ni pour les réseaux.
+- **La section 18 du cahier** : Hiba confirme les trois niveaux d'autonomie, les validations sensibles et le pilote.
+- **Le pilote H-KIDS** : deux semaines au niveau 1, suivies avec [PLAN-DE-TESTS.md](PLAN-DE-TESTS.md), puis le bilan. P0, P1 et P2 sont tous livrés : le pilote peut porter sur l'ensemble.

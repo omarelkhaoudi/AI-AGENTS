@@ -1,6 +1,6 @@
 # Fiche du dirigeant — Le Gérant sur WhatsApp
 
-Une page pour la direction : piloter l'entreprise depuis WhatsApp et le cockpit, sans gérer chaque échange soi-même. Pendant le pilote, rien ne part vers un client ou un collaborateur sans validation humaine (niveau d'autonomie 1).
+Une page pour la direction : piloter l'entreprise depuis WhatsApp, l'e-mail, les réseaux et le cockpit, sans gérer chaque échange soi-même. Par défaut, et pendant tout le pilote, rien ne part vers un client ou un collaborateur sans validation humaine (niveau d'autonomie 1).
 
 ## Sur WhatsApp, au numéro de l'entreprise
 
@@ -17,10 +17,16 @@ Envoyez aussi des photos (JPEG, PNG) et des documents (PDF, Word, Excel) : il le
 
 ## Dans le cockpit
 
-- **Validations** : chaque message préparé par un agent, avec son destinataire, son objectif, l'agent et sa priorité. Vous pouvez **Valider**, **Modifier**, **Refuser** (avec le motif) ou **Reporter** chaque message, ou en valider plusieurs à la fois. Un message marqué « peut-être parti » a été coupé pendant l'envoi : regardez la conversation avant de le renvoyer.
-- **Amélioration** : le registre des tâches, filtré par statut, métier ou retard. Une tâche « terminée » attend que vous la **vérifiiez**, preuve à l'appui. On y trouve aussi la **mesure du pilote** : temps gagné, tâches en moins, suivi des clients, argent économisé.
+- **Validations** : chaque message préparé par un agent — WhatsApp, e-mail (adresse, objet, PDF joints) ou réponse Instagram / Facebook — avec son destinataire, son objectif, l'agent et sa priorité. Vous pouvez **Valider**, **Modifier**, **Refuser** (avec le motif) ou **Reporter** chaque message, ou en valider plusieurs à la fois. Un message marqué « peut-être parti » a été coupé pendant l'envoi : regardez la conversation avant de le renvoyer.
+- **Amélioration** : le registre des tâches, filtré par statut, métier ou retard. Une tâche « terminée » attend que vous la **vérifiiez**, preuve à l'appui. On y trouve aussi les **risques de retard** vus à l'avance, les **performances** (atelier, équipe, agents, relances) avec leurs **recommandations**, et la **mesure du pilote** : temps gagné, tâches en moins, suivi des clients, argent économisé.
+- **Clients** : sur chaque fiche, **Tous les échanges** réunit WhatsApp, e-mail et réseaux, dit sur quel canal le client a écrit en dernier et ce qui l'attend dans « Validations ». Un client qui a répondu sur un canal n'est pas relancé sur un autre.
 - **WhatsApp** : les conversations de l'entreprise, que seul le propriétaire ouvre à d'autres, et les **numéros** (Suspendre, Reprendre, Déconnecter, Rebrancher, Ajouter un numéro).
-- **Équipe IA** : le bouton **Tout arrêter**. Plus rien ne part tout seul et les agents ne font plus rien sans vous ; les conversations continuent. **Reprendre** relance ce qui attendait.
+- **Équipe IA** : le bouton **Tout arrêter**. Plus rien ne part tout seul (WhatsApp, e-mail, publications) et les agents ne font plus rien sans vous ; les conversations continuent. **Reprendre** relance ce qui attendait.
+- **Équipe IA → Autonomie des agents**, juste sous « Tout arrêter » : vous choisissez le niveau.
+  - **1 — Assistant** (par défaut) : les agents préparent, une personne valide tout.
+  - **2 — Semi-autonome** : ils demandent seuls à l'équipe où en est une tâche la veille de son échéance, et une preuve pour une tâche dite finie ; les relances que vous avez préautorisées partent.
+  - **3 — Autonomie encadrée** : un message part seul s'il est couvert par une autorisation que vous donnez — service, types de messages, destinataires, canaux, nombre par jour, horaires, date de fin (90 jours au plus), montant maximal. **Révoquer** l'arrête aussitôt.
+  - À tout niveau, un contrat, une question juridique ou RH, une commande fournisseur, un montant au-delà de l'autorisation et une réponse publique sur les réseaux attendent toujours votre validation.
 - **Entreprise → Droits** : ce que chaque rôle peut faire, et les exceptions pour une personne, jusqu'à une date. **Entreprise → Journal des actions** : tout ce qui s'est passé, avec **Exporter**.
 
 ## Les règles à retenir

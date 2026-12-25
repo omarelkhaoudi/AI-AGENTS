@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DIRECTOR_LANGUAGE_RULE, LANGUAGES, darijaAmountNote, detectLanguage } from "./languages.js";
+import { DIRECTOR_LANGUAGE_RULE, LANGUAGES, darijaAmountNote, darijaReplyNote, detectLanguage } from "./languages.js";
 import { calculateDocumentTotals, lotRuns, roundMoney } from "../documents/document-calculations.js";
 import { CREDIT_NOTE_SETTLEMENTS, HKIDS_DOCUMENT_TYPES, PAYMENT_RECEIPT_METHODS } from "../documents/document-schema.js";
 import { DocumentValidationError } from "../documents/document-validation.js";
@@ -1251,7 +1251,7 @@ export function createDirectorAgent({
           alerts: outcome.alerts
         });
       }
-      const briefing = [...await directorBriefing(context), await activeTeamNote(agentConfig), ...(channel === "whatsapp" ? [WHATSAPP_CHANNEL_NOTE] : []), darijaAmountNote(typed)].filter(Boolean);
+      const briefing = [...await directorBriefing(context), await activeTeamNote(agentConfig), ...(channel === "whatsapp" ? [WHATSAPP_CHANNEL_NOTE] : []), darijaAmountNote(typed), darijaReplyNote(typed)].filter(Boolean);
       let reply = "";
       const done = [];
       for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {

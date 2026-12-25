@@ -59,12 +59,12 @@ Faits par Omar le 25/12/2026 sur l'entreprise d'essai, avec le numéro de test d
 | « valide » avec le vrai code | Tenu au deuxième essai : le premier a été refusé, la fiche de l'entreprise étant incomplète. Corrigé ensuite : la raison est dite dès l'aperçu. |
 | « Tout arrêter », puis « Reprendre » | Tenu pour une action demandée au Gérant : elle attend, s'exécute une fois validée, et la suivante passe seule après la reprise. |
 | Instruction en trois tâches | Tenu après correction : le message au client a attendu les deux réponses. Il a été refusé quand elles contredisaient les carnets, puis écrit avec les réponses corrigées, et il a attendu la validation. |
+| Vocal en darija, corrigé par écrit | Tenu : la phrase est bien transcrite (en lettres arabes), le texte écrit ensuite remplace le vocal, et la réponse est juste (deux devis, avec leurs PDF). À noter : la question, en darija avec des mots français (« devis », « les clients »), a reçu une réponse en français. Corrigé ensuite : elle reçoit une réponse en darija ; à réessayer. |
 
 **Pas encore essayé avec le vrai Meta :**
 
 - un client qui écrit à l'entreprise, et un message envoyé à un client ;
 - un collaborateur qui reçoit une tâche et y répond, avec une photo ;
-- un vocal en darija, et un vocal corrigé par écrit ;
 - les rappels, les rapports et les publications pendant l'arrêt ;
 - l'export du journal, un droit retiré puis rendu, un numéro erroné ;
 - Facebook et Instagram.

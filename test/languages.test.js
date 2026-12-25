@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { InMemoryRepository } from "../src/index.js";
-import { DIRECTOR_LANGUAGE_RULE, TEAM_LANGUAGE_RULE, darijaAmountNote, darijaAmounts, taskWords } from "../src/agent/languages.js";
+import { DIRECTOR_LANGUAGE_RULE, TEAM_LANGUAGE_RULE, darijaAmountNote, darijaAmounts, darijaReplyNote, taskWords } from "../src/agent/languages.js";
 import { buildAuthenticatedApi } from "../test-support/api-auth.js";
 
 const clock = () => new Date("2026-11-19T09:00:00Z");
@@ -28,6 +28,15 @@ test("Darija amounts are read in dirhams: a « mlyoun » is 10 000 DH, never a m
   assert.deepEqual([bare.dirhams, bare.doubtful], [15_000, true]);
   assert.match(darijaAmountNote("khlesni 300 alf"), /« 300 alf » = 15 000 DH si ce sont des rials .*300 000 DH si ce sont des dirhams : à demander/);
   assert.equal(darijaAmountNote("Fais le devis de Mme Alami"), "");
+});
+
+test("a Darija question is answered in Darija, French trade words or not", () => {
+  // The question of the first trial on the real WhatsApp, answered in French.
+  assert.match(darijaReplyNote("Chhal mn devis kayn f l'intidar, w chkoun homa les clients ?"), /en lettres latines/);
+  assert.match(darijaReplyNote("شحال من ديفي كاين في الانتظار"), /en lettres arabes/);
+  for (const french of ["Combien de devis sont en attente, et pour quels clients ?", "Fais le devis de Mme Alami", "oui", "", "Bonjour, wach le devis de Mme Alami est prêt pour demain avec la facture ?"]) {
+    assert.equal(darijaReplyNote(french), "", french);
+  }
 });
 
 test("a task is taken or resolved in French or in Darija, in either script", () => {
@@ -78,6 +87,7 @@ test("the Director and every specialist are told to read Arabic and Darija, and 
   const director = calls.find((payload) => payload.instructions.startsWith("Tu es Le Gérant"));
   assert.match(director.instructions, /Réponds à la direction dans sa langue/);
   assert.match(director.instructions, /Note du cockpit, montants en darija repérés dans ce message : « mlyoun » = 10 000 DH/);
+  assert.match(director.instructions, /Note du cockpit, langue : .*en lettres latines/);
   const finance = calls.find((payload) => payload.instructions.includes("Tu fais partie de l'équipe"));
   assert.match(finance.instructions, /Montants en darija/);
 });

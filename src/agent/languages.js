@@ -10,7 +10,7 @@
 // works out the dirhams and has the amount confirmed before anything is kept.
 
 const UNDERSTAND = "Langues : on écrit en français, en arabe ou en darija marocaine, en lettres arabes ou latines (« 3 » = ع, « 7 » = ح, « 9 » = ق, « 2 » = ء, « 5 » = خ ; ex. « bghit devis dyal sarir », « chhal khelsat Mme Alami ? »), et une note vocale transcrite peut mélanger les trois. Comprends-les toutes, sans demander de traduire.";
-const DIRECTION_REPLY = "Réponds à la direction dans sa langue : en français si elle écrit en français ou mélange les langues, en darija (dans la même écriture qu'elle) si elle n'écrit qu'en darija ou en arabe ; ne mélange jamais lettres arabes et latines dans un même mot ou une même phrase. Une mission confiée à un responsable s'écrit toujours en français, montants en DH.";
+const DIRECTION_REPLY = "Réponds à la direction dans sa langue : en français si elle écrit en français, en darija (dans la même écriture qu'elle) si sa phrase est en darija ou en arabe, même avec des mots français du métier (« devis », « client », « facture », « commande ») : ces mots font partie de la darija courante. Si le message est vraiment moitié français, moitié darija, réponds en français ; ne mélange jamais lettres arabes et latines dans un même mot ou une même phrase. Une mission confiée à un responsable s'écrit toujours en français, montants en DH.";
 const DRAFTS = "Un message préparé pour un client est écrit dans la langue et l'écriture du client quand on la connaît (ses messages, la mission), en français sinon. Les documents (devis, factures, bons…) restent toujours en français, comme les noms de produits du catalogue.";
 const AMOUNTS = "Montants en darija : on compte souvent en rials (20 rials = 1 DH) ou en centimes (100 centimes = 1 DH). « mlyoun » / « مليون » = 10 000 DH ; « jouj mlayn » = 20 000 DH ; « alf ryal » = 50 DH ; « 100 alf » sans unité = le plus souvent 100 000 rials = 5 000 DH ; « alf derham » / « ألف درهم » = 1 000 DH. Quand un montant est dit ainsi, écris l'équivalent en DH et fais-le confirmer en une question (« Je comprends 10 000 DH, c'est bien ça ? ») AVANT de l'enregistrer en caisse, de le mettre dans un document ou de le transmettre à un responsable.";
 
@@ -93,6 +93,17 @@ export function darijaAmountNote(text) {
     ? `« ${amount.said} » = ${dh(amount.dirhams)} si ce sont des rials (le plus courant), ${dh(amount.dirhams * 20)} si ce sont des dirhams : à demander`
     : `« ${amount.said} » = ${dh(amount.dirhams)}`);
   return `Note du cockpit, montants en darija repérés dans ce message : ${lines.join(" ; ")}. Fais confirmer le montant en DH avant de l'enregistrer, de le mettre dans un document ou de le transmettre.`;
+}
+
+// The language the direction just wrote in, told to the Director when it is not
+// French: a Darija question with « devis » and « les clients » in it was
+// answered in French on the real WhatsApp. Decided on each message, whatever
+// language the conversation was in before.
+export function darijaReplyNote(text) {
+  const script = { darija: "lettres latines", arabe: "lettres arabes" }[detectLanguage(text)];
+  return script
+    ? `Note du cockpit, langue : ce message est en darija ou en arabe, en ${script}. Ta réponse à la direction s'écrit dans cette langue et en ${script}, même si les échanges d'avant étaient en français, sauf si ce message demande une autre langue. Les noms, les montants en DH et les mots du métier (devis, facture, commande) restent lisibles tels quels ; les missions aux responsables et les documents restent en français.`
+    : "";
 }
 
 // A team member's word on their task, in French or Darija: « tâche 4 acceptée »,
